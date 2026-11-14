@@ -1,0 +1,15 @@
+.dart_tool/
+build/
+.flutter-plugins*
+macos/Flutter/ephemeral/
+# personal data stays local
+data/habits.json
+data/gym.json
+imports/
+data/tasks.json
+data/settings.json
+data/listings.json
+data/picks.json
+data/cache/
+.idea/
+*.iml

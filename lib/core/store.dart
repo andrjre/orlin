@@ -1,0 +1,125 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'gym.dart';
+import 'models.dart';
+import 'tasks.dart';
+
+/// Plain JSON files on disk, same approach as Orlin: no database.
+///
+/// Layout (default root: ~/Documents/dashboard, override with DASHBOARD_HOME):
+///   data/habits.json      merged habit history
+///   data/gym.json         gym sessions (parsed + logged in-app)
+///   data/habit_meta.json  colours, goals and emoji from the Habit app
+///   data/tasks.json       one-off to-dos
+///   data/settings.json    archived / pinned habits
+///   data/listings.json    liyals listing drafts, keyed by item folder name
+///   data/picks.json       Claude's daily picks: days ticked
+///   imports/              drop new Habit CSV exports here
+class DataStore {
+  DataStore(this.root);
+
+  factory DataStore.standard() {
+    final env = Platform.environment;
+    final override = env['DASHBOARD_HOME'];
+    if (override != null && override.isNotEmpty) return DataStore(override);
+    final home = env['HOME'] ?? env['USERPROFILE'] ?? '.';
+    return DataStore('$home/Documents/dashboard');
+  }
+
+  final String root;
+
+  File get _habits => File('$root/data/habits.json');
+  File get _gym => File('$root/data/gym.json');
+  File get _meta => File('$root/data/habit_meta.json');
+  File get _tasks => File('$root/data/tasks.json');
+  File get _settings => File('$root/data/settings.json');
+  File get _listings => File('$root/data/listings.json');
+  File get _picks => File('$root/data/picks.json');
+  Directory get importsDir => Directory('$root/imports');
+
+  bool get hasHabits => _habits.existsSync();
+
+  Future<Map<String, Habit>> loadHabits() async {
+    if (!await _habits.exists()) return {};
+    final list = jsonDecode(await _habits.readAsString()) as List;
+    return {
+      for (final j in list)
+        (j as Map<String, dynamic>)['name'] as String: Habit.fromJson(j),
+    };
+  }
+
+  Future<void> saveHabits(Map<String, Habit> habits) =>
+      _write(_habits, [for (final h in habits.values) h.toJson()]);
+
+  Future<List<GymSession>> loadGym() async {
+    if (!await _gym.exists()) return [];
+    final list = jsonDecode(await _gym.readAsString()) as List;
+    return [for (final j in list) GymSession.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveGym(List<GymSession> sessions) =>
+      _write(_gym, [for (final s in sessions) s.toJson()]);
+
+  Future<Map<String, dynamic>> loadMeta() async {
+    if (!await _meta.exists()) return {};
+    return jsonDecode(await _meta.readAsString()) as Map<String, dynamic>;
+  }
+
+  Future<List<Task>> loadTasks() async {
+    if (!await _tasks.exists()) return [];
+    final list = jsonDecode(await _tasks.readAsString()) as List;
+    return [for (final j in list) Task.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveTasks(List<Task> tasks) => _write(_tasks, [for (final t in tasks) t.toJson()]);
+
+  Future<Settings> loadSettings() async {
+    if (!await _settings.exists()) return Settings();
+    return Settings.fromJson(jsonDecode(await _settings.readAsString()) as Map<String, dynamic>);
+  }
+
+  Future<void> saveSettings(Settings s) => _write(_settings, s.toJson());
+
+  Future<Map<String, Map<String, String>>> loadListings() async {
+    if (!await _listings.exists()) return {};
+    final raw = jsonDecode(await _listings.readAsString()) as Map<String, dynamic>;
+    return {
+      for (final e in raw.entries)
+        e.key: {for (final f in (e.value as Map<String, dynamic>).entries) f.key: '${f.value}'},
+    };
+  }
+
+  Future<void> saveListings(Map<String, Map<String, String>> l) => _write(_listings, l);
+
+  /// Claude's daily picks: pick id -> days ticked.
+  Future<Map<String, Set<String>>> loadPicks() async {
+    if (!await _picks.exists()) return {};
+    final raw = jsonDecode(await _picks.readAsString()) as Map<String, dynamic>;
+    return {for (final e in raw.entries) e.key: {for (final d in e.value as List) d as String}};
+  }
+
+  Future<void> savePicks(Map<String, Set<String>> p) =>
+      _write(_picks, {for (final e in p.entries) e.key: (e.value.toList()..sort())});
+
+  /// Newest .csv in imports/ by modified time.
+  Future<File?> newestImport() async {
+    if (!await importsDir.exists()) return null;
+    final files = await importsDir
+        .list()
+        .where((e) => e is File && e.path.toLowerCase().endsWith('.csv'))
+        .cast<File>()
+        .toList();
+    if (files.isEmpty) return null;
+    files.sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+    return files.first;
+  }
+
+  /// Writes via a temp file + rename so a crash never leaves half a file.
+  Future<void> _write(File f, Object json) async {
+    await f.parent.create(recursive: true);
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(const JsonEncoder.withIndent(' ').convert(json));
+    await tmp.rename(f.path);
+  }
+}

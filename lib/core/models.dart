@@ -1,0 +1,109 @@
+import 'dart:collection';
+
+/// yyyy-mm-dd key for a calendar day.
+String ymd(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+DateTime parseYmd(String s) {
+  final p = s.split('-');
+  return DateTime.utc(int.parse(p[0]), int.parse(p[1]), int.parse(p[2]));
+}
+
+/// Calendar day as a UTC midnight, so day arithmetic never trips over BST changes.
+DateTime dayOnly(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+
+/// How a habit's values should be read.
+enum HabitKind {
+  /// Done / not done (goal of 1, no unit).
+  check,
+
+  /// A count towards a goal (pushups, pages, posts).
+  count,
+
+  /// Minutes.
+  time,
+
+  /// A logged measurement with no "done" meaning beyond being logged.
+  measure,
+}
+
+class HabitEntry {
+  const HabitEntry(this.value, [this.memo = '']);
+
+  final double value;
+  final String memo;
+
+  Map<String, dynamic> toJson() => {'v': value, if (memo.isNotEmpty) 'm': memo};
+
+  factory HabitEntry.fromJson(Map<String, dynamic> j) =>
+      HabitEntry((j['v'] as num).toDouble(), (j['m'] as String?) ?? '');
+
+  @override
+  bool operator ==(Object other) =>
+      other is HabitEntry && other.value == value && other.memo == memo;
+
+  @override
+  int get hashCode => Object.hash(value, memo);
+}
+
+class Habit {
+  Habit({
+    required this.name,
+    this.quit = false,
+    this.unit = '',
+    this.goal,
+    this.color = 0xFF00D4FF,
+    this.emoji = '',
+    SplayTreeMap<String, HabitEntry>? entries,
+  }) : entries = entries ?? SplayTreeMap<String, HabitEntry>();
+
+  String name;
+
+  /// "Quit" habits (e.g. Ordering in): a day is a success when the value stays at/below goal.
+  bool quit;
+  String unit;
+  double? goal;
+
+  /// ARGB colour, kept as an int so this file stays free of Flutter imports.
+  int color;
+  String emoji;
+
+  /// Keyed by yyyy-mm-dd, sorted.
+  final SplayTreeMap<String, HabitEntry> entries;
+
+  HabitKind get kind {
+    final u = unit.toLowerCase();
+    if (u == 'min') return HabitKind.time;
+    if (u == 'cal') return HabitKind.measure;
+    if ((goal ?? 1) <= 1 && u.isEmpty) return HabitKind.check;
+    return HabitKind.count;
+  }
+
+  String? get firstDate => entries.isEmpty ? null : entries.firstKey();
+  String? get lastDate => entries.isEmpty ? null : entries.lastKey();
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'quit': quit,
+        'unit': unit,
+        'goal': goal,
+        'color': color,
+        'emoji': emoji,
+        'entries': {for (final e in entries.entries) e.key: e.value.toJson()},
+      };
+
+  factory Habit.fromJson(Map<String, dynamic> j) {
+    final raw = (j['entries'] as Map<String, dynamic>? ?? const {});
+    final entries = SplayTreeMap<String, HabitEntry>();
+    raw.forEach((k, v) => entries[k] = HabitEntry.fromJson(v as Map<String, dynamic>));
+    return Habit(
+      name: j['name'] as String,
+      quit: (j['quit'] as bool?) ?? false,
+      unit: (j['unit'] as String?) ?? '',
+      goal: (j['goal'] as num?)?.toDouble(),
+      color: (j['color'] as int?) ?? 0xFF00D4FF,
+      emoji: (j['emoji'] as String?) ?? '',
+      entries: entries,
+    );
+  }
+}

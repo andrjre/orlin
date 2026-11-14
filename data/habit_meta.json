@@ -1,0 +1,134 @@
+{
+ "Dumbbell Curls": {
+  "goal": 100,
+  "color": "41E1B7",
+  "emoji": "🏋️‍♂️",
+  "appUnit": "count"
+ },
+ "Gaming": {
+  "goal": 2,
+  "color": "BF3553",
+  "emoji": "🎮",
+  "appUnit": "count"
+ },
+ "Make Bed": {
+  "goal": 1,
+  "color": "41E1B8",
+  "emoji": "🛏️",
+  "appUnit": "count"
+ },
+ "Ordering in": {
+  "goal": 0,
+  "color": "BF3553",
+  "emoji": "🍕",
+  "appUnit": "count"
+ },
+ "Calorie target": {
+  "goal": 1,
+  "color": "41E1B8",
+  "emoji": "🍴",
+  "appUnit": "count"
+ },
+ "Water target": {
+  "goal": 1,
+  "color": "41E1B8",
+  "emoji": "💦",
+  "appUnit": "count"
+ },
+ "Pushups + Situps": {
+  "goal": 150,
+  "color": "F72B2B",
+  "emoji": "💪",
+  "appUnit": "count"
+ },
+ "Maths": {
+  "goal": 1800,
+  "color": "8900FF",
+  "emoji": "➕",
+  "appUnit": "min"
+ },
+ "Water": {
+  "goal": 1500,
+  "color": "8900FF",
+  "emoji": "🦆",
+  "appUnit": "ml"
+ },
+ "Skincare": {
+  "goal": 1,
+  "color": "41E1B8",
+  "emoji": "🧴",
+  "appUnit": "count"
+ },
+ "Up at 7": {
+  "goal": 1,
+  "color": "1576F7",
+  "emoji": "🌅",
+  "appUnit": "count"
+ },
+ "Flashcards": {
+  "goal": 1,
+  "color": "8800FF",
+  "emoji": "🗂️",
+  "appUnit": "count"
+ },
+ "Clean room": {
+  "goal": 1,
+  "color": "1475F6",
+  "emoji": "🛏️",
+  "appUnit": "count"
+ },
+ "Study": {
+  "goal": 5400,
+  "color": "FFBA00",
+  "emoji": "💻",
+  "appUnit": "min"
+ },
+ "Read": {
+  "goal": 5,
+  "color": "8700FF",
+  "emoji": "📚",
+  "appUnit": "count"
+ },
+ "Workout": {
+  "goal": 1,
+  "color": "F03752",
+  "emoji": "💪",
+  "appUnit": "count"
+ },
+ "Journal": {
+  "goal": 1,
+  "color": "41E1B8",
+  "emoji": "📖",
+  "appUnit": "count"
+ },
+ "Brush Teeth": {
+  "goal": 2,
+  "color": "41E1B7",
+  "emoji": "🪥",
+  "appUnit": "count"
+ },
+ "Calories": {
+  "goal": 2443,
+  "color": "EF3651",
+  "emoji": "🍔",
+  "appUnit": "Cal"
+ },
+ "Post an item": {
+  "goal": 1,
+  "color": "FFB900",
+  "emoji": "🧢",
+  "appUnit": "count"
+ },
+ "Take vitamins": {
+  "goal": 1,
+  "color": "1475F6",
+  "emoji": "💊",
+  "appUnit": "count"
+ },
+ "Apply to Internships": {
+  "goal": 1,
+  "color": "FFB900",
+  "emoji": "💸",
+  "appUnit": "count"
+ }
+}
