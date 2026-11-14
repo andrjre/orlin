@@ -10,6 +10,8 @@ data/tasks.json
 data/settings.json
 data/listings.json
 data/picks.json
+data/keywords.json
+data/notes/
 data/cache/
 .idea/
 *.iml
