@@ -44,7 +44,7 @@ class DataStore {
   Directory get importsDir => Directory('$root/imports');
   Directory get _notesDir => Directory('$root/data/notes');
   File get _keywords => File('$root/data/keywords.json');
-  File get _calendarCache => File('$root/data/cache/calendar.ics');
+  File _calendarCache(String id) => File('$root/data/cache/calendar_$id.ics');
 
   bool get hasHabits => _habits.existsSync();
 
@@ -146,14 +146,16 @@ class DataStore {
   Future<void> saveKeywords(List<Keyword> kws) =>
       _write(_keywords, [for (final k in kws) k.toJson()]);
 
-  Future<String?> loadCalendarCache() async {
-    if (!await _calendarCache.exists()) return null;
-    return _calendarCache.readAsString();
+  Future<String?> loadCalendarCache(String feedId) async {
+    final f = _calendarCache(feedId);
+    if (!await f.exists()) return null;
+    return f.readAsString();
   }
 
-  Future<void> saveCalendarCache(String ics) async {
-    await _calendarCache.parent.create(recursive: true);
-    await _calendarCache.writeAsString(ics);
+  Future<void> saveCalendarCache(String feedId, String ics) async {
+    final f = _calendarCache(feedId);
+    await f.parent.create(recursive: true);
+    await f.writeAsString(ics);
   }
 
   /// Newest .csv in imports/ by modified time.

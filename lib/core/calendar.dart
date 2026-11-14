@@ -9,6 +9,7 @@ class CalendarEvent {
     this.description,
     this.location,
     this.allDay = false,
+    this.calendarName = '',
   });
 
   final String uid;
@@ -18,13 +19,14 @@ class CalendarEvent {
   String? description;
   String? location;
   bool allDay;
+  String calendarName;
 
   Duration? get duration => end != null ? end!.difference(start) : null;
 }
 
 /// Parses an iCal string into a list of events.
 /// Handles UTC and floating times; skips CANCELLED events; no RRULE expansion.
-List<CalendarEvent> parseIcal(String source) {
+List<CalendarEvent> parseIcal(String source, {String calendarName = ''}) {
   // Unfold continuation lines (RFC 5545 §3.1)
   final text = source.replaceAll(RegExp(r'\r?\n[ \t]'), '');
   final lines = text.split(RegExp(r'\r?\n'));
@@ -42,7 +44,10 @@ List<CalendarEvent> parseIcal(String source) {
     if (line == 'END:VEVENT') {
       if (ev != null) {
         final e = _buildEvent(ev);
-        if (e != null) events.add(e);
+        if (e != null) {
+          e.calendarName = calendarName;
+          events.add(e);
+        }
       }
       ev = null;
       continue;

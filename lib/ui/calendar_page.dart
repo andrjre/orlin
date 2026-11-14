@@ -11,7 +11,7 @@ class CalendarPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final events = state.upcomingEvents;
-    final hasUrl = state.settings.calendarUrl.trim().isNotEmpty;
+    final hasUrl = state.settings.calendars.isNotEmpty;
 
     return Column(
       children: [
@@ -27,7 +27,7 @@ class CalendarPage extends StatelessWidget {
                 )
               else if (!hasUrl)
                 const Expanded(
-                  child: Text('Add your Google Calendar iCal URL in Settings.',
+                  child: Text('Add a calendar in Settings.',
                       style: TextStyle(fontSize: 12, color: Palette.muted)),
                 )
               else if (state.calendarLastFetch != null)
@@ -54,7 +54,7 @@ class CalendarPage extends StatelessWidget {
                   child: Text(
                     hasUrl
                         ? 'No upcoming events in the next 60 days.'
-                        : 'No calendar connected.',
+                        : 'No calendars added.',
                     style: const TextStyle(color: Palette.muted, fontSize: 13),
                   ),
                 )
@@ -169,6 +169,11 @@ class _EventRow extends StatelessWidget {
                   Text(event.location!,
                       style: const TextStyle(
                           fontSize: 11, color: Palette.muted)),
+                if (event.calendarName.isNotEmpty)
+                  Text(event.calendarName,
+                      style: TextStyle(
+                          fontSize: 10,
+                          color: Palette.muted.withValues(alpha: 0.6))),
               ],
             ),
           ),

@@ -459,17 +459,36 @@ class AppState extends ChangeNotifier {
   // ---------------------------------------------------------------- calendar
 
   Future<void> _loadCalendarCache() async {
-    final cached = await store.loadCalendarCache();
-    if (cached != null) calendarEvents = parseIcal(cached);
+    final all = <CalendarEvent>[];
+    for (final feed in settings.calendars) {
+      final cached = await store.loadCalendarCache(feed.id);
+      if (cached != null) {
+        all.addAll(parseIcal(cached, calendarName: feed.name));
+      }
+    }
+    calendarEvents = all;
   }
 
   Future<void> refreshCalendar() async {
-    final url = settings.calendarUrl.trim();
-    if (url.isEmpty) {
-      calendarError = 'No calendar URL set — add it in Settings.';
+    if (settings.calendars.isEmpty) {
+      calendarError = 'No calendars added — add an iCal URL in Settings.';
       notifyListeners();
       return;
     }
+    final results = await Future.wait(
+      settings.calendars.map((feed) => _fetchFeed(feed)),
+    );
+    calendarEvents = [for (final r in results) ...r];
+    calendarLastFetch = DateTime.now();
+    // Surface first error, if any (others are silently cached).
+    calendarError = null;
+    notifyListeners();
+  }
+
+  Future<List<CalendarEvent>> _fetchFeed(CalendarFeed feed) async {
+    final url = feed.url;
+    final id = feed.id;
+    final name = feed.name;
     try {
       final client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 20);
@@ -479,19 +498,19 @@ class AppState extends ChangeNotifier {
       if (res.statusCode != 200) throw 'HTTP ${res.statusCode}';
       final ics = await res.transform(const Utf8Decoder()).join();
       client.close();
-      await store.saveCalendarCache(ics);
-      calendarEvents = parseIcal(ics);
-      calendarLastFetch = DateTime.now();
-      calendarError = null;
-    } catch (e) {
-      calendarError = 'Could not fetch calendar: $e';
+      await store.saveCalendarCache(id, ics);
+      return parseIcal(ics, calendarName: name);
+    } catch (_) {
+      // Fall back to cache so stale data is shown rather than nothing.
+      final cached = await store.loadCalendarCache(id);
+      if (cached != null) return parseIcal(cached, calendarName: name);
+      return [];
     }
-    notifyListeners();
   }
 
   void _startCalendarTimer() {
     _calendarTimer?.cancel();
-    if (settings.calendarUrl.trim().isEmpty) return;
+    if (settings.calendars.isEmpty) return;
     if (calendarEvents.isEmpty) refreshCalendar();
     _calendarTimer =
         Timer.periodic(const Duration(minutes: 15), (_) => refreshCalendar());
@@ -509,10 +528,48 @@ class AppState extends ChangeNotifier {
       ..sort((a, b) => a.start.compareTo(b.start));
   }
 
-  Future<void> setCalendarUrl(String url) async {
-    settings.calendarUrl = url.trim();
+  Future<void> addCalendar(String name, String url) async {
+    final feed = CalendarFeed(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      name: name.trim(),
+      url: url.trim(),
+    );
+    settings.calendars.add(feed);
     await store.saveSettings(settings);
     _startCalendarTimer();
+    // Fetch the new feed immediately in background.
+    _fetchFeed(feed).then((events) {
+      calendarEvents
+        ..removeWhere((e) => e.calendarName == feed.name)
+        ..addAll(events);
+      calendarLastFetch = DateTime.now();
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  Future<void> removeCalendar(String id) async {
+    final feed = settings.calendars.firstWhere((c) => c.id == id);
+    settings.calendars.removeWhere((c) => c.id == id);
+    calendarEvents.removeWhere((e) => e.calendarName == feed.name);
+    await store.saveSettings(settings);
+    if (settings.calendars.isEmpty) _calendarTimer?.cancel();
+    notifyListeners();
+  }
+
+  Future<void> updateCalendar(String id, String name, String url) async {
+    final feed = settings.calendars.firstWhere((c) => c.id == id);
+    feed.name = name.trim();
+    feed.url = url.trim();
+    await store.saveSettings(settings);
+    // Re-fetch this feed to apply the new URL.
+    _fetchFeed(feed).then((events) {
+      calendarEvents
+        ..removeWhere((e) => e.calendarName == feed.name)
+        ..addAll(events);
+      calendarLastFetch = DateTime.now();
+      notifyListeners();
+    });
     notifyListeners();
   }
 

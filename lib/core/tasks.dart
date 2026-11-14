@@ -31,6 +31,23 @@ class Task {
       );
 }
 
+/// One iCal feed (name shown in the Calendar tab, url is the private iCal link).
+class CalendarFeed {
+  CalendarFeed({required this.id, required this.name, required this.url});
+
+  final String id;
+  String name;
+  String url;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'url': url};
+
+  factory CalendarFeed.fromJson(Map<String, dynamic> j) => CalendarFeed(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        url: j['url'] as String,
+      );
+}
+
 /// Small persisted preferences (data/settings.json).
 class Settings {
   Settings({
@@ -39,18 +56,19 @@ class Settings {
     Set<String>? hiddenPicks,
     Set<String>? redo,
     this.cursorGlow = true,
-    this.calendarUrl = '',
+    List<CalendarFeed>? calendars,
   })  : archived = archived ?? {'Ordering in'},
         pinned = pinned ?? {},
         hiddenPicks = hiddenPicks ?? {},
-        redo = redo ?? {};
+        redo = redo ?? {},
+        calendars = calendars ?? [];
 
   final Set<String> archived;
   final Set<String> pinned;
   final Set<String> hiddenPicks;
   final Set<String> redo;
   bool cursorGlow;
-  String calendarUrl;
+  List<CalendarFeed> calendars;
 
   Map<String, dynamic> toJson() => {
         'archived': archived.toList()..sort(),
@@ -58,15 +76,28 @@ class Settings {
         'hiddenPicks': hiddenPicks.toList()..sort(),
         'redo': redo.toList()..sort(),
         'cursorGlow': cursorGlow,
-        'calendarUrl': calendarUrl,
+        'calendars': [for (final c in calendars) c.toJson()],
       };
 
-  factory Settings.fromJson(Map<String, dynamic> j) => Settings(
-        archived: {for (final s in (j['archived'] as List? ?? const [])) s as String},
-        pinned: {for (final s in (j['pinned'] as List? ?? const [])) s as String},
-        hiddenPicks: {for (final s in (j['hiddenPicks'] as List? ?? const [])) s as String},
-        redo: {for (final s in (j['redo'] as List? ?? const [])) s as String},
-        cursorGlow: (j['cursorGlow'] as bool?) ?? true,
-        calendarUrl: (j['calendarUrl'] as String?) ?? '',
-      );
+  factory Settings.fromJson(Map<String, dynamic> j) {
+    // Migrate old single calendarUrl field if present.
+    List<CalendarFeed> calendars = [];
+    final legacy = j['calendarUrl'] as String?;
+    if (j['calendars'] != null) {
+      calendars = [
+        for (final c in j['calendars'] as List)
+          CalendarFeed.fromJson(c as Map<String, dynamic>)
+      ];
+    } else if (legacy != null && legacy.isNotEmpty) {
+      calendars = [CalendarFeed(id: 'default', name: 'Calendar', url: legacy)];
+    }
+    return Settings(
+      archived: {for (final s in (j['archived'] as List? ?? const [])) s as String},
+      pinned: {for (final s in (j['pinned'] as List? ?? const [])) s as String},
+      hiddenPicks: {for (final s in (j['hiddenPicks'] as List? ?? const [])) s as String},
+      redo: {for (final s in (j['redo'] as List? ?? const [])) s as String},
+      cursorGlow: (j['cursorGlow'] as bool?) ?? true,
+      calendars: calendars,
+    );
+  }
 }
