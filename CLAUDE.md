@@ -1,7 +1,7 @@
-# Dashboard
+# Orlin
 
-Andre's personal dashboard: a Flutter desktop app (macOS) with four tabs: Today, Habits, Exercise, Liyals.
-It is also the proving ground for pieces that will be lifted into Orlin (his Flutter learning app, due 1 Jan 2027).
+Andre's personal productivity app: a Flutter desktop app (macOS) with tabs for Today, Habits, Exercise, Liyals, and more to come.
+Repo: `andrjre/orlin` (private). The old planning repo `andrjre/orlin-planning` is superseded.
 
 This file is a handover. Everything up to 14 Nov 2026 was written in a cloud chat session that could not
 run Flutter: the code was analysed against the Flutter sources and the pure-Dart core was run against
@@ -13,7 +13,7 @@ Andre's real data, but the author never saw the app on screen. Andre ran it and 
     flutter run -d macos
 
 `setup.sh` generates `macos/`, turns the App Sandbox off (the app reads and writes `~/Documents`),
-sets `PRODUCT_NAME = Dashboard`, and opens the window at 1440x920.
+sets `PRODUCT_NAME = Orlin`, and opens the window at 1440x920.
 After changing anything under `macos/`, do a full rebuild (`flutter clean && flutter run -d macos`), not a hot restart.
 
 ## Working with Andre
@@ -26,7 +26,7 @@ After changing anything under `macos/`, do a full rebuild (`flutter clean && flu
 
 ## Layout
 
-    lib/core/      pure Dart, no Flutter imports. Portable to Orlin as-is.
+    lib/core/      pure Dart, no Flutter imports
       models.dart        Habit, HabitEntry; days are UTC midnights (ymd/parseYmd/dayOnly)
       csv.dart           small RFC 4180 parser (quoted multi-line memos)
       habit_import.dart  merges a Habit-app CSV export into habits.json
@@ -47,15 +47,18 @@ After changing anything under `macos/`, do a full rebuild (`flutter clean && flu
 Rules that have held so far:
 - No pub dependencies beyond the Flutter SDK. Add one only when there is no reasonable alternative
   (the phone app will need `path_provider` at least).
-- No database. Plain JSON in `data/`, same approach as Orlin.
-- State is a plain `ChangeNotifier` so it can be wrapped in Riverpod (Orlin uses Riverpod).
+- No database. Plain JSON in `data/`.
+- State is a plain `ChangeNotifier` (wrappable in Riverpod later).
 - Theme is neutral: near-black with one slate accent (`Palette` in `ui/theme.dart`). Andre rejected
   per-habit colours, rarity tiers and anything close to white as an accent.
 
 ## Data
 
-Root is `~/Documents/dashboard` (override with `DASHBOARD_HOME`). It is personal data and git-ignored,
+Root is `~/Documents/orlin` (override with `ORLIN_HOME`). It is personal data and git-ignored,
 except `habit_meta.json`, which the importer needs.
+
+If `~/Documents/orlin` does not exist, the app falls back to `~/Documents/dashboard` for existing
+installations. Rename the folder when convenient — no data migration needed, just a folder rename.
 
     data/habits.json      merged habit history
     data/gym.json         sessions: source "habit" (rebuilt from Workout memos on import) or "app" (logged here)
@@ -65,8 +68,8 @@ except `habit_meta.json`, which the importer needs.
     imports/              Habit-app CSV exports; "Import latest export" merges the newest
 
 Things to keep true:
-- Importing only adds or updates. A zero/empty row from the Habit app must never wipe a tick made in the dashboard.
-- Never rewrite `habits.json` from a fresh import alone: dashboard ticks and dashboard-created habits live only there.
+- Importing only adds or updates. A zero/empty row from the Habit app must never wipe a tick made in the app.
+- Never rewrite `habits.json` from a fresh import alone: app ticks and app-created habits live only there.
 - Habit-app time goals are in seconds; the CSV logs minutes (`applyMeta` converts).
 - "Quit" habits succeed when the value stays at or below the goal.
 - Day arithmetic uses UTC dates. A local-time version broke streaks at the clock change.
@@ -91,7 +94,7 @@ Andre resells clothing on Vinted as "liyals". His account must not get banned.
   `matchFolder` is a hint only.
 - Listing text: `core/listing.dart` is a port of `liyals/liyals-app/listing.py` and must produce
   identical output. Andre does not want the template wording changed.
-- Photo editing lives in the separate Python app `liyals/liyals-app` ("liyals studio"); the dashboard just opens it.
+- Photo editing lives in the separate Python app `liyals/liyals-app` ("liyals studio"); the app just opens it.
 
 ## Verified vs not
 
@@ -104,7 +107,7 @@ Verified by running:
 Seen working on screen by Andre (13 Nov): Today, Habits, an earlier Exercise and an earlier Liyals tab.
 
 Never seen on screen by anyone yet (written 14 Nov):
-- Welcome screen (`ui/welcome.dart`) and the Dashboard rename.
+- Welcome screen (`ui/welcome.dart`) and the Orlin rename.
 - Exercise tab rewrite and the prefilled Log session dialog.
 - Liyals: Tracker table (`ui/tracker_table.dart`, thumbnails via `dart:ui` codec, hover preview),
   Pipeline lanes, Sales tables, Listing page.
@@ -120,14 +123,24 @@ Known loose ends:
 
 ## Next, in the order agreed
 
-1. Run and fix the unverified screens above.
-2. iPhone app from this codebase. Today, Habits, Exercise and food logging; Liyals stays desktop-only.
-   Andre will use a free Apple account and reinstall weekly, on one condition: no data is ever lost.
-   Reinstall over the existing app (same bundle id) so its data stays; never ask him to delete the app.
-3. Sync between Mac and phone. Design is open. Requirements: the Mac always holds a full copy, merges
-   never lose an entry from either side, and it must work without a paid Apple developer account.
-4. Calories: food log on the phone with Open Food Facts (no API key; send an identifying User-Agent;
-   searches are limited to 10 a minute per IP). Barcode scan, saved custom foods for home cooking,
-   daily total feeds the existing "Calories" habit. He currently tracks calories in a separate phone app.
-5. Later, if he asks: editing the tracker inside the app (see the write rules above).
-6. Lift finished pieces into Orlin (`~/Documents/coding/personalProjects/orlin`, repo andrjre/orlin).
+0. Finish fixing the unverified screens above (current work).
+
+1. **Notes tab** — markdown files stored in `data/notes/`. Each note is a `.md` file.
+   Keyword system: highlight a word in a note → it goes into a keyword inbox. Add a definition to
+   a keyword → it becomes a flashcard entry stored as plain text/JSON.
+
+2. **Calendar tab** — read-only view of Andre's Google Calendar, fed from his private iCal (.ics) feed URL.
+   No OAuth. Poll the URL periodically and cache locally.
+
+3. **iPhone app and sync** — Today, Habits, Exercise tabs on iPhone. Liyals stays desktop-only.
+   Andre uses a free Apple developer account and reinstalls weekly; no data must ever be lost.
+   Reinstall over the existing app (same bundle id) so its data survives; never ask him to delete the app.
+   Sync: Mac always holds the full copy; merges never lose an entry from either side; must work without
+   a paid Apple developer account.
+
+4. **Flashcards** (after the phone app works) — spaced repetition on desktop and phone.
+   Import from Andre's Anki decks including review history. Keyword definitions from Notes feed in.
+
+5. **Calories** (after Flashcards) — food log on the phone with Open Food Facts (no API key; send an
+   identifying User-Agent; searches limited to 10/min per IP). Barcode scan, saved custom foods for
+   home cooking, daily total feeds the existing "Calories" habit.

@@ -5,9 +5,9 @@ import 'gym.dart';
 import 'models.dart';
 import 'tasks.dart';
 
-/// Plain JSON files on disk, same approach as Orlin: no database.
+/// Plain JSON files on disk, no database.
 ///
-/// Layout (default root: ~/Documents/dashboard, override with DASHBOARD_HOME):
+/// Layout (default root: ~/Documents/orlin, override with ORLIN_HOME):
 ///   data/habits.json      merged habit history
 ///   data/gym.json         gym sessions (parsed + logged in-app)
 ///   data/habit_meta.json  colours, goals and emoji from the Habit app
@@ -21,10 +21,14 @@ class DataStore {
 
   factory DataStore.standard() {
     final env = Platform.environment;
-    final override = env['DASHBOARD_HOME'];
+    // ORLIN_HOME takes precedence; DASHBOARD_HOME kept for existing installs.
+    final override = env['ORLIN_HOME'] ?? env['DASHBOARD_HOME'];
     if (override != null && override.isNotEmpty) return DataStore(override);
     final home = env['HOME'] ?? env['USERPROFILE'] ?? '.';
-    return DataStore('$home/Documents/dashboard');
+    // Fall back to ~/Documents/dashboard until the user renames the folder.
+    final orlin = '$home/Documents/orlin';
+    final legacy = '$home/Documents/dashboard';
+    return DataStore(Directory(orlin).existsSync() ? orlin : legacy);
   }
 
   final String root;

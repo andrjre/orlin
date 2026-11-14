@@ -164,7 +164,7 @@ class _Orb extends StatelessWidget {
         ],
       ),
       child: const Text(
-        'Dashboard',
+        'Orlin',
         style: TextStyle(fontSize: 38, fontWeight: FontWeight.w700, letterSpacing: 1, color: Palette.text),
       ),
     );

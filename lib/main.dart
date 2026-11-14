@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'app_state.dart';
 import 'core/liyals_files.dart';
@@ -6,6 +10,7 @@ import 'core/store.dart';
 import 'ui/exercise_page.dart';
 import 'ui/habits_page.dart';
 import 'ui/liyals_page.dart';
+import 'ui/settings_page.dart';
 import 'ui/theme.dart';
 import 'ui/today_page.dart';
 import 'ui/welcome.dart';
@@ -13,18 +18,18 @@ import 'ui/welcome.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   final state = AppState(DataStore.standard(), LiyalsFolders.standard())..init();
-  runApp(DashboardApp(state: state));
+  runApp(OrlinApp(state: state));
 }
 
-class DashboardApp extends StatelessWidget {
-  const DashboardApp({super.key, required this.state});
+class OrlinApp extends StatelessWidget {
+  const OrlinApp({super.key, required this.state});
 
   final AppState state;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Dashboard',
+      title: 'Orlin',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       home: _Root(state: state),
@@ -32,10 +37,8 @@ class DashboardApp extends StatelessWidget {
   }
 }
 
-/// The app with the welcome screen laid over it until it is clicked away.
 class _Root extends StatefulWidget {
   const _Root({required this.state});
-
   final AppState state;
 
   @override
@@ -47,24 +50,165 @@ class _RootState extends State<_Root> {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // Built underneath so it is ready the moment the welcome screen opens up.
-        ExcludeFocus(excluding: !entered, child: Shell(state: widget.state)),
-        if (!entered)
-          ListenableBuilder(
-            listenable: widget.state,
-            builder: (context, _) => WelcomeScreen(state: widget.state, onEnter: () => setState(() => entered = true)),
+    return ListenableBuilder(
+      listenable: widget.state,
+      builder: (context, _) {
+        final glow = widget.state.settings.cursorGlow;
+        return _GlowCursor(
+          enabled: glow,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ExcludeFocus(excluding: !entered, child: Shell(state: widget.state)),
+              if (!entered)
+                WelcomeScreen(
+                  state: widget.state,
+                  onEnter: () => setState(() => entered = true),
+                ),
+            ],
           ),
-      ],
+        );
+      },
     );
   }
 }
 
+// ------------------------------------------------------------------ glow cursor
+
+class _GlowCursor extends StatefulWidget {
+  const _GlowCursor({required this.child, required this.enabled});
+  final Widget child;
+  final bool enabled;
+
+  @override
+  State<_GlowCursor> createState() => _GlowCursorState();
+}
+
+class _GlowCursorState extends State<_GlowCursor> {
+  Offset _target = Offset.zero;
+  Offset _pos = Offset.zero;
+  double _radius = 11.0;
+  bool _clickable = false;
+  bool _visible = false;
+  Offset? _lastChecked;
+  late final Ticker _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Ticker(_onTick)..start();
+  }
+
+  void _onTick(Duration _) {
+    final nextPos = Offset(
+      _pos.dx + (_target.dx - _pos.dx) * 0.14,
+      _pos.dy + (_target.dy - _pos.dy) * 0.14,
+    );
+    // Only re-run hit test when the target actually moved.
+    if (_lastChecked != _target) {
+      _lastChecked = _target;
+      _clickable = _hitTestClickable();
+    }
+    final targetRadius = _clickable ? 17.0 : 11.0;
+    final nextRadius = _radius + (targetRadius - _radius) * 0.18;
+    if ((nextPos - _pos).distance > 0.3 || (nextRadius - _radius).abs() > 0.05) {
+      setState(() {
+        _pos = nextPos;
+        _radius = nextRadius;
+      });
+    }
+  }
+
+  /// Independent hit test: finds whether anything at [_target] declares a
+  /// click/text cursor, ignoring our own suppression overlay.
+  bool _hitTestClickable() {
+    try {
+      final result = HitTestResult();
+      RendererBinding.instance.renderViews.first.hitTest(result, position: _target);
+      for (final entry in result.path) {
+        final t = entry.target;
+        if (t is RenderMouseRegion) {
+          final c = t.cursor;
+          if (c == SystemMouseCursors.click || c == SystemMouseCursors.text) return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerHover: (e) {
+        _target = e.position;
+        if (!_visible) setState(() { _visible = true; _pos = e.position; });
+      },
+      child: Stack(
+        children: [
+          widget.child,
+          // Full-screen overlay placed ABOVE the content so it is the
+          // innermost hit-test annotation — cursor:none wins over every
+          // button/link cursor beneath it.  translucent so clicks still
+          // reach widget.child.
+          Positioned.fill(
+            child: MouseRegion(
+              cursor: SystemMouseCursors.none,
+              hitTestBehavior: HitTestBehavior.translucent,
+              onExit: (_) => setState(() => _visible = false),
+              child: const SizedBox.expand(),
+            ),
+          ),
+          if (_visible)
+            Positioned(
+              left: _pos.dx - 20,
+              top: _pos.dy - 20,
+              child: IgnorePointer(
+                child: CustomPaint(
+                  size: const Size(40, 40),
+                  painter: _CirclePainter(_radius),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CirclePainter extends CustomPainter {
+  const _CirclePainter(this.radius);
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    // soft outer glow scales with radius
+    canvas.drawCircle(c, radius + 5, Paint()
+      ..color = Palette.accent.withValues(alpha: 0.15)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9));
+    // crisp ring
+    canvas.drawCircle(c, radius, Paint()
+      ..color = Palette.accent.withValues(alpha: 0.85)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CirclePainter old) => old.radius != radius;
+}
+
+// ------------------------------------------------------------------ shell
+
 class Shell extends StatefulWidget {
   const Shell({super.key, required this.state});
-
   final AppState state;
 
   @override
@@ -74,49 +218,41 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int index = 0;
 
-  static const _titles = ['Today', 'Habits', 'Exercise', 'Liyals'];
+  static const _mainDests = [
+    (Icons.check_circle_outline, 'Today'),
+    (Icons.grid_view_rounded, 'Habits'),
+    (Icons.fitness_center, 'Exercise'),
+    (Icons.checkroom, 'Liyals'),
+  ];
 
   @override
   Widget build(BuildContext context) {
+    final s = widget.state;
+    final title = index < _mainDests.length ? _mainDests[index].$2 : 'Settings';
+
     return ListenableBuilder(
-      listenable: widget.state,
-      builder: (context, _) {
-        final s = widget.state;
-        return Scaffold(
-          body: Row(
-            children: [
-              NavigationRail(
-                backgroundColor: Palette.bg,
-                selectedIndex: index,
-                onDestinationSelected: (i) => setState(() => index = i),
-                labelType: NavigationRailLabelType.all,
-                indicatorColor: Palette.accent.withValues(alpha: 0.18),
-                selectedIconTheme: const IconThemeData(color: Palette.accent),
-                leading: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Icon(Icons.blur_on, color: Palette.accent, size: 30),
-                ),
-                destinations: const [
-                  NavigationRailDestination(icon: Icon(Icons.check_circle_outline), label: Text('Today')),
-                  NavigationRailDestination(icon: Icon(Icons.grid_view_rounded), label: Text('Habits')),
-                  NavigationRailDestination(icon: Icon(Icons.fitness_center), label: Text('Exercise')),
-                  NavigationRailDestination(icon: Icon(Icons.checkroom), label: Text('Liyals')),
+      listenable: s,
+      builder: (context, _) => Scaffold(
+        body: Row(
+          children: [
+            _SideNav(
+              index: index,
+              onSelect: (i) => setState(() => index = i),
+              dests: _mainDests,
+            ),
+            const VerticalDivider(width: 1, color: Palette.line),
+            Expanded(
+              child: Column(
+                children: [
+                  _TopBar(title: title, state: s),
+                  const Divider(height: 1, color: Palette.line),
+                  Expanded(child: _body(s)),
                 ],
               ),
-              const VerticalDivider(width: 1, color: Palette.line),
-              Expanded(
-                child: Column(
-                  children: [
-                    _TopBar(title: _titles[index], state: s),
-                    const Divider(height: 1, color: Palette.line),
-                    Expanded(child: _body(s)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -130,18 +266,102 @@ class _ShellState extends State<Shell> {
         ),
       );
     }
-    switch (index) {
-      case 1:
-        return HabitsPage(state: s);
-      case 2:
-        return ExercisePage(state: s);
-      case 3:
-        return LiyalsPage(state: s);
-      default:
-        return TodayPage(state: s);
-    }
+    return switch (index) {
+      1 => HabitsPage(state: s),
+      2 => ExercisePage(state: s),
+      3 => LiyalsPage(state: s),
+      4 => SettingsPage(state: s),
+      _ => TodayPage(state: s),
+    };
   }
 }
+
+// ------------------------------------------------------------------ side nav
+
+class _SideNav extends StatelessWidget {
+  const _SideNav({required this.index, required this.onSelect, required this.dests});
+
+  final int index;
+  final ValueChanged<int> onSelect;
+  final List<(IconData, String)> dests;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 72,
+      child: Column(
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Icon(Icons.blur_on, color: Palette.accent, size: 30),
+          ),
+          for (var i = 0; i < dests.length; i++)
+            _NavItem(
+              icon: dests[i].$1,
+              label: dests[i].$2,
+              selected: index == i,
+              onTap: () => onSelect(i),
+            ),
+          const Spacer(),
+          _NavItem(
+            icon: Icons.settings_outlined,
+            label: 'Settings',
+            selected: index == 4,
+            onTap: () => onSelect(4),
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  const _NavItem({required this.icon, required this.label, required this.selected, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          width: 72,
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? Palette.accent.withValues(alpha: 0.1) : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon,
+                  size: 22,
+                  color: selected ? Palette.accent : Palette.muted),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 10,
+                  color: selected ? Palette.accent : Palette.muted,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------ top bar
 
 class _TopBar extends StatelessWidget {
   const _TopBar({required this.title, required this.state});

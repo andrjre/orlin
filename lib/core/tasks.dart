@@ -33,29 +33,29 @@ class Task {
 
 /// Small persisted preferences (data/settings.json).
 class Settings {
-  Settings({Set<String>? archived, Set<String>? pinned, Set<String>? hiddenPicks, Set<String>? redo})
-      : archived = archived ?? {'Ordering in'},
+  Settings({
+    Set<String>? archived,
+    Set<String>? pinned,
+    Set<String>? hiddenPicks,
+    Set<String>? redo,
+    this.cursorGlow = true,
+  })  : archived = archived ?? {'Ordering in'},
         pinned = pinned ?? {},
         hiddenPicks = hiddenPicks ?? {},
         redo = redo ?? {};
 
-  /// Habits the user archived by hand (history kept, hidden from Today).
   final Set<String> archived;
-
-  /// Habits kept active even if they haven't been logged recently.
   final Set<String> pinned;
-
-  /// Claude's daily picks the user switched off.
   final Set<String> hiddenPicks;
-
-  /// Liyals items sent back to toEdit for a redo (not auto-moved to edited).
   final Set<String> redo;
+  bool cursorGlow;
 
   Map<String, dynamic> toJson() => {
         'archived': archived.toList()..sort(),
         'pinned': pinned.toList()..sort(),
         'hiddenPicks': hiddenPicks.toList()..sort(),
         'redo': redo.toList()..sort(),
+        'cursorGlow': cursorGlow,
       };
 
   factory Settings.fromJson(Map<String, dynamic> j) => Settings(
@@ -63,5 +63,6 @@ class Settings {
         pinned: {for (final s in (j['pinned'] as List? ?? const [])) s as String},
         hiddenPicks: {for (final s in (j['hiddenPicks'] as List? ?? const [])) s as String},
         redo: {for (final s in (j['redo'] as List? ?? const [])) s as String},
+        cursorGlow: (j['cursorGlow'] as bool?) ?? true,
       );
 }

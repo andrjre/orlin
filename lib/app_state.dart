@@ -153,6 +153,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> toggleCursorGlow() async {
+    settings.cursorGlow = !settings.cursorGlow;
+    await store.saveSettings(settings);
+    notifyListeners();
+  }
+
   Future<void> archive(Habit h) async {
     settings.archived.add(h.name);
     settings.pinned.remove(h.name);

@@ -1,5 +1,5 @@
-name: dashboard
-description: Andre's central dashboard.
+name: orlin
+description: Andre's personal productivity app.
 publish_to: none
 version: 0.1.0
 environment:
