@@ -13,15 +13,22 @@ class HabitsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final active = state.activeHabits;
+    final active = state.activeHabits.toList()
+      ..sort((a, b) {
+        final ad = isDone(a, state.entryToday(a)) ? 0 : 1;
+        final bd = isDone(b, state.entryToday(b)) ? 0 : 1;
+        if (ad != bd) return ad.compareTo(bd);
+        final s = currentStreak(b, state.today).compareTo(currentStreak(a, state.today));
+        return s != 0 ? s : a.name.compareTo(b.name);
+      });
     final archived = state.archivedHabits;
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
         _Overview(state: state),
-        const SizedBox(height: 28),
+        const SizedBox(height: 20),
         SectionTitle('Active  ·  ${active.length}'),
-        Wrap(spacing: 16, runSpacing: 16, children: [for (final h in active) HabitCard(habit: h, state: state)]),
+        Wrap(spacing: 12, runSpacing: 10, children: [for (final h in active) HabitCard(habit: h, state: state)]),
         if (archived.isNotEmpty) ...[
           const SizedBox(height: 32),
           Theme(
@@ -107,7 +114,8 @@ class HabitCard extends StatelessWidget {
     return Opacity(
       opacity: dim ? 0.6 : 1,
       child: GlowPanel(
-        width: 320,
+        width: 240,
+        padding: const EdgeInsets.all(12),
         glow: color,
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => HabitDetailPage(habit: habit, state: state)),
@@ -117,28 +125,29 @@ class HabitCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text(habit.emoji, style: const TextStyle(fontSize: 20)),
-                const SizedBox(width: 10),
+                Text(habit.emoji, style: const TextStyle(fontSize: 18)),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(habit.name.trim(),
-                      overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Palette.text)),
                 ),
-                Text('${cur}d', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: color)),
+                Text('${cur}d', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: color)),
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               'best ${bestStreak(habit)}d  ·  30d ${(completionRate(habit, today, 30) * 100).round()}%'
-              '${habit.quit ? '  ·  quit habit' : ''}',
-              style: const TextStyle(fontSize: 11, color: Palette.muted),
+              '${habit.quit ? '  ·  quit' : ''}',
+              style: const TextStyle(fontSize: 10, color: Palette.muted),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             Heatmap(
-              start: today.subtract(const Duration(days: 7 * 17)),
+              start: today.subtract(const Duration(days: 7 * 10)),
               end: today,
               color: color,
-              cell: 11,
-              gap: 3,
+              cell: 8,
+              gap: 2,
               showMonths: false,
               intensity: (d) => dayIntensity(habit, habit.entries[ymd(d)]),
               tooltip: (d) => habitTip(habit, d),

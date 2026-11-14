@@ -106,10 +106,21 @@ class _TodayPageState extends State<TodayPage> {
                   label: Text(editing ? 'Done' : 'Manage'),
                 ),
               ),
-              for (final h in s.todayHabits)
+              for (var i = 0; i < s.todayHabits.length; i += 2)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _HabitTile(key: ValueKey(h.name), habit: h, state: s, editing: editing),
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: _HabitTile(key: ValueKey(s.todayHabits[i].name), habit: s.todayHabits[i], state: s, editing: editing)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: i + 1 < s.todayHabits.length
+                            ? _HabitTile(key: ValueKey(s.todayHabits[i + 1].name), habit: s.todayHabits[i + 1], state: s, editing: editing)
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
                 ),
               if (s.todayHabits.isEmpty)
                 const Padding(
@@ -394,27 +405,27 @@ class _HabitTile extends StatelessWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 260),
           curve: Curves.easeOut,
-          padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+          padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
           decoration: BoxDecoration(
             color: done ? Color.lerp(Palette.panel, color, 0.10) : Palette.panel,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(color: done ? color.withValues(alpha: 0.7) : Palette.line, width: done ? 1.5 : 1),
-            boxShadow: done ? [BoxShadow(color: color.withValues(alpha: 0.16), blurRadius: 16)] : const [],
+            boxShadow: done ? [BoxShadow(color: color.withValues(alpha: 0.16), blurRadius: 12)] : const [],
           ),
           child: Row(
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 34,
+                height: 34,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: color.withValues(alpha: 0.14),
                   border: Border.all(color: color.withValues(alpha: 0.5)),
                 ),
-                child: Text(h.emoji.isEmpty ? '•' : h.emoji, style: const TextStyle(fontSize: 20)),
+                child: Text(h.emoji.isEmpty ? '•' : h.emoji, style: const TextStyle(fontSize: 16)),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -422,34 +433,17 @@ class _HabitTile extends StatelessWidget {
                     Text(h.name.trim(),
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            fontSize: 16,
+                            fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: done ? Palette.text : Palette.text.withValues(alpha: 0.9))),
-                    const SizedBox(height: 3),
-                    Text(subtitle, style: TextStyle(fontSize: 12, color: done ? color : Palette.muted)),
-                    if (hasGoal) ...[
-                      const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: TweenAnimationBuilder<double>(
-                          tween: Tween(end: ((value) / (h.goal ?? 1)).clamp(0.0, 1.0)),
-                          duration: const Duration(milliseconds: 400),
-                          builder: (_, v, __) => LinearProgressIndicator(
-                            value: v,
-                            minHeight: 5,
-                            backgroundColor: Palette.line,
-                            valueColor: AlwaysStoppedAnimation(color),
-                          ),
-                        ),
-                      ),
-                    ],
+                    Text(subtitle, style: TextStyle(fontSize: 11, color: done ? color : Palette.muted)),
                   ],
                 ),
               ),
               if (!editing && streak > 0 && hasGoal)
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Text('${streak}d', style: TextStyle(color: color, fontWeight: FontWeight.w700)),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text('${streak}d', style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w700)),
                 ),
               if (!editing && hasGoal) ...[
                 _StepButton(icon: Icons.remove, onTap: () => state.stepToday(h, -_step)),
@@ -458,11 +452,11 @@ class _HabitTile extends StatelessWidget {
               if (editing)
                 TextButton.icon(
                   onPressed: () => state.archive(h),
-                  icon: const Icon(Icons.archive_outlined, size: 18),
-                  label: const Text('Remove'),
+                  icon: const Icon(Icons.archive_outlined, size: 16),
+                  label: const Text('Remove', style: TextStyle(fontSize: 12)),
                 )
               else
-                CheckOrb(done: done, color: color, onTap: () => _primary(context)),
+                CheckOrb(done: done, color: color, size: 28, onTap: () => _primary(context)),
             ],
           ),
         ),
