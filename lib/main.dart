@@ -103,8 +103,8 @@ class _GlowCursorState extends State<_GlowCursor> {
 
   void _onTick(Duration _) {
     final nextPos = Offset(
-      _pos.dx + (_target.dx - _pos.dx) * 0.14,
-      _pos.dy + (_target.dy - _pos.dy) * 0.14,
+      _pos.dx + (_target.dx - _pos.dx) * 0.25,
+      _pos.dy + (_target.dy - _pos.dy) * 0.25,
     );
     // Only re-run hit test when the target actually moved.
     if (_lastChecked != _target) {
@@ -112,7 +112,7 @@ class _GlowCursorState extends State<_GlowCursor> {
       _clickable = _hitTestClickable();
     }
     final targetRadius = _clickable ? 17.0 : 11.0;
-    final nextRadius = _radius + (targetRadius - _radius) * 0.18;
+    final nextRadius = _radius + (targetRadius - _radius) * 0.25;
     if ((nextPos - _pos).distance > 0.3 || (nextRadius - _radius).abs() > 0.05) {
       setState(() {
         _pos = nextPos;
