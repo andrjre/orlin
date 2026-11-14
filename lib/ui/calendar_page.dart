@@ -481,6 +481,7 @@ class _EventBlock extends StatelessWidget {
       message: tip.toString(),
       waitDuration: const Duration(milliseconds: 400),
       child: Container(
+        clipBehavior: Clip.hardEdge,
         decoration: BoxDecoration(
           color: Palette.accent.withValues(alpha: 0.15),
           borderRadius: BorderRadius.circular(3),
