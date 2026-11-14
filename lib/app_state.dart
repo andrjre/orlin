@@ -1,21 +1,22 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'core/calendar.dart';
 import 'core/gym.dart';
 import 'core/habit_import.dart';
 import 'core/habit_stats.dart';
 import 'core/listing.dart';
 import 'core/liyals_files.dart';
 import 'core/models.dart';
+import 'core/notes.dart';
 import 'core/picks.dart';
 import 'core/store.dart';
 import 'core/tasks.dart';
 import 'core/tracker.dart';
 
-/// Single source of truth for the UI. Plain ChangeNotifier so it can be
-/// wrapped in a Riverpod ChangeNotifierProvider when parts move into Orlin.
 class AppState extends ChangeNotifier {
   AppState(this.store, this.liyals);
 
@@ -38,6 +39,16 @@ class AppState extends ChangeNotifier {
   String? error;
   String? lastImport;
 
+  // Notes & keywords
+  List<Note> notes = [];
+  List<Keyword> keywords = [];
+
+  // Calendar
+  List<CalendarEvent> calendarEvents = [];
+  DateTime? calendarLastFetch;
+  String? calendarError;
+  Timer? _calendarTimer;
+
   DateTime get today => dayOnly(DateTime.now());
   String get todayKey => ymd(today);
 
@@ -49,9 +60,13 @@ class AppState extends ChangeNotifier {
       settings = await store.loadSettings();
       listingDrafts = await store.loadListings();
       picks = await store.loadPicks();
+      notes = await store.loadNotes();
+      keywords = await store.loadKeywords();
       if (habits.isEmpty) await importLatest();
+      await _loadCalendarCache();
       await refreshLiyals();
       _watchLiyals();
+      _startCalendarTimer();
     } catch (e) {
       error = '$e';
     }
@@ -374,9 +389,137 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  // ---------------------------------------------------------------- notes
+
+  Future<Note> createNote() async {
+    final id = DateTime.now().millisecondsSinceEpoch.toString();
+    final n = Note(id: id, title: 'New note');
+    notes.insert(0, n);
+    await store.saveNote(n);
+    notifyListeners();
+    return n;
+  }
+
+  Future<void> saveNote(Note n) async {
+    n.modified = DateTime.now().toUtc();
+    final idx = notes.indexWhere((x) => x.id == n.id);
+    if (idx >= 0) {
+      notes[idx] = n;
+    } else {
+      notes.add(n);
+    }
+    notes.sort((a, b) => b.modified.compareTo(a.modified));
+    await store.saveNote(n);
+    notifyListeners();
+  }
+
+  Future<void> deleteNote(Note n) async {
+    notes.removeWhere((x) => x.id == n.id);
+    keywords.removeWhere((k) => k.noteId == n.id);
+    await store.deleteNote(n);
+    await store.saveKeywords(keywords);
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- keywords / flashcards
+
+  Future<Keyword> addKeyword(String word, {String? context, String? noteId}) async {
+    final k = Keyword(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      word: word.trim(),
+      context: context,
+      noteId: noteId,
+    );
+    keywords.add(k);
+    await store.saveKeywords(keywords);
+    notifyListeners();
+    return k;
+  }
+
+  Future<void> setDefinition(Keyword k, String definition) async {
+    k.definition = definition.trim().isEmpty ? null : definition.trim();
+    await store.saveKeywords(keywords);
+    notifyListeners();
+  }
+
+  Future<void> deleteKeyword(Keyword k) async {
+    keywords.removeWhere((x) => x.id == k.id);
+    await store.saveKeywords(keywords);
+    notifyListeners();
+  }
+
+  List<Keyword> keywordsFor(Note n) =>
+      keywords.where((k) => k.noteId == n.id).toList()
+        ..sort((a, b) => a.created.compareTo(b.created));
+
+  List<Keyword> get flashcards =>
+      keywords.where((k) => k.isFlashcard).toList()
+        ..sort((a, b) => a.word.compareTo(b.word));
+
+  // ---------------------------------------------------------------- calendar
+
+  Future<void> _loadCalendarCache() async {
+    final cached = await store.loadCalendarCache();
+    if (cached != null) calendarEvents = parseIcal(cached);
+  }
+
+  Future<void> refreshCalendar() async {
+    final url = settings.calendarUrl.trim();
+    if (url.isEmpty) {
+      calendarError = 'No calendar URL set — add it in Settings.';
+      notifyListeners();
+      return;
+    }
+    try {
+      final client = HttpClient();
+      client.connectionTimeout = const Duration(seconds: 20);
+      final req = await client.getUrl(Uri.parse(url));
+      req.headers.set('User-Agent', 'Orlin/1.0 (personal calendar reader)');
+      final res = await req.close();
+      if (res.statusCode != 200) throw 'HTTP ${res.statusCode}';
+      final ics = await res.transform(const Utf8Decoder()).join();
+      client.close();
+      await store.saveCalendarCache(ics);
+      calendarEvents = parseIcal(ics);
+      calendarLastFetch = DateTime.now();
+      calendarError = null;
+    } catch (e) {
+      calendarError = 'Could not fetch calendar: $e';
+    }
+    notifyListeners();
+  }
+
+  void _startCalendarTimer() {
+    _calendarTimer?.cancel();
+    if (settings.calendarUrl.trim().isEmpty) return;
+    if (calendarEvents.isEmpty) refreshCalendar();
+    _calendarTimer =
+        Timer.periodic(const Duration(minutes: 15), (_) => refreshCalendar());
+  }
+
+  /// Events from now up to 60 days ahead, sorted chronologically.
+  List<CalendarEvent> get upcomingEvents {
+    final now = DateTime.now();
+    final cutoff = now.add(const Duration(days: 60));
+    return calendarEvents
+        .where((e) =>
+            e.start.isAfter(now.subtract(const Duration(hours: 1))) &&
+            e.start.isBefore(cutoff))
+        .toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+  }
+
+  Future<void> setCalendarUrl(String url) async {
+    settings.calendarUrl = url.trim();
+    await store.saveSettings(settings);
+    _startCalendarTimer();
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _liyalsTimer?.cancel();
+    _calendarTimer?.cancel();
     super.dispose();
   }
 

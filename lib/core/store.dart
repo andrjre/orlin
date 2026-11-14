@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'gym.dart';
 import 'models.dart';
+import 'notes.dart';
 import 'tasks.dart';
 
 /// Plain JSON files on disk, no database.
@@ -41,6 +42,9 @@ class DataStore {
   File get _listings => File('$root/data/listings.json');
   File get _picks => File('$root/data/picks.json');
   Directory get importsDir => Directory('$root/imports');
+  Directory get _notesDir => Directory('$root/data/notes');
+  File get _keywords => File('$root/data/keywords.json');
+  File get _calendarCache => File('$root/data/cache/calendar.ics');
 
   bool get hasHabits => _habits.existsSync();
 
@@ -105,6 +109,52 @@ class DataStore {
 
   Future<void> savePicks(Map<String, Set<String>> p) =>
       _write(_picks, {for (final e in p.entries) e.key: (e.value.toList()..sort())});
+
+  Future<List<Note>> loadNotes() async {
+    if (!await _notesDir.exists()) return [];
+    final notes = <Note>[];
+    await for (final e in _notesDir.list()) {
+      if (e is File && e.path.endsWith('.md')) {
+        final id = e.uri.pathSegments.last.replaceAll('.md', '');
+        try {
+          notes.add(Note.fromFile(id, await e.readAsString()));
+        } catch (_) {}
+      }
+    }
+    notes.sort((a, b) => b.modified.compareTo(a.modified));
+    return notes;
+  }
+
+  Future<void> saveNote(Note n) async {
+    await _notesDir.create(recursive: true);
+    final tmp = File('${_notesDir.path}/${n.id}.md.tmp');
+    await tmp.writeAsString(n.toFileContent());
+    await tmp.rename('${_notesDir.path}/${n.id}.md');
+  }
+
+  Future<void> deleteNote(Note n) async {
+    final f = File('${_notesDir.path}/${n.id}.md');
+    if (await f.exists()) await f.delete();
+  }
+
+  Future<List<Keyword>> loadKeywords() async {
+    if (!await _keywords.exists()) return [];
+    final list = jsonDecode(await _keywords.readAsString()) as List;
+    return [for (final j in list) Keyword.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveKeywords(List<Keyword> kws) =>
+      _write(_keywords, [for (final k in kws) k.toJson()]);
+
+  Future<String?> loadCalendarCache() async {
+    if (!await _calendarCache.exists()) return null;
+    return _calendarCache.readAsString();
+  }
+
+  Future<void> saveCalendarCache(String ics) async {
+    await _calendarCache.parent.create(recursive: true);
+    await _calendarCache.writeAsString(ics);
+  }
 
   /// Newest .csv in imports/ by modified time.
   Future<File?> newestImport() async {

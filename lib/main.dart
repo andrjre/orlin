@@ -7,9 +7,11 @@ import 'package:flutter/scheduler.dart';
 import 'app_state.dart';
 import 'core/liyals_files.dart';
 import 'core/store.dart';
+import 'ui/calendar_page.dart';
 import 'ui/exercise_page.dart';
 import 'ui/habits_page.dart';
 import 'ui/liyals_page.dart';
+import 'ui/notes_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/theme.dart';
 import 'ui/today_page.dart';
@@ -222,6 +224,8 @@ class _ShellState extends State<Shell> {
     (Icons.check_circle_outline, 'Today'),
     (Icons.grid_view_rounded, 'Habits'),
     (Icons.fitness_center, 'Exercise'),
+    (Icons.notes_outlined, 'Notes'),
+    (Icons.calendar_today_outlined, 'Calendar'),
     (Icons.checkroom, 'Liyals'),
   ];
 
@@ -229,6 +233,7 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     final s = widget.state;
     final title = index < _mainDests.length ? _mainDests[index].$2 : 'Settings';
+    final settingsIndex = _mainDests.length;
 
     return ListenableBuilder(
       listenable: s,
@@ -239,6 +244,7 @@ class _ShellState extends State<Shell> {
               index: index,
               onSelect: (i) => setState(() => index = i),
               dests: _mainDests,
+              settingsIndex: settingsIndex,
             ),
             const VerticalDivider(width: 1, color: Palette.line),
             Expanded(
@@ -269,8 +275,10 @@ class _ShellState extends State<Shell> {
     return switch (index) {
       1 => HabitsPage(state: s),
       2 => ExercisePage(state: s),
-      3 => LiyalsPage(state: s),
-      4 => SettingsPage(state: s),
+      3 => NotesPage(state: s),
+      4 => CalendarPage(state: s),
+      5 => LiyalsPage(state: s),
+      6 => SettingsPage(state: s),
       _ => TodayPage(state: s),
     };
   }
@@ -279,11 +287,17 @@ class _ShellState extends State<Shell> {
 // ------------------------------------------------------------------ side nav
 
 class _SideNav extends StatelessWidget {
-  const _SideNav({required this.index, required this.onSelect, required this.dests});
+  const _SideNav({
+    required this.index,
+    required this.onSelect,
+    required this.dests,
+    required this.settingsIndex,
+  });
 
   final int index;
   final ValueChanged<int> onSelect;
   final List<(IconData, String)> dests;
+  final int settingsIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -306,8 +320,8 @@ class _SideNav extends StatelessWidget {
           _NavItem(
             icon: Icons.settings_outlined,
             label: 'Settings',
-            selected: index == 4,
-            onTap: () => onSelect(4),
+            selected: index == settingsIndex,
+            onTap: () => onSelect(settingsIndex),
           ),
           const SizedBox(height: 16),
         ],

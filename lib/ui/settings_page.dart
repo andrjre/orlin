@@ -3,10 +3,23 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import 'theme.dart';
 
-class SettingsPage extends StatelessWidget {
+class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.state});
-
   final AppState state;
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  late final TextEditingController _calCtrl =
+      TextEditingController(text: widget.state.settings.calendarUrl);
+
+  @override
+  void dispose() {
+    _calCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -22,8 +35,55 @@ class SettingsPage extends StatelessWidget {
               icon: Icons.circle_outlined,
               title: 'Cursor glow',
               subtitle: 'Replace the system cursor with a glowing circle',
-              value: state.settings.cursorGlow,
-              onToggle: state.toggleCursorGlow,
+              value: widget.state.settings.cursorGlow,
+              onToggle: widget.state.toggleCursorGlow,
+            ),
+            const SizedBox(height: 20),
+            const SectionTitle('Calendar'),
+            GlowPanel(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Google Calendar iCal URL',
+                      style: TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Google Calendar → Settings → your calendar → '
+                    '"Secret address in iCal format"',
+                    style: TextStyle(fontSize: 12, color: Palette.muted),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _calCtrl,
+                          style: const TextStyle(fontSize: 12),
+                          decoration: const InputDecoration(
+                            hintText: 'https://calendar.google.com/calendar/ical/…',
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(
+                                vertical: 8, horizontal: 10),
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: () {
+                          widget.state.setCalendarUrl(_calCtrl.text);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Calendar URL saved')),
+                          );
+                        },
+                        child: const Text('Save'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         ),

@@ -28,5 +28,9 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Orlin stores your notes, habits and gym data in ~/Documents/orlin and reads your Liyals photos from ~/Documents/liyals.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Orlin may read files from your Desktop when you open them.</string>
 </dict>
 </plist>

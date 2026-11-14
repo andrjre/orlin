@@ -39,6 +39,7 @@ class Settings {
     Set<String>? hiddenPicks,
     Set<String>? redo,
     this.cursorGlow = true,
+    this.calendarUrl = '',
   })  : archived = archived ?? {'Ordering in'},
         pinned = pinned ?? {},
         hiddenPicks = hiddenPicks ?? {},
@@ -49,6 +50,7 @@ class Settings {
   final Set<String> hiddenPicks;
   final Set<String> redo;
   bool cursorGlow;
+  String calendarUrl;
 
   Map<String, dynamic> toJson() => {
         'archived': archived.toList()..sort(),
@@ -56,6 +58,7 @@ class Settings {
         'hiddenPicks': hiddenPicks.toList()..sort(),
         'redo': redo.toList()..sort(),
         'cursorGlow': cursorGlow,
+        'calendarUrl': calendarUrl,
       };
 
   factory Settings.fromJson(Map<String, dynamic> j) => Settings(
@@ -64,5 +67,6 @@ class Settings {
         hiddenPicks: {for (final s in (j['hiddenPicks'] as List? ?? const [])) s as String},
         redo: {for (final s in (j['redo'] as List? ?? const [])) s as String},
         cursorGlow: (j['cursorGlow'] as bool?) ?? true,
+        calendarUrl: (j['calendarUrl'] as String?) ?? '',
       );
 }

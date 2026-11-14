@@ -1,0 +1,105 @@
+/// Note stored as a .md file with YAML frontmatter.
+/// Keyword/flashcard entries extracted from highlighted words in notes.
+class Note {
+  Note({
+    required this.id,
+    required this.title,
+    this.body = '',
+    DateTime? created,
+    DateTime? modified,
+  })  : created = created ?? DateTime.now().toUtc(),
+        modified = modified ?? DateTime.now().toUtc();
+
+  final String id; // used as filename: <id>.md
+  String title;
+  String body; // raw markdown
+  DateTime created;
+  DateTime modified;
+
+  static Note fromFile(String id, String content) {
+    final lines = content.split('\n');
+    String title = id;
+    DateTime? created, modified;
+    int bodyStart = 0;
+
+    if (lines.isNotEmpty && lines[0].trim() == '---') {
+      final end = lines.indexWhere((l) => l.trim() == '---', 1);
+      if (end > 0) {
+        for (var i = 1; i < end; i++) {
+          final colon = lines[i].indexOf(':');
+          if (colon < 0) continue;
+          final k = lines[i].substring(0, colon).trim();
+          final v = lines[i].substring(colon + 1).trim();
+          if (k == 'title') title = v;
+          if (k == 'created') created = DateTime.tryParse(v);
+          if (k == 'modified') modified = DateTime.tryParse(v);
+        }
+        bodyStart = end + 1;
+        if (bodyStart < lines.length && lines[bodyStart].trim().isEmpty) bodyStart++;
+      }
+    }
+
+    return Note(
+      id: id,
+      title: title,
+      body: lines.sublist(bodyStart).join('\n').trimRight(),
+      created: created,
+      modified: modified,
+    );
+  }
+
+  String toFileContent() {
+    final buf = StringBuffer()
+      ..writeln('---')
+      ..writeln('id: $id')
+      ..writeln('title: ${title.replaceAll('\n', ' ')}')
+      ..writeln('created: ${created.toIso8601String()}')
+      ..writeln('modified: ${modified.toIso8601String()}')
+      ..writeln('---');
+    if (body.isNotEmpty) {
+      buf
+        ..writeln()
+        ..write(body);
+    }
+    return buf.toString();
+  }
+}
+
+/// A word highlighted in a note. When [definition] is set it also acts as a flashcard.
+class Keyword {
+  Keyword({
+    required this.id,
+    required this.word,
+    this.context,
+    this.noteId,
+    this.definition,
+    DateTime? created,
+  }) : created = created ?? DateTime.now().toUtc();
+
+  final String id;
+  String word;
+  String? context; // surrounding sentence when highlighted
+  String? noteId;
+  String? definition; // when set, becomes a flashcard entry
+  final DateTime created;
+
+  bool get isFlashcard => definition != null && definition!.trim().isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'word': word,
+        if (context != null) 'context': context,
+        if (noteId != null) 'noteId': noteId,
+        if (definition != null) 'definition': definition,
+        'created': created.toIso8601String(),
+      };
+
+  factory Keyword.fromJson(Map<String, dynamic> j) => Keyword(
+        id: j['id'] as String,
+        word: j['word'] as String,
+        context: j['context'] as String?,
+        noteId: j['noteId'] as String?,
+        definition: j['definition'] as String?,
+        created: DateTime.parse(j['created'] as String),
+      );
+}
