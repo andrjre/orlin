@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time as _time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -171,14 +173,29 @@ def _toggle_task(task_id: str, today: str) -> None:
 
 
 def _add_task(title: str) -> None:
-    import time as _time
-    tasks = _load_tasks()
-    from datetime import datetime, timezone
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     task_id = str(int(_time.time() * 1000))
+    tasks = _load_tasks()
     tasks.insert(0, {'id': task_id, 'title': title, 'created': today})
     _save_tasks(tasks)
     _sync_file_to_mac('tasks.json')
+
+
+def _add_event(title: str, start: str, end: str = '') -> None:
+    event_id = str(int(_time.time() * 1000))
+    events_path = DATA_DIR / 'events.json'
+    events: list = []
+    if events_path.exists():
+        try:
+            events = json.loads(events_path.read_text())
+        except Exception:
+            events = []
+    ev: dict = {'id': event_id, 'title': title, 'start': start}
+    if end:
+        ev['end'] = end
+    events.append(ev)
+    _atomic_write(events_path, json.dumps(events, indent=1, ensure_ascii=False))
+    _sync_file_to_mac('events.json')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -206,6 +223,14 @@ class Handler(BaseHTTPRequestHandler):
             self._file(DATA_DIR / rel, _mime(rel))
         elif path == '/api/ping':
             self._json({'ok': True})
+        elif path == '/api/notes':
+            notes_dir = DATA_DIR / 'notes'
+            if not notes_dir.exists():
+                self._json([])
+                return
+            files = sorted(p.name for p in notes_dir.iterdir()
+                           if p.is_file() and p.suffix == '.md')
+            self._json(files)
         else:
             self._err(404, 'not found')
 
@@ -257,6 +282,19 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 _add_task(title)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+
+        elif path == '/api/event/add':
+            title = body.get('title', '').strip()
+            start = body.get('start', '').strip()
+            end   = body.get('end', '').strip()
+            if not title or not start:
+                self._err(400, 'title and start required')
+                return
+            try:
+                _add_event(title, start, end)
                 self._json({'ok': True})
             except Exception as e:
                 self._err(500, str(e))
