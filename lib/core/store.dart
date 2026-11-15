@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'gym.dart';
+import 'local_event.dart';
 import 'models.dart';
 import 'notes.dart';
 import 'tasks.dart';
@@ -45,6 +46,7 @@ class DataStore {
   Directory get _notesDir => Directory('$root/data/notes');
   File get _keywords => File('$root/data/keywords.json');
   File _calendarCache(String id) => File('$root/data/cache/calendar_$id.ics');
+  File get _localEvents => File('$root/data/events.json');
 
   bool get hasHabits => _habits.existsSync();
 
@@ -151,6 +153,15 @@ class DataStore {
     if (!await f.exists()) return null;
     return f.readAsString();
   }
+
+  Future<List<LocalEvent>> loadLocalEvents() async {
+    if (!await _localEvents.exists()) return [];
+    final list = jsonDecode(await _localEvents.readAsString()) as List;
+    return [for (final j in list) LocalEvent.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveLocalEvents(List<LocalEvent> events) =>
+      _write(_localEvents, [for (final e in events) e.toJson()]);
 
   Future<void> saveCalendarCache(String feedId, String ics) async {
     final f = _calendarCache(feedId);

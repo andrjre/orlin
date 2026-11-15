@@ -12,6 +12,7 @@ data/listings.json
 data/picks.json
 data/keywords.json
 data/notes/
+data/events.json
 data/cache/
 .idea/
 *.iml

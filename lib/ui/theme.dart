@@ -16,6 +16,21 @@ class Palette {
   static const warn = Color(0xFFC9B48F);
 }
 
+/// Per-calendar feed colors — cycle through these by feed index.
+const calendarPalette = [
+  Color(0xFF6B8DF5), // blue
+  Color(0xFFE87070), // rose
+  Color(0xFF72B584), // green
+  Color(0xFFE5A84A), // amber
+  Color(0xFFB06EC8), // purple
+  Color(0xFF4ECACE), // teal
+  Color(0xFFE87A50), // orange
+  Color(0xFF90A4AE), // grey-blue
+];
+
+/// Color for the 'Orlin' local-event calendar.
+const calendarLocalColor = Color(0xFFD0D4D8);
+
 /// All habits share the accent; no per-habit colours.
 Color habitTone(Habit h) => Palette.accent;
 

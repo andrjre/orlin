@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../core/calendar.dart';
+import '../core/local_event.dart';
 import 'theme.dart';
 
 class CalendarPage extends StatefulWidget {
@@ -44,10 +45,19 @@ class _CalendarPageState extends State<CalendarPage> {
   List<DateTime> get _days =>
       List.generate(7, (i) => _weekStart.add(Duration(days: i)));
 
+  Map<String, Color> get _colorMap {
+    final feeds = widget.state.settings.calendars;
+    return {
+      'local': calendarLocalColor,
+      for (var i = 0; i < feeds.length; i++)
+        feeds[i].id: calendarPalette[i % calendarPalette.length],
+    };
+  }
+
   List<CalendarEvent> _timedEventsForDay(DateTime day) {
     final lo = DateTime(day.year, day.month, day.day);
     final hi = lo.add(const Duration(days: 1));
-    return widget.state.calendarEvents.where((e) {
+    return widget.state.allEvents.where((e) {
       if (e.allDay) return false;
       final s = e.start.toLocal();
       final en = (e.end ?? e.start.add(const Duration(hours: 1))).toLocal();
@@ -58,7 +68,7 @@ class _CalendarPageState extends State<CalendarPage> {
   List<CalendarEvent> _allDayEventsForDay(DateTime day) {
     final lo = DateTime(day.year, day.month, day.day);
     final hi = lo.add(const Duration(days: 1));
-    return widget.state.calendarEvents.where((e) {
+    return widget.state.allEvents.where((e) {
       if (!e.allDay) return false;
       final s = e.start.toLocal();
       final en = (e.end ?? e.start.add(const Duration(days: 1))).toLocal();
@@ -78,12 +88,203 @@ class _CalendarPageState extends State<CalendarPage> {
     return '${s.day} ${mo[s.month - 1]} – ${e.day} ${mo[e.month - 1]} ${e.year}';
   }
 
+  Future<void> _showCreateDialog(DateTime startDt) async {
+    final titleCtrl = TextEditingController();
+    var startTime = TimeOfDay.fromDateTime(startDt);
+    var endTime = TimeOfDay(
+      hour: (startDt.hour + 1) % 24,
+      minute: startDt.minute,
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('New event'),
+          content: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Title',
+                    isDense: true,
+                  ),
+                  onSubmitted: (_) => _saveNew(ctx, titleCtrl, startDt, startTime, endTime),
+                ),
+                const SizedBox(height: 14),
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        final t = await showTimePicker(context: ctx, initialTime: startTime);
+                        if (t != null) setS(() => startTime = t);
+                      },
+                      child: Text('${startTime.format(ctx)}'),
+                    ),
+                  ),
+                  const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('–', style: TextStyle(color: Palette.muted))),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        final t = await showTimePicker(context: ctx, initialTime: endTime);
+                        if (t != null) setS(() => endTime = t);
+                      },
+                      child: Text('${endTime.format(ctx)}'),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 6),
+                Text(
+                  _fmtDate(startDt),
+                  style: const TextStyle(fontSize: 11, color: Palette.muted),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel', style: TextStyle(color: Palette.muted)),
+            ),
+            OutlinedButton(
+              onPressed: () => _saveNew(ctx, titleCtrl, startDt, startTime, endTime),
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+    titleCtrl.dispose();
+  }
+
+  void _saveNew(BuildContext ctx, TextEditingController titleCtrl,
+      DateTime date, TimeOfDay start, TimeOfDay end) {
+    final title = titleCtrl.text.trim();
+    if (title.isEmpty) return;
+    final d = DateTime(date.year, date.month, date.day);
+    final s = d.add(Duration(hours: start.hour, minutes: start.minute));
+    var e = d.add(Duration(hours: end.hour, minutes: end.minute));
+    if (!e.isAfter(s)) e = s.add(const Duration(hours: 1));
+    widget.state.createLocalEvent(LocalEvent(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      title: title,
+      start: s,
+      end: e,
+    ));
+    Navigator.pop(ctx);
+  }
+
+  Future<void> _showEditDialog(CalendarEvent event) async {
+    final local = widget.state.localEvents.firstWhere((e) => e.id == event.uid);
+    final titleCtrl = TextEditingController(text: local.title);
+    final s0 = local.start.toLocal();
+    final e0 = (local.end ?? local.start.add(const Duration(hours: 1))).toLocal();
+    var startTime = TimeOfDay.fromDateTime(s0);
+    var endTime = TimeOfDay.fromDateTime(e0);
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Edit event'),
+          content: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Title',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        final t = await showTimePicker(context: ctx, initialTime: startTime);
+                        if (t != null) setS(() => startTime = t);
+                      },
+                      child: Text('${startTime.format(ctx)}'),
+                    ),
+                  ),
+                  const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('–', style: TextStyle(color: Palette.muted))),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        final t = await showTimePicker(context: ctx, initialTime: endTime);
+                        if (t != null) setS(() => endTime = t);
+                      },
+                      child: Text('${endTime.format(ctx)}'),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 6),
+                Text(
+                  _fmtDate(s0),
+                  style: const TextStyle(fontSize: 11, color: Palette.muted),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                widget.state.deleteLocalEvent(local.id);
+                Navigator.pop(ctx);
+              },
+              child: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
+            ),
+            const Spacer(),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel', style: TextStyle(color: Palette.muted)),
+            ),
+            OutlinedButton(
+              onPressed: () {
+                final title = titleCtrl.text.trim();
+                if (title.isEmpty) return;
+                final d = DateTime(s0.year, s0.month, s0.day);
+                final ns = d.add(Duration(hours: startTime.hour, minutes: startTime.minute));
+                var ne = d.add(Duration(hours: endTime.hour, minutes: endTime.minute));
+                if (!ne.isAfter(ns)) ne = ns.add(const Duration(hours: 1));
+                local.title = title;
+                local.start = ns;
+                local.end = ne;
+                widget.state.updateLocalEvent(local);
+                Navigator.pop(ctx);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    titleCtrl.dispose();
+  }
+
+  static String _fmtDate(DateTime d) {
+    const mo = ['Jan','Feb','Mar','Apr','May','Jun',
+                 'Jul','Aug','Sep','Oct','Nov','Dec'];
+    const wd = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+    return '${wd[d.weekday - 1]} ${d.day} ${mo[d.month - 1]}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final days = _days;
-    final hasAnyAllDay =
-        days.any((d) => _allDayEventsForDay(d).isNotEmpty);
+    final colorMap = _colorMap;
+    final hasAnyAllDay = days.any((d) => _allDayEventsForDay(d).isNotEmpty);
 
     return Column(
       children: [
@@ -147,6 +348,7 @@ class _CalendarPageState extends State<CalendarPage> {
             days: days,
             timeW: _timeW,
             eventsFor: _allDayEventsForDay,
+            colorMap: colorMap,
           ),
         if (hasAnyAllDay) const Divider(height: 1, color: Palette.line),
         // ── scrollable time grid ─────────────────────────────────
@@ -190,6 +392,9 @@ class _CalendarPageState extends State<CalendarPage> {
                               hourH: _hourH,
                               isToday: _sameDay(day, now),
                               now: now,
+                              colorMap: colorMap,
+                              onCreateAt: (dt) => _showCreateDialog(dt),
+                              onEditLocal: (e) => _showEditDialog(e),
                             ),
                           ),
                       ],
@@ -265,11 +470,16 @@ class _DayHeaderRow extends StatelessWidget {
 // ── all-day strip ─────────────────────────────────────────────────────────────
 
 class _AllDayRow extends StatelessWidget {
-  const _AllDayRow(
-      {required this.days, required this.timeW, required this.eventsFor});
+  const _AllDayRow({
+    required this.days,
+    required this.timeW,
+    required this.eventsFor,
+    required this.colorMap,
+  });
   final List<DateTime> days;
   final double timeW;
   final List<CalendarEvent> Function(DateTime) eventsFor;
+  final Map<String, Color> colorMap;
 
   @override
   Widget build(BuildContext context) {
@@ -298,15 +508,17 @@ class _AllDayRow extends StatelessWidget {
                         margin: const EdgeInsets.only(bottom: 2),
                         padding: const EdgeInsets.fromLTRB(4, 2, 4, 2),
                         decoration: BoxDecoration(
-                          color: Palette.accent.withValues(alpha: 0.18),
+                          color: (colorMap[e.calendarId] ?? Palette.accent)
+                              .withValues(alpha: 0.18),
                           borderRadius: BorderRadius.circular(3),
                         ),
                         child: Text(e.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 10,
-                                fontWeight: FontWeight.w500)),
+                                fontWeight: FontWeight.w500,
+                                color: colorMap[e.calendarId] ?? Palette.accent)),
                       ),
                   ],
                 ),
@@ -327,62 +539,98 @@ class _DayColumn extends StatelessWidget {
     required this.hourH,
     required this.isToday,
     required this.now,
+    required this.colorMap,
+    this.onCreateAt,
+    this.onEditLocal,
   });
   final DateTime day;
   final List<CalendarEvent> events;
   final double hourH;
   final bool isToday;
   final DateTime now;
+  final Map<String, Color> colorMap;
+  final void Function(DateTime)? onCreateAt;
+  final void Function(CalendarEvent)? onEditLocal;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, box) {
       final w = box.maxWidth;
       final laid = _layout(events, day, hourH);
-      return Stack(
-        children: [
-          // today tint
-          if (isToday)
-            Positioned.fill(
-              child: ColoredBox(
-                  color: Palette.accent.withValues(alpha: 0.025)),
-            ),
-          // hour lines
-          for (int h = 0; h < 24; h++) ...[
+
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (details) {
+          final pos = details.localPosition;
+          // Check if tap lands inside any laid event block
+          for (final le in laid) {
+            final l = le.lane / le.total * w;
+            final r = l + w / le.total;
+            final t = le.top + 1;
+            final b = t + le.height.clamp(16.0, double.infinity);
+            if (pos.dx >= l && pos.dx <= r && pos.dy >= t && pos.dy <= b) {
+              if (le.event.calendarId == 'local') {
+                onEditLocal?.call(le.event);
+              }
+              return;
+            }
+          }
+          // Empty slot
+          if (onCreateAt == null) return;
+          final totalMins = (pos.dy / hourH * 60).round();
+          final snapped = ((totalMins / 30).round() * 30).clamp(0, 23 * 60 + 30);
+          final dt = DateTime(day.year, day.month, day.day,
+              snapped ~/ 60, snapped % 60);
+          onCreateAt!(dt);
+        },
+        child: Stack(
+          children: [
+            // today tint
+            if (isToday)
+              Positioned.fill(
+                child: ColoredBox(
+                    color: Palette.accent.withValues(alpha: 0.025)),
+              ),
+            // hour lines
+            for (int h = 0; h < 24; h++) ...[
+              Positioned(
+                top: h * hourH,
+                left: 0, right: 0,
+                child: const Divider(height: 1, color: Palette.line),
+              ),
+              Positioned(
+                top: (h + 0.5) * hourH,
+                left: 0, right: 0,
+                child: Container(height: 1,
+                    color: Palette.line.withValues(alpha: 0.4)),
+              ),
+            ],
+            // left border
             Positioned(
-              top: h * hourH,
-              left: 0, right: 0,
-              child: const Divider(height: 1, color: Palette.line),
+              top: 0, bottom: 0, left: 0,
+              child: Container(width: 1, color: Palette.line),
             ),
-            Positioned(
-              top: (h + 0.5) * hourH,
-              left: 0, right: 0,
-              child: Container(height: 1,
-                  color: Palette.line.withValues(alpha: 0.4)),
-            ),
+            // current time indicator
+            if (isToday)
+              Positioned(
+                top: (now.hour + now.minute / 60.0) * hourH - 1,
+                left: 0, right: 0,
+                child: Container(height: 2, color: Colors.redAccent),
+              ),
+            // events
+            for (final le in laid)
+              Positioned(
+                top: le.top + 1,
+                height: le.height.clamp(16.0, double.infinity),
+                left: le.lane / le.total * w + 1,
+                width: w / le.total - 2,
+                child: _EventBlock(
+                  event: le.event,
+                  color: colorMap[le.event.calendarId] ?? Palette.accent,
+                ),
+              ),
           ],
-          // left border separating columns
-          Positioned(
-            top: 0, bottom: 0, left: 0,
-            child: Container(width: 1, color: Palette.line),
-          ),
-          // current time indicator
-          if (isToday)
-            Positioned(
-              top: (now.hour + now.minute / 60.0) * hourH - 1,
-              left: 0, right: 0,
-              child: Container(height: 2, color: Colors.redAccent),
-            ),
-          // events
-          for (final le in laid)
-            Positioned(
-              top: le.top + 1,
-              height: le.height.clamp(16.0, double.infinity),
-              left: le.lane / le.total * w + 1,
-              width: w / le.total - 2,
-              child: _EventBlock(event: le.event),
-            ),
-        ],
+        ),
       );
     });
   }
@@ -394,7 +642,6 @@ class _DayColumn extends StatelessWidget {
     final lo = DateTime(day.year, day.month, day.day);
     final hi = lo.add(const Duration(days: 1));
 
-    // Clamp events that cross midnight
     DateTime clampS(CalendarEvent e) {
       final s = e.start.toLocal();
       return s.isBefore(lo) ? lo : s;
@@ -406,7 +653,6 @@ class _DayColumn extends StatelessWidget {
 
     final sorted = [...events]..sort((a, b) => clampS(a).compareTo(clampS(b)));
 
-    // Assign lanes greedily
     final lanes = <List<CalendarEvent>>[];
     final eventLane = <CalendarEvent, int>{};
     for (final ev in sorted) {
@@ -461,8 +707,9 @@ class _LaidEvent {
 // ── event block ───────────────────────────────────────────────────────────────
 
 class _EventBlock extends StatelessWidget {
-  const _EventBlock({required this.event});
+  const _EventBlock({required this.event, required this.color});
   final CalendarEvent event;
+  final Color color;
 
   static String _time(DateTime d) =>
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -477,42 +724,54 @@ class _EventBlock extends StatelessWidget {
     if (event.end != null)
       tip.write('\n${_time(start)} – ${_time(event.end!.toLocal())}');
 
+    final timeStr = event.end != null
+        ? '${_time(start)}–${_time(event.end!.toLocal())}'
+        : null;
+
     return Tooltip(
       message: tip.toString(),
       waitDuration: const Duration(milliseconds: 400),
-      child: Container(
-        clipBehavior: Clip.hardEdge,
-        decoration: BoxDecoration(
-          color: Palette.accent.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(3),
-          border: const Border(
-            left: BorderSide(color: Palette.accent, width: 3),
-          ),
-        ),
-        padding: const EdgeInsets.fromLTRB(5, 3, 4, 2),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              event.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: Palette.text),
-            ),
-            if (event.end != null)
-              Text(
-                '${_time(start)}–${_time(event.end!.toLocal())}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontSize: 9,
-                    color: Palette.text.withValues(alpha: 0.6)),
+      child: MouseRegion(
+        cursor: event.calendarId == 'local'
+            ? SystemMouseCursors.click
+            : MouseCursor.defer,
+        child: LayoutBuilder(
+          builder: (ctx, constraints) {
+            final short = constraints.maxHeight < 36;
+            return Container(
+              clipBehavior: Clip.hardEdge,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(3),
+                border: Border(left: BorderSide(color: color, width: 3)),
               ),
-          ],
+              padding: const EdgeInsets.fromLTRB(5, 2, 4, 2),
+              child: RichText(
+                maxLines: short ? 1 : 3,
+                overflow: TextOverflow.ellipsis,
+                text: TextSpan(
+                  children: [
+                    TextSpan(
+                      text: event.title,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: color,
+                      ),
+                    ),
+                    if (!short && timeStr != null)
+                      TextSpan(
+                        text: '\n$timeStr',
+                        style: TextStyle(
+                          fontSize: 9,
+                          color: color.withValues(alpha: 0.7),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

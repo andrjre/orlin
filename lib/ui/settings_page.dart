@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-
 import '../app_state.dart';
 import '../core/tasks.dart';
 import 'theme.dart';
@@ -49,12 +48,13 @@ class _SettingsPageState extends State<SettingsPage> {
               style: TextStyle(fontSize: 12, color: Palette.muted),
             ),
             const SizedBox(height: 10),
-            for (final feed in calendars) ...[
+            for (var i = 0; i < calendars.length; i++) ...[
               _CalendarFeedRow(
-                feed: feed,
-                onRemove: () => widget.state.removeCalendar(feed.id),
+                feed: calendars[i],
+                color: calendarPalette[i % calendarPalette.length],
+                onRemove: () => widget.state.removeCalendar(calendars[i].id),
                 onUpdate: (name, url) =>
-                    widget.state.updateCalendar(feed.id, name, url),
+                    widget.state.updateCalendar(calendars[i].id, name, url),
               ),
               const SizedBox(height: 8),
             ],
@@ -94,11 +94,13 @@ class _SettingsPageState extends State<SettingsPage> {
 class _CalendarFeedRow extends StatefulWidget {
   const _CalendarFeedRow({
     required this.feed,
+    required this.color,
     required this.onRemove,
     required this.onUpdate,
   });
 
   final CalendarFeed feed;
+  final Color color;
   final VoidCallback onRemove;
   final void Function(String name, String url) onUpdate;
 
@@ -131,7 +133,14 @@ class _CalendarFeedRowState extends State<_CalendarFeedRow> {
   Widget _readView() {
     return Row(
       children: [
-        const Icon(Icons.calendar_today_outlined, size: 16, color: Palette.accent),
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: widget.color,
+            shape: BoxShape.circle,
+          ),
+        ),
         const SizedBox(width: 10),
         Expanded(
           child: Column(

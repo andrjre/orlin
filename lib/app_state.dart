@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import 'core/calendar.dart';
 import 'core/gym.dart';
+import 'core/local_event.dart';
 import 'core/habit_import.dart';
 import 'core/habit_stats.dart';
 import 'core/listing.dart';
@@ -45,6 +46,7 @@ class AppState extends ChangeNotifier {
 
   // Calendar
   List<CalendarEvent> calendarEvents = [];
+  List<LocalEvent> localEvents = [];
   DateTime? calendarLastFetch;
   String? calendarError;
   Timer? _calendarTimer;
@@ -62,6 +64,7 @@ class AppState extends ChangeNotifier {
       picks = await store.loadPicks();
       notes = await store.loadNotes();
       keywords = await store.loadKeywords();
+      localEvents = await store.loadLocalEvents();
       if (habits.isEmpty) await importLatest();
       await _loadCalendarCache();
       await refreshLiyals();
@@ -458,12 +461,37 @@ class AppState extends ChangeNotifier {
 
   // ---------------------------------------------------------------- calendar
 
+  /// All calendar events: iCal feeds + locally-created events.
+  List<CalendarEvent> get allEvents => [
+        ...calendarEvents,
+        for (final e in localEvents) e.toCalendarEvent(),
+      ];
+
+  Future<void> createLocalEvent(LocalEvent e) async {
+    localEvents.add(e);
+    await store.saveLocalEvents(localEvents);
+    notifyListeners();
+  }
+
+  Future<void> updateLocalEvent(LocalEvent e) async {
+    final idx = localEvents.indexWhere((x) => x.id == e.id);
+    if (idx >= 0) localEvents[idx] = e;
+    await store.saveLocalEvents(localEvents);
+    notifyListeners();
+  }
+
+  Future<void> deleteLocalEvent(String id) async {
+    localEvents.removeWhere((e) => e.id == id);
+    await store.saveLocalEvents(localEvents);
+    notifyListeners();
+  }
+
   Future<void> _loadCalendarCache() async {
     final all = <CalendarEvent>[];
     for (final feed in settings.calendars) {
       final cached = await store.loadCalendarCache(feed.id);
       if (cached != null) {
-        all.addAll(parseIcal(cached, calendarName: feed.name));
+        all.addAll(parseIcal(cached, calendarName: feed.name, calendarId: feed.id));
       }
     }
     calendarEvents = all;
@@ -499,11 +527,10 @@ class AppState extends ChangeNotifier {
       final ics = await res.transform(const Utf8Decoder()).join();
       client.close();
       await store.saveCalendarCache(id, ics);
-      return parseIcal(ics, calendarName: name);
+      return parseIcal(ics, calendarName: name, calendarId: id);
     } catch (_) {
-      // Fall back to cache so stale data is shown rather than nothing.
       final cached = await store.loadCalendarCache(id);
-      if (cached != null) return parseIcal(cached, calendarName: name);
+      if (cached != null) return parseIcal(cached, calendarName: name, calendarId: id);
       return [];
     }
   }
@@ -520,7 +547,7 @@ class AppState extends ChangeNotifier {
   List<CalendarEvent> get upcomingEvents {
     final now = DateTime.now();
     final cutoff = now.add(const Duration(days: 60));
-    return calendarEvents
+    return allEvents
         .where((e) =>
             e.start.isAfter(now.subtract(const Duration(hours: 1))) &&
             e.start.isBefore(cutoff))
@@ -540,7 +567,7 @@ class AppState extends ChangeNotifier {
     // Fetch the new feed immediately in background.
     _fetchFeed(feed).then((events) {
       calendarEvents
-        ..removeWhere((e) => e.calendarName == feed.name)
+        ..removeWhere((e) => e.calendarId == feed.id)
         ..addAll(events);
       calendarLastFetch = DateTime.now();
       notifyListeners();
@@ -549,9 +576,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> removeCalendar(String id) async {
-    final feed = settings.calendars.firstWhere((c) => c.id == id);
     settings.calendars.removeWhere((c) => c.id == id);
-    calendarEvents.removeWhere((e) => e.calendarName == feed.name);
+    calendarEvents.removeWhere((e) => e.calendarId == id);
     await store.saveSettings(settings);
     if (settings.calendars.isEmpty) _calendarTimer?.cancel();
     notifyListeners();
@@ -562,10 +588,9 @@ class AppState extends ChangeNotifier {
     feed.name = name.trim();
     feed.url = url.trim();
     await store.saveSettings(settings);
-    // Re-fetch this feed to apply the new URL.
     _fetchFeed(feed).then((events) {
       calendarEvents
-        ..removeWhere((e) => e.calendarName == feed.name)
+        ..removeWhere((e) => e.calendarId == feed.id)
         ..addAll(events);
       calendarLastFetch = DateTime.now();
       notifyListeners();
