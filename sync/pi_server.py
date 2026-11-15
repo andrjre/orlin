@@ -181,7 +181,7 @@ def _add_task(title: str) -> None:
     _sync_file_to_mac('tasks.json')
 
 
-def _add_event(title: str, start: str, end: str = '') -> None:
+def _add_event(title: str, start: str, end: str = '', color: str = '') -> None:
     event_id = str(int(_time.time() * 1000))
     events_path = DATA_DIR / 'events.json'
     events: list = []
@@ -193,6 +193,8 @@ def _add_event(title: str, start: str, end: str = '') -> None:
     ev: dict = {'id': event_id, 'title': title, 'start': start}
     if end:
         ev['end'] = end
+    if color:
+        ev['color'] = color
     events.append(ev)
     _atomic_write(events_path, json.dumps(events, indent=1, ensure_ascii=False))
     _sync_file_to_mac('events.json')
@@ -290,11 +292,12 @@ class Handler(BaseHTTPRequestHandler):
             title = body.get('title', '').strip()
             start = body.get('start', '').strip()
             end   = body.get('end', '').strip()
+            color = body.get('color', '').strip()
             if not title or not start:
                 self._err(400, 'title and start required')
                 return
             try:
-                _add_event(title, start, end)
+                _add_event(title, start, end, color)
                 self._json({'ok': True})
             except Exception as e:
                 self._err(500, str(e))

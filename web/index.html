@@ -229,6 +229,15 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
 }
 .settings-save:active { opacity: 0.8; }
 
+/* ── color swatches ── */
+.color-swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+.color-swatch {
+  width: 22px; height: 22px; border-radius: 50%; cursor: pointer;
+  border: 2px solid transparent; flex-shrink: 0;
+  transition: border-color 0.15s, transform 0.1s;
+}
+.color-swatch.sel { border-color: var(--text); transform: scale(1.2); }
+
 /* ── modal ── */
 #modal-overlay {
   position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,0.7);
@@ -314,6 +323,10 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
       <label class="modal-label" for="ev-end">End (optional)</label>
       <input class="modal-input" id="ev-end" type="time">
     </div>
+    <div class="modal-field">
+      <label class="modal-label">Colour</label>
+      <div class="color-swatches" id="ev-colors"></div>
+    </div>
     <div class="modal-actions">
       <button class="modal-btn secondary" onclick="closeModal()">Cancel</button>
       <button class="modal-btn primary" onclick="submitAddEvent()">Add</button>
@@ -386,6 +399,7 @@ let dismissed = false;
 let dismissTimer = null;
 let lastSync  = null;
 let calView   = 'week';
+let selectedEventColor = CAL_PALETTE[0];
 let weekOffset  = 0;
 let monthOffset = 0;
 
@@ -404,6 +418,7 @@ function fmtDate(d) {
   return `${days[d.getDay()]}, ${d.getDate()} ${months[d.getMonth()]}`;
 }
 function dateKey(d) { return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
+function eventColor(ev) { return ev.color || feedColor(ev.calendarName); }
 function eventDay(e) {
   if (e.allDay) {
     const d = e.start;
@@ -612,7 +627,7 @@ function renderWeek() {
     });
     html += `<div class="week-col-body${isTod?' today':''}">`;
     for (const ev of dayEvs) {
-      const color = feedColor(ev.calendarName);
+      const color = eventColor(ev);
       html += `<div class="cal-chip" style="border-left-color:${color}">
         ${!ev.allDay ? `<span class="chip-time">${fmtTime(ev.start)}</span>` : ''}
         <span class="chip-title">${esc(ev.title)}</span>
@@ -650,7 +665,7 @@ function renderMonth() {
         <div class="month-day-num">${cell.getDate()}</div>
         <div class="month-dots">`;
       for (const ev of dayEvs.slice(0, 5))
-        html += `<div class="month-dot" style="background:${feedColor(ev.calendarName)}"></div>`;
+        html += `<div class="month-dot" style="background:${eventColor(ev)}"></div>`;
       html += '</div></div>';
       cur.setDate(cur.getDate()+1);
     }
@@ -660,11 +675,30 @@ function renderMonth() {
 }
 
 // ── add event modal ───────────────────────────────────────────────────────────
+function buildColorSwatches() {
+  const container = document.getElementById('ev-colors');
+  if (!container || container.children.length) return;
+  CAL_PALETTE.forEach((c, i) => {
+    const el = document.createElement('div');
+    el.className = 'color-swatch' + (i === 0 ? ' sel' : '');
+    el.style.background = c;
+    el.onclick = () => {
+      selectedEventColor = c;
+      container.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('sel'));
+      el.classList.add('sel');
+    };
+    container.appendChild(el);
+  });
+}
+
 function showAddEvent() {
+  buildColorSwatches();
   document.getElementById('ev-title').value = '';
   document.getElementById('ev-date').value = todayLocal();
   document.getElementById('ev-start').value = '09:00';
   document.getElementById('ev-end').value = '';
+  selectedEventColor = CAL_PALETTE[0];
+  document.querySelectorAll('.color-swatch').forEach((s, i) => s.classList.toggle('sel', i === 0));
   document.getElementById('modal-overlay').classList.add('open');
   setTimeout(() => document.getElementById('ev-title').focus(), 50);
 }
@@ -682,7 +716,7 @@ async function submitAddEvent() {
   try {
     const r = await fetch('/api/event/add', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, start: startIso, ...(endIso ? { end: endIso } : {}) }),
+      body: JSON.stringify({ title, start: startIso, ...(endIso ? { end: endIso } : {}), color: selectedEventColor }),
     });
     const data = await r.json();
     if (!data.ok) throw new Error(data.error);
@@ -719,7 +753,8 @@ async function loadData() {
     const localEvs = await fetchJSON('/data/events.json');
     for (const e of localEvs) {
       events.push({ uid: e.id, title: e.title, start: new Date(e.start),
-        end: e.end ? new Date(e.end) : null, allDay: false, calendarName: 'Orlin' });
+        end: e.end ? new Date(e.end) : null, allDay: false, calendarName: 'Orlin',
+        color: e.color || null });
     }
   } catch {}
 
