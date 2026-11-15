@@ -46,7 +46,9 @@ class _TodayPageState extends State<TodayPage> {
     final complete = total > 0 && done == total;
     final today = s.today;
 
-    return Row(
+    return LayoutBuilder(builder: (context, constraints) {
+      final wide = constraints.maxWidth >= 820;
+      return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
@@ -106,22 +108,29 @@ class _TodayPageState extends State<TodayPage> {
                   label: Text(editing ? 'Done' : 'Manage'),
                 ),
               ),
-              for (var i = 0; i < s.todayHabits.length; i += 2)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: _HabitTile(key: ValueKey(s.todayHabits[i].name), habit: s.todayHabits[i], state: s, editing: editing)),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: i + 1 < s.todayHabits.length
-                            ? _HabitTile(key: ValueKey(s.todayHabits[i + 1].name), habit: s.todayHabits[i + 1], state: s, editing: editing)
-                            : const SizedBox.shrink(),
+              LayoutBuilder(builder: (ctx, bc) {
+                final cols = bc.maxWidth >= 440 ? 2 : 1;
+                return Column(children: [
+                  for (var i = 0; i < s.todayHabits.length; i += cols)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _HabitTile(key: ValueKey(s.todayHabits[i].name), habit: s.todayHabits[i], state: s, editing: editing)),
+                          if (cols > 1) ...[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: i + 1 < s.todayHabits.length
+                                  ? _HabitTile(key: ValueKey(s.todayHabits[i + 1].name), habit: s.todayHabits[i + 1], state: s, editing: editing)
+                                  : const SizedBox.shrink(),
+                            ),
+                          ],
+                        ],
                       ),
-                    ],
-                  ),
-                ),
+                    ),
+                ]);
+              }),
               if (s.todayHabits.isEmpty)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 10),
@@ -173,7 +182,7 @@ class _TodayPageState extends State<TodayPage> {
             ],
           ),
         ),
-        SizedBox(
+        if (wide) SizedBox(
           width: 380,
           child: ListView(
             padding: const EdgeInsets.fromLTRB(8, 28, 28, 40),
@@ -190,6 +199,7 @@ class _TodayPageState extends State<TodayPage> {
         ),
       ],
     );
+    });
   }
 }
 
@@ -436,7 +446,7 @@ class _HabitTile extends StatelessWidget {
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: done ? Palette.text : Palette.text.withValues(alpha: 0.9))),
-                    Text(subtitle, style: TextStyle(fontSize: 11, color: done ? color : Palette.muted)),
+                    Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: done ? color : Palette.muted)),
                   ],
                 ),
               ),
