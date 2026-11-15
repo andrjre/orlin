@@ -217,6 +217,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if path in ('', '/index.html'):
             self._file(WEB_DIR / 'index.html', 'text/html')
+        elif path == '/manifest.json':
+            self._file(WEB_DIR / 'manifest.json', 'application/manifest+json')
+        elif path == '/icon.svg':
+            self._file(WEB_DIR / 'icon.svg', 'image/svg+xml')
         elif path.startswith('/data/'):
             rel = path[6:]
             if '..' in rel:
