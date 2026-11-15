@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Orlin</title>
+<style>
+:root {
+  --bg:      #0A0B0D;
+  --panel:   #111316;
+  --accent:  #93A6B7;
+  --bright:  #B9C8D4;
+  --text:    #DDE1E5;
+  --muted:   #737B83;
+  --line:    #20242A;
+  --done:    #72B584;
+  --warn:    #E87070;
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); }
+body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
+
+/* ── layout ── */
+#app { max-width: 700px; margin: 0 auto; padding: 16px 16px 32px; }
+
+/* ── clock ── */
+#clock-section { text-align: center; padding: 28px 0 20px; }
+#clock { font-size: 72px; font-weight: 300; letter-spacing: -2px; line-height: 1; color: var(--text); }
+#date-line { margin-top: 6px; font-size: 16px; color: var(--muted); letter-spacing: 0.3px; }
+#sync-line { margin-top: 4px; font-size: 11px; color: var(--line); }
+
+/* ── sections ── */
+.section { margin-top: 24px; }
+.section-title {
+  font-size: 11px; font-weight: 600; letter-spacing: 2.5px;
+  color: var(--muted); text-transform: uppercase; margin-bottom: 12px;
+}
+
+/* ── habits ── */
+#habits-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+}
+.habit-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 12px 12px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.15s, background 0.15s;
+  min-height: 80px;
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+.habit-card.done {
+  border-color: var(--done);
+  background: color-mix(in srgb, var(--done) 10%, var(--panel));
+}
+.habit-card.readonly { cursor: default; }
+.habit-emoji { font-size: 22px; line-height: 1; margin-bottom: 6px; }
+.habit-name { font-size: 12px; font-weight: 500; color: var(--text); line-height: 1.3; }
+.habit-status { margin-top: 4px; font-size: 11px; color: var(--muted); }
+.habit-card.done .habit-status { color: var(--done); }
+
+/* ── tasks ── */
+#tasks-list { display: flex; flex-direction: column; gap: 8px; }
+.task-row {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px;
+  cursor: pointer; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 0.15s;
+}
+.task-row.done { opacity: 0.45; }
+.task-check {
+  width: 20px; height: 20px; flex-shrink: 0;
+  border: 2px solid var(--muted); border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  transition: border-color 0.15s, background 0.15s;
+}
+.task-row.done .task-check {
+  border-color: var(--done); background: var(--done);
+}
+.task-check-mark { width: 10px; height: 10px; display: none; }
+.task-row.done .task-check-mark {
+  display: block;
+  border-right: 2px solid #fff; border-bottom: 2px solid #fff;
+  transform: rotate(45deg) translate(-1px, -2px);
+}
+.task-title { font-size: 14px; color: var(--text); }
+.task-row.done .task-title { text-decoration: line-through; color: var(--muted); }
+
+/* ── calendar ── */
+#events-list { display: flex; flex-direction: column; gap: 8px; }
+.event-row {
+  display: flex; gap: 14px; align-items: flex-start;
+  padding: 10px 14px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px;
+}
+.event-time {
+  font-size: 12px; color: var(--accent); font-variant-numeric: tabular-nums;
+  white-space: nowrap; padding-top: 1px; min-width: 42px;
+}
+.event-body { flex: 1; }
+.event-title { font-size: 14px; color: var(--text); }
+.event-cal { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.event-day-label {
+  font-size: 11px; font-weight: 600; letter-spacing: 1.5px;
+  color: var(--muted); text-transform: uppercase;
+  padding: 4px 0 6px;
+}
+
+/* ── settings gear ── */
+#gear-btn {
+  position: fixed; top: 14px; right: 16px;
+  background: none; border: none; cursor: pointer;
+  color: var(--line); font-size: 22px; padding: 4px; line-height: 1;
+  transition: color 0.2s; z-index: 50;
+}
+#gear-btn:hover { color: var(--muted); }
+
+/* ── settings panel ── */
+#settings-panel {
+  position: fixed; top: 48px; right: 12px; z-index: 60;
+  background: #1A1D22; border: 1px solid var(--line);
+  border-radius: 12px; padding: 20px;
+  width: 240px; display: none; box-shadow: 0 4px 32px #000a;
+}
+#settings-panel.open { display: block; }
+#settings-panel h3 { font-size: 12px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; margin-bottom: 14px; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.setting-label { font-size: 13px; color: var(--text); }
+.time-input {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+  color: var(--text); font-size: 14px; padding: 4px 8px; width: 72px; text-align: center;
+  font-family: var(--font);
+}
+.time-input:focus { outline: none; border-color: var(--accent); }
+.settings-save {
+  margin-top: 4px; width: 100%;
+  background: var(--accent); color: var(--bg); border: none; border-radius: 6px;
+  font-size: 13px; font-weight: 600; padding: 8px; cursor: pointer;
+}
+.settings-save:active { opacity: 0.8; }
+
+/* ── night overlay ── */
+#night-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  background: #000; display: none;
+  flex-direction: column; align-items: center; justify-content: center;
+  cursor: pointer; user-select: none;
+}
+#night-overlay.on { display: flex; }
+#night-clock {
+  font-size: 80px; font-weight: 200; letter-spacing: -3px;
+  color: rgba(147,166,183,0.25); line-height: 1;
+}
+#night-hint { margin-top: 16px; font-size: 13px; color: rgba(147,166,183,0.12); letter-spacing: 1px; }
+
+@media (max-width: 480px) {
+  #clock { font-size: 56px; }
+  #habits-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+  #night-clock { font-size: 60px; }
+}
+</style>
+</head>
+<body>
+
+<button id="gear-btn" onclick="toggleSettings()">⚙</button>
+
+<div id="settings-panel">
+  <h3>Night Mode</h3>
+  <div class="setting-row">
+    <span class="setting-label">Lock screen</span>
+    <input class="time-input" id="s-lock" type="time" value="22:00">
+  </div>
+  <div class="setting-row">
+    <span class="setting-label">Wake screen</span>
+    <input class="time-input" id="s-wake" type="time" value="06:00">
+  </div>
+  <button class="settings-save" onclick="saveSettings()">Save</button>
+</div>
+
+<div id="night-overlay" onclick="wake()">
+  <div id="night-clock"></div>
+  <div id="night-hint">tap to wake early</div>
+</div>
+
+<div id="app">
+  <section id="clock-section">
+    <div id="clock">00:00</div>
+    <div id="date-line"></div>
+    <div id="sync-line"></div>
+  </section>
+
+  <section class="section" id="sec-habits">
+    <div class="section-title">Habits</div>
+    <div id="habits-grid"><div style="color:var(--muted);font-size:13px">Loading…</div></div>
+  </section>
+
+  <section class="section" id="sec-tasks">
+    <div class="section-title">Tasks</div>
+    <div id="tasks-list"></div>
+  </section>
+
+  <section class="section" id="sec-events">
+    <div class="section-title">Upcoming</div>
+    <div id="events-list"></div>
+  </section>
+</div>
+
+<script>
+'use strict';
+
+// ── config ────────────────────────────────────────────────────────────────────
+const REFRESH_MS  = 30_000;   // how often to reload data
+const EVENT_DAYS  = 7;        // days ahead to show calendar events
+
+// ── state ─────────────────────────────────────────────────────────────────────
+let habits   = [];
+let settings = { archived: [], pinned: [], calendars: [] };
+let tasks    = [];
+let events   = [];
+let night    = { lock: '22:00', wake: '06:00' };
+let dismissed = false;        // user tapped to wake early
+let dismissTimer = null;
+let lastSync = null;
+
+// ── dates (UTC, matching Flutter's ymd/dayOnly) ───────────────────────────────
+function todayUTC() {
+  const d = new Date();
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`;
+}
+function pad(n) { return String(n).padStart(2, '0'); }
+
+function fmtTime(d) { return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+function fmtDate(d) {
+  const days  = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const months = ['January','February','March','April','May','June',
+                  'July','August','September','October','November','December'];
+  return `${days[d.getDay()]}, ${d.getDate()} ${months[d.getMonth()]}`;
+}
+function shortDay(d) {
+  const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return `${days[d.getDay()]} ${d.getDate()} ${months[d.getMonth()]}`;
+}
+
+// ── habit helpers ─────────────────────────────────────────────────────────────
+function habitKind(h) {
+  const u = (h.unit || '').toLowerCase();
+  if (u === 'min') return 'time';
+  if (u === 'cal') return 'measure';
+  if ((h.goal ?? 1) <= 1 && !u) return 'check';
+  return 'count';
+}
+function isDone(h, entry) {
+  if (!entry) return false;
+  const goal = h.goal ?? 1;
+  return h.quit ? entry.v <= goal : entry.v >= goal;
+}
+function isActive(h) {
+  const arch = new Set(settings.archived || []);
+  const pin  = new Set(settings.pinned  || []);
+  if (arch.has(h.name)) return false;
+  if (pin.has(h.name))  return true;
+  if (!h.entries || !Object.keys(h.entries).length) return false;
+  const last = Object.keys(h.entries).sort().pop();
+  return (Date.now() - new Date(last + 'T00:00:00Z')) / 86_400_000 < 90;
+}
+
+// ── render clock ──────────────────────────────────────────────────────────────
+function tickClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent = fmtTime(now);
+  document.getElementById('night-clock').textContent = fmtTime(now);
+  document.getElementById('date-line').textContent = fmtDate(now);
+  if (lastSync) {
+    const ago = Math.round((Date.now() - lastSync) / 60_000);
+    document.getElementById('sync-line').textContent =
+      ago < 2 ? 'synced just now' : `synced ${ago} min ago`;
+  }
+}
+
+// ── render habits ─────────────────────────────────────────────────────────────
+function renderHabits() {
+  const today = todayUTC();
+  const active = habits.filter(isActive);
+  const grid = document.getElementById('habits-grid');
+  if (!active.length) {
+    grid.innerHTML = '<div style="color:var(--muted);font-size:13px">No habits yet — add calendars in Orlin on Mac.</div>';
+    return;
+  }
+  grid.innerHTML = active.map(h => {
+    const entry  = (h.entries || {})[today];
+    const done   = isDone(h, entry);
+    const kind   = habitKind(h);
+    const isCheck = kind === 'check';
+    let statusText;
+    if (done) {
+      statusText = isCheck ? 'done ✓' : `${entry.v}${h.unit ? ' '+h.unit : ''} ✓`;
+    } else if (entry) {
+      statusText = `${entry.v}${h.unit ? ' '+h.unit : ''} / ${h.goal ?? 1}${h.unit ? ' '+h.unit : ''}`;
+    } else {
+      statusText = isCheck ? '' : `0 / ${h.goal ?? 1}${h.unit ? ' '+h.unit : ''}`;
+    }
+    const interactive = isCheck;
+    return `<div class="habit-card${done?' done':''}${!interactive?' readonly':''}"
+      ${interactive ? `onclick="tickHabit(${esc(JSON.stringify(h.name))})"` : ''}
+      role="${interactive?'button':''}" aria-label="${h.name}${done?' done':''}">
+      <div class="habit-emoji">${h.emoji || '●'}</div>
+      <div>
+        <div class="habit-name">${esc(h.name)}</div>
+        <div class="habit-status">${statusText}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── render tasks ──────────────────────────────────────────────────────────────
+function renderTasks() {
+  const today = todayUTC();
+  const visible = tasks.filter(t => !t.doneOn || t.doneOn === today);
+  const el = document.getElementById('tasks-list');
+  if (!visible.length) {
+    el.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:4px 0">No tasks for today.</div>';
+    return;
+  }
+  el.innerHTML = visible.map(t => `
+    <div class="task-row${t.doneOn?' done':''}" onclick="tickTask(${esc(JSON.stringify(t.id))})"
+         role="button" aria-label="${t.title}${t.doneOn?' done':''}">
+      <div class="task-check"><div class="task-check-mark"></div></div>
+      <div class="task-title">${esc(t.title)}</div>
+    </div>`).join('');
+}
+
+// ── render calendar ───────────────────────────────────────────────────────────
+function renderEvents() {
+  const now = new Date();
+  const cutoff = new Date(now.getTime() + EVENT_DAYS * 86_400_000);
+  const upcoming = events
+    .filter(e => !e.allDay && e.start > now && e.start < cutoff)
+    .sort((a, b) => a.start - b.start);
+
+  const el = document.getElementById('events-list');
+  if (!upcoming.length) {
+    el.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:4px 0">No upcoming events.</div>';
+    return;
+  }
+
+  // Group by day
+  let currentDay = '';
+  el.innerHTML = upcoming.map(e => {
+    const dayLabel = shortDay(e.start);
+    let header = '';
+    if (dayLabel !== currentDay) {
+      currentDay = dayLabel;
+      header = `<div class="event-day-label">${dayLabel}</div>`;
+    }
+    return `${header}<div class="event-row">
+      <div class="event-time">${fmtTime(e.start)}</div>
+      <div class="event-body">
+        <div class="event-title">${esc(e.title)}</div>
+        ${e.calendarName ? `<div class="event-cal">${esc(e.calendarName)}</div>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── data fetching ─────────────────────────────────────────────────────────────
+async function fetchJSON(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`${r.status} ${url}`);
+  return r.json();
+}
+
+async function fetchText(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`${r.status} ${url}`);
+  return r.text();
+}
+
+async function loadData() {
+  try {
+    [habits, settings, tasks] = await Promise.all([
+      fetchJSON('/data/habits.json'),
+      fetchJSON('/data/settings.json'),
+      fetchJSON('/data/tasks.json').catch(() => []),
+    ]);
+  } catch(e) {
+    console.error('data fetch error:', e);
+  }
+
+  // Load calendar events from all feeds
+  events = [];
+  if (settings.calendars && settings.calendars.length) {
+    const icalTexts = await Promise.all(
+      settings.calendars.map(feed =>
+        fetchText(`/data/cache/calendar_${feed.id}.ics`)
+          .then(txt => ({ txt, name: feed.name }))
+          .catch(() => null)
+      )
+    );
+    for (const c of icalTexts) {
+      if (c) events.push(...parseIcal(c.txt, c.name));
+    }
+  }
+
+  lastSync = Date.now();
+  renderHabits();
+  renderTasks();
+  renderEvents();
+}
+
+// ── actions ───────────────────────────────────────────────────────────────────
+async function tickHabit(name) {
+  // Optimistic update
+  const today = todayUTC();
+  const h = habits.find(x => x.name === name);
+  if (!h) return;
+  const entry = (h.entries || {})[today];
+  const done = isDone(h, entry);
+  if (done) {
+    delete h.entries[today];
+  } else {
+    h.entries = h.entries || {};
+    h.entries[today] = { v: 1.0 };
+  }
+  renderHabits();
+
+  // Send to server
+  try {
+    const r = await fetch('/api/tick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, date: today }),
+    });
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error);
+  } catch (e) {
+    console.error('tick error:', e);
+    await loadData(); // revert on error
+  }
+}
+
+async function tickTask(id) {
+  const today = todayUTC();
+  const t = tasks.find(x => x.id === id);
+  if (!t) return;
+  if (t.doneOn) { delete t.doneOn; } else { t.doneOn = today; }
+  renderTasks();
+
+  try {
+    const r = await fetch('/api/task', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, today }),
+    });
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error);
+  } catch (e) {
+    console.error('task error:', e);
+    await loadData();
+  }
+}
+
+// ── iCal parser (mirrors calendar.dart logic) ─────────────────────────────────
+function parseIcal(source, calendarName) {
+  const text   = source.replace(/\r?\n[ \t]/g, '');
+  const lines  = text.split(/\r?\n/);
+  const result = [];
+  let ev = null;
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line === 'BEGIN:VEVENT')  { ev = {}; continue; }
+    if (line === 'END:VEVENT') {
+      if (ev) {
+        const e = buildEvent(ev, calendarName);
+        if (e) result.push(e);
+      }
+      ev = null;
+      continue;
+    }
+    if (!ev) continue;
+    const colon = line.indexOf(':');
+    if (colon < 0) continue;
+    ev[line.substring(0, colon).toUpperCase()] = line.substring(colon + 1);
+  }
+  return result;
+}
+
+function buildEvent(p, calendarName) {
+  const uid = p['UID'];
+  if (!uid || (p['STATUS'] || '') === 'CANCELLED') return null;
+  const summary  = icUnescape(p['SUMMARY'] || '');
+  const startKey = Object.keys(p).find(k => k === 'DTSTART' || k.startsWith('DTSTART;'));
+  if (!startKey) return null;
+  const allDay = startKey.includes('VALUE=DATE') && !startKey.includes('DATE-TIME');
+  const start  = icParseDt(p[startKey], allDay);
+  if (!start) return null;
+  const endKey = Object.keys(p).find(k => k === 'DTEND' || k.startsWith('DTEND;'));
+  const end    = endKey ? icParseDt(p[endKey], allDay) : null;
+  return { uid, title: summary || '(No title)', start, end, allDay, calendarName };
+}
+
+function icParseDt(v, dateOnly) {
+  try {
+    const d = v.trim();
+    if (dateOnly) {
+      return new Date(Date.UTC(+d.slice(0,4), +d.slice(4,6)-1, +d.slice(6,8)));
+    }
+    const y=+d.slice(0,4), mo=+d.slice(4,6)-1, dy=+d.slice(6,8);
+    const h=+d.slice(9,11), mi=+d.slice(11,13), s=+d.slice(13,15);
+    return d.endsWith('Z') ? new Date(Date.UTC(y,mo,dy,h,mi,s)) : new Date(y,mo,dy,h,mi,s);
+  } catch { return null; }
+}
+
+function icUnescape(s) {
+  return s.replace(/\\n/g,'\n').replace(/\\,/g,',').replace(/\\;/g,';').replace(/\\\\/g,'\\');
+}
+
+// ── night mode ────────────────────────────────────────────────────────────────
+function loadNight() {
+  try { Object.assign(night, JSON.parse(localStorage.getItem('orlin_night') || '{}')); } catch{}
+  document.getElementById('s-lock').value = night.lock;
+  document.getElementById('s-wake').value = night.wake;
+}
+
+function saveSettings() {
+  night.lock = document.getElementById('s-lock').value || '22:00';
+  night.wake = document.getElementById('s-wake').value || '06:00';
+  localStorage.setItem('orlin_night', JSON.stringify(night));
+  document.getElementById('settings-panel').classList.remove('open');
+  checkNight();
+}
+
+function toggleSettings() {
+  document.getElementById('settings-panel').classList.toggle('open');
+}
+
+function checkNight() {
+  const now = new Date();
+  const nowM = now.getHours() * 60 + now.getMinutes();
+  const [lh, lm] = night.lock.split(':').map(Number);
+  const [wh, wm] = night.wake.split(':').map(Number);
+  const lockM = lh * 60 + lm;
+  const wakeM = wh * 60 + wm;
+
+  // Lock spans midnight when lockM > wakeM (e.g. 22:00–06:00)
+  const inLockWindow = lockM > wakeM
+    ? nowM >= lockM || nowM < wakeM
+    : nowM >= lockM && nowM < wakeM;
+
+  const overlay = document.getElementById('night-overlay');
+  if (inLockWindow && !dismissed) {
+    overlay.classList.add('on');
+  } else if (!inLockWindow) {
+    overlay.classList.remove('on');
+    dismissed = false;
+    if (dismissTimer) { clearTimeout(dismissTimer); dismissTimer = null; }
+  }
+}
+
+function wake() {
+  document.getElementById('night-overlay').classList.remove('on');
+  dismissed = true;
+  if (dismissTimer) clearTimeout(dismissTimer);
+  // Re-lock after 30 minutes if still in window
+  dismissTimer = setTimeout(() => {
+    dismissed = false;
+    checkNight();
+  }, 30 * 60 * 1000);
+}
+
+// ── utilities ─────────────────────────────────────────────────────────────────
+function esc(s) {
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── init ──────────────────────────────────────────────────────────────────────
+loadNight();
+tickClock();
+setInterval(tickClock, 1000);
+setInterval(checkNight, 60_000);
+checkNight();
+loadData();
+setInterval(loadData, REFRESH_MS);
+
+// Close settings panel when clicking outside
+document.addEventListener('click', e => {
+  const panel = document.getElementById('settings-panel');
+  const btn   = document.getElementById('gear-btn');
+  if (panel.classList.contains('open') && !panel.contains(e.target) && e.target !== btn) {
+    panel.classList.remove('open');
+  }
+});
+</script>
+</body>
+</html>

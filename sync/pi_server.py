@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""
+Orlin Pi server
+Serves the web dashboard and handles habit/task writes with Mac sync.
+
+Edit CONFIG below, then:
+  python3 pi_server.py          # port 8080
+  python3 pi_server.py 80       # port 80 (needs sudo)
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+# ── CONFIG ────────────────────────────────────────────────────────────────────
+# Pi paths (defaults assume ~/orlin/)
+DATA_DIR = Path.home() / 'orlin' / 'data'
+WEB_DIR  = Path.home() / 'orlin' / 'web'
+
+# Mac SSH target — set these after running setup_ssh.sh
+# Leave MAC_HOST empty to disable write-back sync.
+MAC_USER = ''          # e.g. 'andre'
+MAC_HOST = ''          # e.g. 'andres-mac.local' or '192.168.1.5'
+MAC_DATA = ''          # e.g. '/Users/andre/Documents/orlin/data'
+# ─────────────────────────────────────────────────────────────────────────────
+
+MIME = {
+    'json': 'application/json',
+    'ics':  'text/calendar',
+    'html': 'text/html',
+    'js':   'text/javascript',
+    'css':  'text/css',
+    'png':  'image/png',
+    'ico':  'image/x-icon',
+}
+
+
+def _mime(name: str) -> str:
+    ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
+    return MIME.get(ext, 'application/octet-stream')
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    """Write via tmp+rename so a crash never leaves a half-written file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + '.tmp')
+    try:
+        with os.fdopen(fd, 'w') as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _sync_file_to_mac(rel: str) -> None:
+    """Push one file back to the Mac asynchronously (best-effort)."""
+    if not MAC_HOST or not MAC_USER or not MAC_DATA:
+        return
+    src = str(DATA_DIR / rel)
+    dst = f'{MAC_USER}@{MAC_HOST}:{MAC_DATA}/{rel}'
+
+    def _run():
+        try:
+            subprocess.run(
+                ['rsync', '-az', '--timeout=10', src, dst],
+                timeout=15, capture_output=True,
+            )
+        except Exception:
+            pass
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
+def _load_habits() -> list:
+    p = DATA_DIR / 'habits.json'
+    if not p.exists():
+        return []
+    return json.loads(p.read_text())
+
+
+def _save_habits(habits: list) -> None:
+    _atomic_write(DATA_DIR / 'habits.json',
+                  json.dumps(habits, indent=1, ensure_ascii=False))
+
+
+def _toggle_habit(name: str, date: str) -> None:
+    habits = _load_habits()
+    for h in habits:
+        if h.get('name') == name:
+            entries = h.setdefault('entries', {})
+            if date in entries:
+                del entries[date]
+            else:
+                # Check habits: v=1; goal habits: v=goal (or 1 if no goal)
+                goal = h.get('goal') or 1
+                unit = (h.get('unit') or '').lower()
+                is_check = (goal <= 1) and not unit
+                entries[date] = {'v': 1.0 if is_check else float(goal)}
+            break
+    _save_habits(habits)
+    _sync_file_to_mac('habits.json')
+
+
+def _load_tasks() -> list:
+    p = DATA_DIR / 'tasks.json'
+    if not p.exists():
+        return []
+    return json.loads(p.read_text())
+
+
+def _save_tasks(tasks: list) -> None:
+    _atomic_write(DATA_DIR / 'tasks.json',
+                  json.dumps(tasks, indent=1, ensure_ascii=False))
+
+
+def _toggle_task(task_id: str, today: str) -> None:
+    tasks = _load_tasks()
+    for t in tasks:
+        if t.get('id') == task_id:
+            if t.get('doneOn'):
+                t.pop('doneOn', None)
+            else:
+                t['doneOn'] = today
+            break
+    _save_tasks(tasks)
+    _sync_file_to_mac('tasks.json')
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass  # silence access log; errors still print
+
+    def log_error(self, fmt, *args):
+        sys.stderr.write(f'[orlin] {fmt % args}\n')
+
+    # ── routing ───────────────────────────────────────────────────────────────
+
+    def do_OPTIONS(self):
+        self._cors(200)
+
+    def do_GET(self):
+        path = urlparse(self.path).path.rstrip('/')
+
+        if path in ('', '/index.html'):
+            self._file(WEB_DIR / 'index.html', 'text/html')
+        elif path.startswith('/data/'):
+            rel = path[6:]
+            if '..' in rel:
+                self._err(400, 'bad path')
+                return
+            self._file(DATA_DIR / rel, _mime(rel))
+        elif path == '/api/ping':
+            self._json({'ok': True})
+        else:
+            self._err(404, 'not found')
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        body = self._body()
+
+        if path == '/api/tick':
+            name = body.get('name', '').strip()
+            date = body.get('date', '').strip()
+            if not name or not date:
+                self._err(400, 'name and date required')
+                return
+            try:
+                _toggle_habit(name, date)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+
+        elif path == '/api/task':
+            task_id = body.get('id', '').strip()
+            today   = body.get('today', '').strip()
+            if not task_id or not today:
+                self._err(400, 'id and today required')
+                return
+            try:
+                _toggle_task(task_id, today)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+
+        else:
+            self._err(404, 'not found')
+
+    # ── helpers ───────────────────────────────────────────────────────────────
+
+    def _body(self) -> dict:
+        try:
+            length = int(self.headers.get('Content-Length', 0))
+            return json.loads(self.rfile.read(length)) if length else {}
+        except Exception:
+            return {}
+
+    def _file(self, p: Path, ct: str) -> None:
+        try:
+            data = p.read_bytes()
+            self._cors(200)
+            self.send_header('Content-Type', ct)
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        except FileNotFoundError:
+            self._err(404, 'file not found')
+
+    def _json(self, obj: dict, code: int = 200) -> None:
+        data = json.dumps(obj).encode()
+        self._cors(code)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _err(self, code: int, msg: str) -> None:
+        self._json({'ok': False, 'error': msg}, code)
+
+    def _cors(self, code: int) -> None:
+        self.send_response(code)
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+
+
+if __name__ == '__main__':
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    WEB_DIR.mkdir(parents=True, exist_ok=True)
+    print(f'Orlin server  http://0.0.0.0:{port}')
+    print(f'  data  → {DATA_DIR}')
+    print(f'  web   → {WEB_DIR}')
+    if not MAC_HOST:
+        print('  sync  → disabled (set MAC_USER/MAC_HOST/MAC_DATA in pi_server.py)')
+    else:
+        print(f'  sync  → {MAC_USER}@{MAC_HOST}:{MAC_DATA}')
+    try:
+        HTTPServer(('', port), Handler).serve_forever()
+    except KeyboardInterrupt:
+        print('\nstopped')

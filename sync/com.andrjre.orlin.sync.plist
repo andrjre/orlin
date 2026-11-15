@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.andrjre.orlin.sync</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/andre/Documents/dashboard/sync/mac_to_pi.sh</string>
+  </array>
+
+  <!-- Run every 30 seconds -->
+  <key>StartInterval</key>
+  <integer>30</integer>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>StandardErrorPath</key>
+  <string>/tmp/orlin-sync.log</string>
+
+  <!-- Keep trying if the Pi is temporarily unreachable -->
+  <key>KeepAlive</key>
+  <false/>
+</dict>
+</plist>
