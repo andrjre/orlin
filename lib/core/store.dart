@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'flashcard.dart';
 import 'gym.dart';
 import 'local_event.dart';
 import 'models.dart';
@@ -47,6 +48,7 @@ class DataStore {
   File get _keywords => File('$root/data/keywords.json');
   File _calendarCache(String id) => File('$root/data/cache/calendar_$id.ics');
   File get _localEvents => File('$root/data/events.json');
+  File get _flashcards => File('$root/data/flashcards.json');
 
   bool get hasHabits => _habits.existsSync();
 
@@ -162,6 +164,15 @@ class DataStore {
 
   Future<void> saveLocalEvents(List<LocalEvent> events) =>
       _write(_localEvents, [for (final e in events) e.toJson()]);
+
+  Future<List<Flashcard>> loadFlashcards() async {
+    if (!await _flashcards.exists()) return [];
+    final list = jsonDecode(await _flashcards.readAsString()) as List;
+    return [for (final j in list) Flashcard.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveFlashcards(List<Flashcard> cards) =>
+      _write(_flashcards, [for (final c in cards) c.toJson()]);
 
   Future<void> saveCalendarCache(String feedId, String ics) async {
     final f = _calendarCache(feedId);
