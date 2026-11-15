@@ -77,6 +77,24 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------------------------------------------------------------- refresh
+
+  /// Reloads all data files from disk and refetches every calendar feed.
+  Future<void> refresh() async {
+    try {
+      habits = await store.loadHabits();
+      gym = await store.loadGym();
+      tasks = await store.loadTasks();
+      settings = await store.loadSettings();
+      picks = await store.loadPicks();
+      notes = await store.loadNotes();
+      keywords = await store.loadKeywords();
+      localEvents = await store.loadLocalEvents();
+      await refreshCalendar();
+    } catch (_) {}
+    notifyListeners();
+  }
+
   // ---------------------------------------------------------------- import
 
   /// Merges the newest CSV in imports/ and rebuilds gym sessions parsed from Workout memos.

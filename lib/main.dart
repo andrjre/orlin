@@ -377,11 +377,18 @@ class _NavItem extends StatelessWidget {
 
 // ------------------------------------------------------------------ top bar
 
-class _TopBar extends StatelessWidget {
+class _TopBar extends StatefulWidget {
   const _TopBar({required this.title, required this.state});
 
   final String title;
   final AppState state;
+
+  @override
+  State<_TopBar> createState() => _TopBarState();
+}
+
+class _TopBarState extends State<_TopBar> {
+  bool _refreshing = false;
 
   @override
   Widget build(BuildContext context) {
@@ -389,17 +396,28 @@ class _TopBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(24, 18, 24, 14),
       child: Row(
         children: [
-          Text(title, style: Theme.of(context).textTheme.headlineSmall),
+          Text(widget.title, style: Theme.of(context).textTheme.headlineSmall),
           const Spacer(),
-          if (state.lastImport != null)
+          if (widget.state.lastImport != null)
             Padding(
               padding: const EdgeInsets.only(right: 12),
-              child: Text(state.lastImport!, style: const TextStyle(fontSize: 11, color: Palette.muted)),
+              child: Text(widget.state.lastImport!, style: const TextStyle(fontSize: 11, color: Palette.muted)),
             ),
+          IconButton(
+            tooltip: 'Reload all data from disk',
+            icon: _refreshing
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.muted))
+                : const Icon(Icons.refresh, color: Palette.muted),
+            onPressed: _refreshing ? null : () async {
+              setState(() => _refreshing = true);
+              await widget.state.refresh();
+              if (mounted) setState(() => _refreshing = false);
+            },
+          ),
           IconButton(
             tooltip: 'Open imports folder',
             icon: const Icon(Icons.folder_open, color: Palette.muted),
-            onPressed: state.openImportsFolder,
+            onPressed: widget.state.openImportsFolder,
           ),
           const SizedBox(width: 4),
           OutlinedButton.icon(
@@ -408,7 +426,7 @@ class _TopBar extends StatelessWidget {
             onPressed: () async {
               final messenger = ScaffoldMessenger.of(context);
               try {
-                final msg = await state.importLatest();
+                final msg = await widget.state.importLatest();
                 messenger.showSnackBar(SnackBar(content: Text(msg)));
               } catch (e) {
                 messenger.showSnackBar(SnackBar(content: Text('Import failed: $e')));
