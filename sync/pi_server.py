@@ -30,6 +30,24 @@ MAC_HOST = ''          # e.g. 'andres-mac.local' or '192.168.1.5'
 MAC_DATA = ''          # e.g. '/Users/andre/Documents/orlin/data'
 # ─────────────────────────────────────────────────────────────────────────────
 
+# ── OPTIONAL CONFIG FILE ──────────────────────────────────────────────────────
+# ~/orlin/sync/pi_server.conf: KEY=VALUE lines (no spaces around =, no quotes)
+# Keys: MAC_USER, MAC_HOST, MAC_DATA
+# This file is never committed; create it once on the Pi so scp deployments
+# of pi_server.py never wipe these values.
+_conf_file = Path.home() / 'orlin' / 'sync' / 'pi_server.conf'
+if _conf_file.exists():
+    for _line in _conf_file.read_text().splitlines():
+        _line = _line.strip()
+        if not _line or _line.startswith('#') or '=' not in _line:
+            continue
+        _k, _v = _line.split('=', 1)
+        _k = _k.strip(); _v = _v.strip()
+        if _k == 'MAC_USER': MAC_USER = _v
+        elif _k == 'MAC_HOST': MAC_HOST = _v
+        elif _k == 'MAC_DATA': MAC_DATA = _v
+# ─────────────────────────────────────────────────────────────────────────────
+
 MIME = {
     'json': 'application/json',
     'ics':  'text/calendar',
@@ -123,6 +141,22 @@ def _save_tasks(tasks: list) -> None:
                   json.dumps(tasks, indent=1, ensure_ascii=False))
 
 
+def _step_habit(name: str, date: str, delta: float) -> None:
+    habits = _load_habits()
+    for h in habits:
+        if h.get('name') == name:
+            entries = h.setdefault('entries', {})
+            current = (entries.get(date) or {}).get('v', 0.0)
+            new_val = max(0.0, current + delta)
+            if new_val == 0.0:
+                entries.pop(date, None)
+            else:
+                entries[date] = {'v': new_val}
+            break
+    _save_habits(habits)
+    _sync_file_to_mac('habits.json')
+
+
 def _toggle_task(task_id: str, today: str) -> None:
     tasks = _load_tasks()
     for t in tasks:
@@ -132,6 +166,17 @@ def _toggle_task(task_id: str, today: str) -> None:
             else:
                 t['doneOn'] = today
             break
+    _save_tasks(tasks)
+    _sync_file_to_mac('tasks.json')
+
+
+def _add_task(title: str) -> None:
+    import time as _time
+    tasks = _load_tasks()
+    from datetime import datetime, timezone
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    task_id = str(int(_time.time() * 1000))
+    tasks.insert(0, {'id': task_id, 'title': title, 'created': today})
     _save_tasks(tasks)
     _sync_file_to_mac('tasks.json')
 
@@ -188,6 +233,30 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 _toggle_task(task_id, today)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+
+        elif path == '/api/habit/step':
+            name  = body.get('name', '').strip()
+            date  = body.get('date', '').strip()
+            delta = body.get('delta')
+            if not name or not date or delta is None:
+                self._err(400, 'name, date and delta required')
+                return
+            try:
+                _step_habit(name, date, float(delta))
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+
+        elif path == '/api/task/add':
+            title = body.get('title', '').strip()
+            if not title:
+                self._err(400, 'title required')
+                return
+            try:
+                _add_task(title)
                 self._json({'ok': True})
             except Exception as e:
                 self._err(500, str(e))

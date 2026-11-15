@@ -48,24 +48,53 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 14px 12px 12px;
-  cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   transition: border-color 0.15s, background 0.15s;
   min-height: 80px;
   display: flex; flex-direction: column; justify-content: space-between;
 }
+.habit-card.tappable { cursor: pointer; }
 .habit-card.done {
   border-color: var(--done);
   background: color-mix(in srgb, var(--done) 10%, var(--panel));
 }
-.habit-card.readonly { cursor: default; }
 .habit-emoji { font-size: 22px; line-height: 1; margin-bottom: 6px; }
 .habit-name { font-size: 12px; font-weight: 500; color: var(--text); line-height: 1.3; }
 .habit-status { margin-top: 4px; font-size: 11px; color: var(--muted); }
 .habit-card.done .habit-status { color: var(--done); }
 
+/* ── habit stepper ── */
+.habit-stepper { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
+.habit-stepper .habit-status { margin-top: 0; flex: 1; text-align: center; white-space: nowrap; min-width: 0; }
+.step-btn {
+  background: none; border: 1px solid var(--line); border-radius: 4px;
+  color: var(--muted); font-size: 15px; padding: 1px 6px; cursor: pointer;
+  line-height: 1.3; flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.15s, color 0.15s;
+}
+.step-btn:active { border-color: var(--accent); color: var(--accent); }
+.habit-card.done .step-btn { border-color: var(--done); color: var(--done); }
+
 /* ── tasks ── */
+.task-add-row { display: flex; gap: 8px; margin-bottom: 10px; }
+.task-add-input {
+  flex: 1;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  color: var(--text); font-size: 14px; padding: 10px 14px;
+  font-family: var(--font); outline: none;
+}
+.task-add-input:focus { border-color: var(--accent); }
+.task-add-input::placeholder { color: var(--muted); }
+.task-add-btn {
+  background: none; border: 1px solid var(--line); border-radius: 8px;
+  color: var(--muted); font-size: 20px; width: 42px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: border-color 0.15s, color 0.15s;
+}
+.task-add-btn:active { border-color: var(--accent); color: var(--accent); }
+
 #tasks-list { display: flex; flex-direction: column; gap: 8px; }
 .task-row {
   display: flex; align-items: center; gap: 12px;
@@ -82,9 +111,7 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
   display: flex; align-items: center; justify-content: center;
   transition: border-color 0.15s, background 0.15s;
 }
-.task-row.done .task-check {
-  border-color: var(--done); background: var(--done);
-}
+.task-row.done .task-check { border-color: var(--done); background: var(--done); }
 .task-check-mark { width: 10px; height: 10px; display: none; }
 .task-row.done .task-check-mark {
   display: block;
@@ -94,25 +121,101 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
 .task-title { font-size: 14px; color: var(--text); }
 .task-row.done .task-title { text-decoration: line-through; color: var(--muted); }
 
-/* ── calendar ── */
-#events-list { display: flex; flex-direction: column; gap: 8px; }
-.event-row {
-  display: flex; gap: 14px; align-items: flex-start;
-  padding: 10px 14px; background: var(--panel);
-  border: 1px solid var(--line); border-radius: 8px;
+/* ── calendar nav ── */
+.cal-nav-row {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: 6px; margin-bottom: 12px;
 }
-.event-time {
-  font-size: 12px; color: var(--accent); font-variant-numeric: tabular-nums;
-  white-space: nowrap; padding-top: 1px; min-width: 42px;
+.cal-nav-row .section-title { margin-bottom: 0; flex-shrink: 0; }
+.cal-spacer { flex: 1; }
+.cal-nav-btn {
+  background: none; border: 1px solid var(--line); border-radius: 6px;
+  color: var(--muted); font-size: 16px; padding: 1px 10px; cursor: pointer;
+  line-height: 1.5; transition: border-color 0.15s, color 0.15s;
 }
-.event-body { flex: 1; }
-.event-title { font-size: 14px; color: var(--text); }
-.event-cal { font-size: 11px; color: var(--muted); margin-top: 2px; }
-.event-day-label {
-  font-size: 11px; font-weight: 600; letter-spacing: 1.5px;
+.cal-nav-btn:active { border-color: var(--accent); color: var(--accent); }
+.cal-label {
+  font-size: 12px; color: var(--text); min-width: 90px; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.cal-pill {
+  background: none; border: 1px solid var(--line); border-radius: 20px;
+  color: var(--muted); font-size: 11px; padding: 3px 9px; cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.cal-pill.active { border-color: var(--accent); color: var(--accent); }
+
+/* ── calendar week view ── */
+#cal-container { overflow-x: auto; }
+.cal-week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  min-width: 490px;
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+}
+.week-col-head {
+  padding: 8px 4px 6px;
+  text-align: center;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.week-day-name {
+  font-size: 9px; font-weight: 600; letter-spacing: 1px;
   color: var(--muted); text-transform: uppercase;
-  padding: 4px 0 6px;
 }
+.week-day-num {
+  font-size: 18px; font-weight: 300; color: var(--text); line-height: 1.2;
+  width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
+  border-radius: 50%; margin: 2px auto 0;
+}
+.week-day-num.today { background: var(--accent); color: var(--bg); font-weight: 600; }
+.week-col-body {
+  padding: 5px 3px;
+  min-height: 60px;
+  background: var(--bg);
+  border-right: 1px solid var(--line);
+}
+.week-col-body:last-child { border-right: none; }
+.week-col-body.today { background: color-mix(in srgb, var(--accent) 4%, var(--bg)); }
+.cal-chip {
+  border-left: 3px solid;
+  background: rgba(255,255,255,0.03);
+  border-radius: 2px 5px 5px 2px;
+  padding: 3px 5px 2px;
+  margin-bottom: 3px;
+  font-size: 10px;
+  line-height: 1.3;
+  overflow: hidden;
+}
+.chip-time { color: var(--muted); display: block; font-size: 9px; white-space: nowrap; }
+.chip-title { color: var(--text); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── calendar month view ── */
+.cal-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 8px; overflow: hidden;
+}
+.month-col-head {
+  background: var(--panel);
+  padding: 6px 4px;
+  font-size: 9px; font-weight: 600; letter-spacing: 1px;
+  color: var(--muted); text-align: center; text-transform: uppercase;
+}
+.month-cell {
+  background: var(--bg);
+  padding: 4px 5px;
+  min-height: 54px;
+}
+.month-cell.other .month-day-num { opacity: 0.28; }
+.month-cell.today { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
+.month-day-num { font-size: 11px; color: var(--text); margin-bottom: 3px; }
+.month-cell.today .month-day-num { color: var(--accent); font-weight: 700; }
+.month-dots { display: flex; flex-wrap: wrap; gap: 2px; }
+.month-dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
 
 /* ── settings gear ── */
 #gear-btn {
@@ -204,12 +307,26 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
 
   <section class="section" id="sec-tasks">
     <div class="section-title">Tasks</div>
+    <div class="task-add-row">
+      <input class="task-add-input" id="task-input" type="text" placeholder="Add a task…"
+             onkeydown="if(event.key==='Enter')addTask()">
+      <button class="task-add-btn" onclick="addTask()">+</button>
+    </div>
     <div id="tasks-list"></div>
   </section>
 
-  <section class="section" id="sec-events">
-    <div class="section-title">Upcoming</div>
-    <div id="events-list"></div>
+  <section class="section" id="sec-calendar">
+    <div class="cal-nav-row">
+      <span class="section-title">Calendar</span>
+      <div class="cal-spacer"></div>
+      <button class="cal-nav-btn" onclick="navCal(-1)">‹</button>
+      <span id="cal-label" class="cal-label">—</span>
+      <button class="cal-nav-btn" onclick="navCal(1)">›</button>
+      <button class="cal-pill" id="btn-today" onclick="navToday()">Today</button>
+      <button class="cal-pill active" id="btn-week" onclick="switchView('week')">Week</button>
+      <button class="cal-pill" id="btn-month" onclick="switchView('month')">Month</button>
+    </div>
+    <div id="cal-container"></div>
   </section>
 </div>
 
@@ -217,8 +334,8 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
 'use strict';
 
 // ── config ────────────────────────────────────────────────────────────────────
-const REFRESH_MS  = 30_000;   // how often to reload data
-const EVENT_DAYS  = 7;        // days ahead to show calendar events
+const REFRESH_MS = 30_000;
+const CAL_PALETTE = ['#6B8DF5','#E87070','#72B584','#E5A84A','#B06EC8','#4ECACE','#E87A50','#90A4AE'];
 
 // ── state ─────────────────────────────────────────────────────────────────────
 let habits   = [];
@@ -226,17 +343,19 @@ let settings = { archived: [], pinned: [], calendars: [] };
 let tasks    = [];
 let events   = [];
 let night    = { lock: '22:00', wake: '06:00' };
-let dismissed = false;        // user tapped to wake early
+let dismissed = false;
 let dismissTimer = null;
 let lastSync = null;
+let calView = 'week';
+let weekOffset = 0;
+let monthOffset = 0;
 
-// ── dates (UTC, matching Flutter's ymd/dayOnly) ───────────────────────────────
+// ── dates ─────────────────────────────────────────────────────────────────────
 function todayUTC() {
   const d = new Date();
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`;
 }
 function pad(n) { return String(n).padStart(2, '0'); }
-
 function fmtTime(d) { return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
 function fmtDate(d) {
   const days  = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -244,10 +363,15 @@ function fmtDate(d) {
                   'July','August','September','October','November','December'];
   return `${days[d.getDay()]}, ${d.getDate()} ${months[d.getMonth()]}`;
 }
-function shortDay(d) {
-  const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  return `${days[d.getDay()]} ${d.getDate()} ${months[d.getMonth()]}`;
+function dateKey(d) {
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+}
+function eventDay(e) {
+  if (e.allDay) {
+    const d = e.start;
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`;
+  }
+  return dateKey(e.start);
 }
 
 // ── habit helpers ─────────────────────────────────────────────────────────────
@@ -257,6 +381,11 @@ function habitKind(h) {
   if (u === 'cal') return 'measure';
   if ((h.goal ?? 1) <= 1 && !u) return 'check';
   return 'count';
+}
+function habitStep(h) {
+  if (habitKind(h) === 'time') return 15;
+  const g = h.goal ?? 1;
+  return g >= 20 ? 10 : 1;
 }
 function isDone(h, entry) {
   if (!entry) return false;
@@ -271,6 +400,10 @@ function isActive(h) {
   if (!h.entries || !Object.keys(h.entries).length) return false;
   const last = Object.keys(h.entries).sort().pop();
   return (Date.now() - new Date(last + 'T00:00:00Z')) / 86_400_000 < 90;
+}
+function feedColor(calendarName) {
+  const idx = (settings.calendars || []).findIndex(c => c.name === calendarName);
+  return idx >= 0 ? CAL_PALETTE[idx % CAL_PALETTE.length] : '#90A4AE';
 }
 
 // ── render clock ──────────────────────────────────────────────────────────────
@@ -292,14 +425,15 @@ function renderHabits() {
   const active = habits.filter(isActive);
   const grid = document.getElementById('habits-grid');
   if (!active.length) {
-    grid.innerHTML = '<div style="color:var(--muted);font-size:13px">No habits yet — add calendars in Orlin on Mac.</div>';
+    grid.innerHTML = '<div style="color:var(--muted);font-size:13px">No active habits.</div>';
     return;
   }
   grid.innerHTML = active.map(h => {
-    const entry  = (h.entries || {})[today];
-    const done   = isDone(h, entry);
-    const kind   = habitKind(h);
+    const entry = (h.entries || {})[today];
+    const done  = isDone(h, entry);
+    const kind  = habitKind(h);
     const isCheck = kind === 'check';
+
     let statusText;
     if (done) {
       statusText = isCheck ? 'done ✓' : `${entry.v}${h.unit ? ' '+h.unit : ''} ✓`;
@@ -308,16 +442,31 @@ function renderHabits() {
     } else {
       statusText = isCheck ? '' : `0 / ${h.goal ?? 1}${h.unit ? ' '+h.unit : ''}`;
     }
-    const interactive = isCheck;
-    return `<div class="habit-card${done?' done':''}${!interactive?' readonly':''}"
-      ${interactive ? `onclick="tickHabit(${esc(JSON.stringify(h.name))})"` : ''}
-      role="${interactive?'button':''}" aria-label="${h.name}${done?' done':''}">
-      <div class="habit-emoji">${h.emoji || '●'}</div>
-      <div>
-        <div class="habit-name">${esc(h.name)}</div>
-        <div class="habit-status">${statusText}</div>
-      </div>
-    </div>`;
+
+    if (isCheck) {
+      return `<div class="habit-card tappable${done?' done':''}"
+        onclick="tickHabit(${esc(JSON.stringify(h.name))})"
+        role="button" aria-label="${esc(h.name)}${done?' done':''}">
+        <div class="habit-emoji">${h.emoji || '●'}</div>
+        <div>
+          <div class="habit-name">${esc(h.name)}</div>
+          <div class="habit-status">${statusText}</div>
+        </div>
+      </div>`;
+    } else {
+      const step = habitStep(h);
+      return `<div class="habit-card${done?' done':''}" role="article" aria-label="${esc(h.name)}">
+        <div class="habit-emoji">${h.emoji || '●'}</div>
+        <div>
+          <div class="habit-name">${esc(h.name)}</div>
+          <div class="habit-stepper">
+            <button class="step-btn" onclick="stepHabit(${esc(JSON.stringify(h.name))}, ${-step})">−</button>
+            <span class="habit-status">${statusText}</span>
+            <button class="step-btn" onclick="stepHabit(${esc(JSON.stringify(h.name))}, ${step})">+</button>
+          </div>
+        </div>
+      </div>`;
+    }
   }).join('');
 }
 
@@ -332,43 +481,131 @@ function renderTasks() {
   }
   el.innerHTML = visible.map(t => `
     <div class="task-row${t.doneOn?' done':''}" onclick="tickTask(${esc(JSON.stringify(t.id))})"
-         role="button" aria-label="${t.title}${t.doneOn?' done':''}">
+         role="button" aria-label="${esc(t.title)}${t.doneOn?' done':''}">
       <div class="task-check"><div class="task-check-mark"></div></div>
       <div class="task-title">${esc(t.title)}</div>
     </div>`).join('');
 }
 
 // ── render calendar ───────────────────────────────────────────────────────────
-function renderEvents() {
-  const now = new Date();
-  const cutoff = new Date(now.getTime() + EVENT_DAYS * 86_400_000);
-  const upcoming = events
-    .filter(e => !e.allDay && e.start > now && e.start < cutoff)
-    .sort((a, b) => a.start - b.start);
+function switchView(v) {
+  calView = v;
+  document.getElementById('btn-week').classList.toggle('active', v === 'week');
+  document.getElementById('btn-month').classList.toggle('active', v === 'month');
+  renderCalendar();
+}
 
-  const el = document.getElementById('events-list');
-  if (!upcoming.length) {
-    el.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:4px 0">No upcoming events.</div>';
-    return;
+function navCal(dir) {
+  if (calView === 'week') weekOffset += dir;
+  else monthOffset += dir;
+  renderCalendar();
+}
+
+function navToday() {
+  weekOffset = 0; monthOffset = 0;
+  renderCalendar();
+}
+
+function renderCalendar() {
+  if (calView === 'week') renderWeek();
+  else renderMonth();
+}
+
+function weekMon(offset) {
+  const t = new Date(); t.setHours(0,0,0,0);
+  const dow = t.getDay();
+  const toMon = dow === 0 ? -6 : 1 - dow;
+  t.setDate(t.getDate() + toMon + offset * 7);
+  return t;
+}
+
+function renderWeek() {
+  const today = new Date(); today.setHours(0,0,0,0);
+  const mon = weekMon(weekOffset);
+  const days = Array.from({length: 7}, (_, i) => {
+    const d = new Date(mon); d.setDate(d.getDate() + i); return d;
+  });
+
+  const months3 = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const s = days[0], e = days[6];
+  const label = s.getMonth() === e.getMonth()
+    ? `${s.getDate()}–${e.getDate()} ${months3[s.getMonth()]} ${s.getFullYear()}`
+    : `${s.getDate()} ${months3[s.getMonth()]}–${e.getDate()} ${months3[e.getMonth()]} ${e.getFullYear()}`;
+  document.getElementById('cal-label').textContent = label;
+
+  const dayNames = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  let html = '<div class="cal-week-grid">';
+
+  for (let i = 0; i < 7; i++) {
+    const d = days[i];
+    const isTod = d.getTime() === today.getTime();
+    html += `<div class="week-col-head">
+      <div class="week-day-name">${dayNames[i]}</div>
+      <div class="week-day-num${isTod?' today':''}">${d.getDate()}</div>
+    </div>`;
   }
 
-  // Group by day
-  let currentDay = '';
-  el.innerHTML = upcoming.map(e => {
-    const dayLabel = shortDay(e.start);
-    let header = '';
-    if (dayLabel !== currentDay) {
-      currentDay = dayLabel;
-      header = `<div class="event-day-label">${dayLabel}</div>`;
+  for (let i = 0; i < 7; i++) {
+    const d = days[i];
+    const key = dateKey(d);
+    const isTod = d.getTime() === today.getTime();
+    const dayEvs = events.filter(ev => eventDay(ev) === key).sort((a,b) => {
+      if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
+      return a.start - b.start;
+    });
+    html += `<div class="week-col-body${isTod?' today':''}">`;
+    for (const ev of dayEvs) {
+      const color = feedColor(ev.calendarName);
+      html += `<div class="cal-chip" style="border-left-color:${color}">
+        ${!ev.allDay ? `<span class="chip-time">${fmtTime(ev.start)}</span>` : ''}
+        <span class="chip-title">${esc(ev.title)}</span>
+      </div>`;
     }
-    return `${header}<div class="event-row">
-      <div class="event-time">${fmtTime(e.start)}</div>
-      <div class="event-body">
-        <div class="event-title">${esc(e.title)}</div>
-        ${e.calendarName ? `<div class="event-cal">${esc(e.calendarName)}</div>` : ''}
-      </div>
-    </div>`;
-  }).join('');
+    html += '</div>';
+  }
+  html += '</div>';
+  document.getElementById('cal-container').innerHTML = html;
+}
+
+function renderMonth() {
+  const months = ['January','February','March','April','May','June',
+                  'July','August','September','October','November','December'];
+  const months3 = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const now = new Date();
+  const target = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+  document.getElementById('cal-label').textContent = `${months[target.getMonth()]} ${target.getFullYear()}`;
+
+  const today = new Date(); today.setHours(0,0,0,0);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0);
+  const firstDow = target.getDay();
+  const toMon = firstDow === 0 ? -6 : 1 - firstDow;
+  const cur = new Date(target); cur.setDate(cur.getDate() + toMon);
+
+  const dayNames = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  let html = '<div class="cal-month-grid">';
+  for (const n of dayNames) html += `<div class="month-col-head">${n}</div>`;
+
+  for (let w = 0; w < 6; w++) {
+    const weekStart2 = new Date(cur);
+    if (weekStart2 > lastDay) break;
+    for (let d = 0; d < 7; d++) {
+      const cell = new Date(cur);
+      const inMonth = cell.getMonth() === target.getMonth();
+      const isTod = cell.getTime() === today.getTime();
+      const key = dateKey(cell);
+      const dayEvs = events.filter(ev => eventDay(ev) === key);
+      html += `<div class="month-cell${!inMonth?' other':''}${isTod?' today':''}">
+        <div class="month-day-num">${cell.getDate()}</div>
+        <div class="month-dots">`;
+      for (const ev of dayEvs.slice(0, 5)) {
+        html += `<div class="month-dot" style="background:${feedColor(ev.calendarName)}"></div>`;
+      }
+      html += '</div></div>';
+      cur.setDate(cur.getDate() + 1);
+    }
+  }
+  html += '</div>';
+  document.getElementById('cal-container').innerHTML = html;
 }
 
 // ── data fetching ─────────────────────────────────────────────────────────────
@@ -377,7 +614,6 @@ async function fetchJSON(url) {
   if (!r.ok) throw new Error(`${r.status} ${url}`);
   return r.json();
 }
-
 async function fetchText(url) {
   const r = await fetch(url, { cache: 'no-store' });
   if (!r.ok) throw new Error(`${r.status} ${url}`);
@@ -395,7 +631,6 @@ async function loadData() {
     console.error('data fetch error:', e);
   }
 
-  // Load calendar events from all feeds
   events = [];
   if (settings.calendars && settings.calendars.length) {
     const icalTexts = await Promise.all(
@@ -413,37 +648,52 @@ async function loadData() {
   lastSync = Date.now();
   renderHabits();
   renderTasks();
-  renderEvents();
+  renderCalendar();
 }
 
 // ── actions ───────────────────────────────────────────────────────────────────
 async function tickHabit(name) {
-  // Optimistic update
   const today = todayUTC();
   const h = habits.find(x => x.name === name);
   if (!h) return;
   const entry = (h.entries || {})[today];
   const done = isDone(h, entry);
-  if (done) {
-    delete h.entries[today];
-  } else {
-    h.entries = h.entries || {};
-    h.entries[today] = { v: 1.0 };
-  }
+  if (done) { delete h.entries[today]; }
+  else { h.entries = h.entries || {}; h.entries[today] = { v: 1.0 }; }
   renderHabits();
-
-  // Send to server
   try {
     const r = await fetch('/api/tick', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, date: today }),
     });
     const data = await r.json();
     if (!data.ok) throw new Error(data.error);
   } catch (e) {
     console.error('tick error:', e);
-    await loadData(); // revert on error
+    await loadData();
+  }
+}
+
+async function stepHabit(name, delta) {
+  const today = todayUTC();
+  const h = habits.find(x => x.name === name);
+  if (!h) return;
+  h.entries = h.entries || {};
+  const current = (h.entries[today] || {}).v || 0;
+  const newVal = Math.max(0, current + delta);
+  if (newVal === 0) delete h.entries[today];
+  else h.entries[today] = { v: newVal };
+  renderHabits();
+  try {
+    const r = await fetch('/api/habit/step', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, date: today, delta }),
+    });
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error);
+  } catch (e) {
+    console.error('step error:', e);
+    await loadData();
   }
 }
 
@@ -453,11 +703,9 @@ async function tickTask(id) {
   if (!t) return;
   if (t.doneOn) { delete t.doneOn; } else { t.doneOn = today; }
   renderTasks();
-
   try {
     const r = await fetch('/api/task', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, today }),
     });
     const data = await r.json();
@@ -468,24 +716,42 @@ async function tickTask(id) {
   }
 }
 
-// ── iCal parser (mirrors calendar.dart logic) ─────────────────────────────────
+async function addTask() {
+  const input = document.getElementById('task-input');
+  const title = (input.value || '').trim();
+  if (!title) return;
+  input.value = '';
+  const today = todayUTC();
+  const tempId = String(Date.now());
+  tasks.unshift({ id: tempId, title, created: today });
+  renderTasks();
+  try {
+    const r = await fetch('/api/task/add', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    });
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error);
+    await loadData();
+  } catch (e) {
+    console.error('add task error:', e);
+    await loadData();
+  }
+}
+
+// ── iCal parser ───────────────────────────────────────────────────────────────
 function parseIcal(source, calendarName) {
-  const text   = source.replace(/\r?\n[ \t]/g, '');
-  const lines  = text.split(/\r?\n/);
+  const text  = source.replace(/\r?\n[ \t]/g, '');
+  const lines = text.split(/\r?\n/);
   const result = [];
   let ev = null;
-
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
-    if (line === 'BEGIN:VEVENT')  { ev = {}; continue; }
+    if (line === 'BEGIN:VEVENT') { ev = {}; continue; }
     if (line === 'END:VEVENT') {
-      if (ev) {
-        const e = buildEvent(ev, calendarName);
-        if (e) result.push(e);
-      }
-      ev = null;
-      continue;
+      if (ev) { const e = buildEvent(ev, calendarName); if (e) result.push(e); }
+      ev = null; continue;
     }
     if (!ev) continue;
     const colon = line.indexOf(':');
@@ -512,9 +778,7 @@ function buildEvent(p, calendarName) {
 function icParseDt(v, dateOnly) {
   try {
     const d = v.trim();
-    if (dateOnly) {
-      return new Date(Date.UTC(+d.slice(0,4), +d.slice(4,6)-1, +d.slice(6,8)));
-    }
+    if (dateOnly) return new Date(Date.UTC(+d.slice(0,4), +d.slice(4,6)-1, +d.slice(6,8)));
     const y=+d.slice(0,4), mo=+d.slice(4,6)-1, dy=+d.slice(6,8);
     const h=+d.slice(9,11), mi=+d.slice(11,13), s=+d.slice(13,15);
     return d.endsWith('Z') ? new Date(Date.UTC(y,mo,dy,h,mi,s)) : new Date(y,mo,dy,h,mi,s);
@@ -549,18 +813,12 @@ function checkNight() {
   const nowM = now.getHours() * 60 + now.getMinutes();
   const [lh, lm] = night.lock.split(':').map(Number);
   const [wh, wm] = night.wake.split(':').map(Number);
-  const lockM = lh * 60 + lm;
-  const wakeM = wh * 60 + wm;
-
-  // Lock spans midnight when lockM > wakeM (e.g. 22:00–06:00)
-  const inLockWindow = lockM > wakeM
-    ? nowM >= lockM || nowM < wakeM
-    : nowM >= lockM && nowM < wakeM;
-
+  const lockM = lh * 60 + lm, wakeM = wh * 60 + wm;
+  const inLock = lockM > wakeM ? (nowM >= lockM || nowM < wakeM) : (nowM >= lockM && nowM < wakeM);
   const overlay = document.getElementById('night-overlay');
-  if (inLockWindow && !dismissed) {
+  if (inLock && !dismissed) {
     overlay.classList.add('on');
-  } else if (!inLockWindow) {
+  } else if (!inLock) {
     overlay.classList.remove('on');
     dismissed = false;
     if (dismissTimer) { clearTimeout(dismissTimer); dismissTimer = null; }
@@ -571,11 +829,7 @@ function wake() {
   document.getElementById('night-overlay').classList.remove('on');
   dismissed = true;
   if (dismissTimer) clearTimeout(dismissTimer);
-  // Re-lock after 30 minutes if still in window
-  dismissTimer = setTimeout(() => {
-    dismissed = false;
-    checkNight();
-  }, 30 * 60 * 1000);
+  dismissTimer = setTimeout(() => { dismissed = false; checkNight(); }, 30 * 60 * 1000);
 }
 
 // ── utilities ─────────────────────────────────────────────────────────────────
@@ -588,13 +842,13 @@ function esc(s) {
 // ── init ──────────────────────────────────────────────────────────────────────
 loadNight();
 tickClock();
+renderCalendar();
 setInterval(tickClock, 1000);
 setInterval(checkNight, 60_000);
 checkNight();
 loadData();
 setInterval(loadData, REFRESH_MS);
 
-// Close settings panel when clicking outside
 document.addEventListener('click', e => {
   const panel = document.getElementById('settings-panel');
   const btn   = document.getElementById('gear-btn');
