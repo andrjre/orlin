@@ -1,0 +1,1120 @@
+import 'dart:io';
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import '../app_state.dart';
+import '../core/flashcard.dart';
+import 'theme.dart';
+
+class FlashcardsPage extends StatefulWidget {
+  const FlashcardsPage({super.key, required this.state});
+  final AppState state;
+
+  @override
+  State<FlashcardsPage> createState() => _FlashcardsPageState();
+}
+
+enum _View { browse, study, stats }
+
+class _FlashcardsPageState extends State<FlashcardsPage> {
+  _View _view = _View.browse;
+  String? _filterDeck; // null = All
+  String _search = '';
+  final _searchCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  List<Flashcard> get _cards {
+    var cards = widget.state.ankiCards.toList();
+    if (_filterDeck != null) cards = cards.where((c) => c.deck == _filterDeck).toList();
+    if (_search.isNotEmpty) {
+      final q = _search.toLowerCase();
+      cards = cards.where((c) =>
+          c.front.toLowerCase().contains(q) || c.back.toLowerCase().contains(q)).toList();
+    }
+    return cards;
+  }
+
+  List<Flashcard> get _dueCards {
+    var cards = widget.state.ankiCards.where((c) => c.isDue).toList();
+    if (_filterDeck != null) cards = cards.where((c) => c.deck == _filterDeck).toList();
+    return cards;
+  }
+
+  // All deck names: explicit decks + any inferred from cards
+  List<String> get _allDecks {
+    final fromCards = widget.state.ankiCards.map((c) => c.deck).where((d) => d.isNotEmpty).toSet();
+    final explicit = widget.state.flashcardDecks.toSet();
+    return ({...explicit, ...fromCards}.toList()..sort());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.state;
+    final due = _dueCards.length;
+    final total = _cards.length;
+    final newCards = _cards.where((c) => c.isNew).length;
+
+    return Row(children: [
+      // ── left sidebar ──────────────────────────────────────────────
+      SizedBox(
+        width: 220,
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _StatRow('Due today', due, due > 0 ? Palette.accent : Palette.muted),
+              const SizedBox(height: 6),
+              _StatRow('New', newCards, Palette.muted),
+              const SizedBox(height: 6),
+              _StatRow('Total', total, Palette.muted),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: due > 0 || newCards > 0
+                      ? () => setState(() => _view = _View.study)
+                      : null,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Palette.accent,
+                    foregroundColor: Palette.bg,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  child: Text(due > 0 ? 'Study ($due due)' : newCards > 0 ? 'Study new' : 'All done!',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => setState(() => _view = _View.stats),
+                  icon: Icon(Icons.bar_chart, size: 15,
+                      color: _view == _View.stats ? Palette.accent : Palette.muted),
+                  label: Text('Stats', style: TextStyle(fontSize: 12,
+                      color: _view == _View.stats ? Palette.accent : Palette.muted)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _view == _View.stats ? Palette.accent : Palette.muted,
+                    side: BorderSide(color: _view == _View.stats ? Palette.accent : Palette.line),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => _newCard(defaultDeck: _filterDeck ?? ''),
+                  icon: const Icon(Icons.add, size: 15),
+                  label: const Text('New card', style: TextStyle(fontSize: 12)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Palette.muted,
+                    side: const BorderSide(color: Palette.line),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _importAnki,
+                  icon: const Icon(Icons.file_upload_outlined, size: 15),
+                  label: const Text('Import Anki', style: TextStyle(fontSize: 12)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Palette.muted,
+                    side: const BorderSide(color: Palette.line),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+          const Divider(height: 1, color: Palette.line),
+          // ── deck list ─────────────────────────────────────────────
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+            child: Row(children: [
+              const Text('DECKS', style: TextStyle(fontSize: 10, letterSpacing: 1.5, color: Palette.muted)),
+              const Spacer(),
+              MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: _newDeck,
+                  child: const Icon(Icons.add, size: 14, color: Palette.muted),
+                ),
+              ),
+            ]),
+          ),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                _DeckTile(
+                  label: 'All',
+                  count: s.ankiCards.length,
+                  selected: _filterDeck == null,
+                  onTap: () => setState(() { _filterDeck = null; _view = _View.browse; }),
+                ),
+                for (final deck in _allDecks)
+                  _DeckTile(
+                    label: deck,
+                    count: s.ankiCards.where((c) => c.deck == deck).length,
+                    selected: _filterDeck == deck,
+                    onTap: () => setState(() { _filterDeck = deck; _view = _View.browse; }),
+                    onDelete: () => _confirmDeleteDeck(deck),
+                    onRename: () => _renameDeck(deck),
+                  ),
+              ],
+            ),
+          ),
+        ]),
+      ),
+      const VerticalDivider(width: 1, color: Palette.line),
+      // ── right: study / stats / browse ────────────────────────────
+      Expanded(
+        child: switch (_view) {
+          _View.study => _StudyView(
+              cards: _dueCards,
+              state: s,
+              onDone: () => setState(() => _view = _View.browse),
+            ),
+          _View.stats => _StatsView(
+              cards: _cards,
+              deckLabel: _filterDeck ?? 'All',
+            ),
+          _View.browse => _BrowseView(
+              cards: _cards,
+              decks: _allDecks,
+              search: _search,
+              searchCtrl: _searchCtrl,
+              onSearch: (v) => setState(() => _search = v),
+              onEdit: (c) => _editCard(c),
+              onDelete: (c) async {
+                await s.deleteFlashcard(c);
+                setState(() {});
+              },
+            ),
+        },
+      ),
+    ]);
+  }
+
+  Future<void> _newCard({String defaultDeck = ''}) async {
+    final result = await showDialog<({String front, String back, List<String> tags, String deck})>(
+      context: context,
+      builder: (_) => _CardDialog(decks: _allDecks, defaultDeck: defaultDeck),
+    );
+    if (result == null) return;
+    await widget.state.addFlashcard(result.front, result.back, result.tags, deck: result.deck);
+    // ensure deck is tracked
+    if (result.deck.isNotEmpty) await widget.state.createDeck(result.deck);
+    setState(() {});
+  }
+
+  Future<void> _editCard(Flashcard card) async {
+    final result = await showDialog<({String front, String back, List<String> tags, String deck})>(
+      context: context,
+      builder: (_) => _CardDialog(card: card, decks: _allDecks, defaultDeck: card.deck),
+    );
+    if (result == null) return;
+    await widget.state.updateFlashcard(card, result.front, result.back, result.tags, deck: result.deck);
+    if (result.deck.isNotEmpty) await widget.state.createDeck(result.deck);
+    setState(() {});
+  }
+
+  Future<void> _newDeck() async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => const _NameDialog(title: 'New deck', hint: 'Deck name'),
+    );
+    if (name == null || name.trim().isEmpty) return;
+    await widget.state.createDeck(name.trim());
+    setState(() => _filterDeck = name.trim());
+  }
+
+  Future<void> _renameDeck(String oldName) async {
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (_) => _NameDialog(title: 'Rename deck', hint: 'New name', initial: oldName),
+    );
+    if (newName == null || newName.trim().isEmpty || newName.trim() == oldName) return;
+    await widget.state.renameDeck(oldName, newName.trim());
+    if (_filterDeck == oldName) setState(() => _filterDeck = newName.trim());
+    else setState(() {});
+  }
+
+  Future<void> _confirmDeleteDeck(String name) async {
+    final count = widget.state.ankiCards.where((c) => c.deck == name).length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('Delete "$name"?'),
+        content: Text(count > 0
+            ? '$count ${count == 1 ? 'card' : 'cards'} will move to All (not deleted).'
+            : 'This deck is empty.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await widget.state.deleteDeck(name);
+    if (_filterDeck == name) setState(() => _filterDeck = null);
+    else setState(() {});
+  }
+
+  Future<void> _importAnki() async {
+    // Native macOS file picker — accepts .apkg and .txt
+    String? pickedPath;
+    try {
+      final r = await Process.run('osascript', [
+        '-e',
+        'return POSIX path of (choose file with prompt "Select Anki deck (.apkg or .txt):")',
+      ]);
+      final out = (r.stdout as String).trim();
+      if (out.isNotEmpty) pickedPath = out;
+    } on ProcessException {
+      return;
+    }
+    if (pickedPath == null) return;
+
+    final isApkg = pickedPath.toLowerCase().endsWith('.apkg');
+
+    // For .apkg, try to auto-detect deck name from the database first,
+    // then confirm with the user. For .txt, suggest from filename.
+    String suggested = '';
+    if (!isApkg) {
+      final basename = pickedPath.split('/').last;
+      suggested = basename.endsWith('.txt')
+          ? basename.substring(0, basename.length - 4)
+          : basename;
+    }
+    // For .apkg we pass '' as the initial — parseApkg will fill it,
+    // and we confirm after. But we need to show the dialog before importing.
+    // Use filename as fallback suggestion for .apkg too.
+    if (isApkg && suggested.isEmpty) {
+      final basename = pickedPath.split('/').last;
+      suggested = basename.endsWith('.apkg')
+          ? basename.substring(0, basename.length - 5)
+          : basename;
+    }
+
+    if (!mounted) return;
+    final deckName = await showDialog<String>(
+      context: context,
+      builder: (_) => _NameDialog(
+        title: 'Name this deck',
+        hint: 'Deck name (leave blank for no deck)',
+        initial: suggested,
+        confirmLabel: 'Import',
+      ),
+    );
+    if (deckName == null) return;
+
+    try {
+      if (isApkg) {
+        final stats = await widget.state.importApkg(pickedPath, deck: deckName.trim());
+        if (!mounted) return;
+        final used = stats.deckName.isNotEmpty ? stats.deckName : deckName.trim();
+        final deckNote = used.isNotEmpty ? ' into "$used"' : '';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Added ${stats.added} cards$deckNote'
+                '${stats.duplicates > 0 ? ' (${stats.duplicates} skipped)' : ''}')));
+        if (used.isNotEmpty) setState(() => _filterDeck = used);
+      } else {
+        final file = File(pickedPath);
+        if (!file.existsSync()) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('File not found: $pickedPath')));
+          return;
+        }
+        final content = file.readAsStringSync();
+        final stats = await widget.state.importAnki(content, deck: deckName.trim());
+        if (!mounted) return;
+        final deckNote = deckName.trim().isNotEmpty ? ' into "${deckName.trim()}"' : '';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Added ${stats.added} cards$deckNote'
+                '${stats.duplicates > 0 ? ' (${stats.duplicates} skipped)' : ''}')));
+        if (deckName.trim().isNotEmpty) setState(() => _filterDeck = deckName.trim());
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Import failed: $e')));
+    }
+  }
+}
+
+// ── deck tile ────────────────────────────────────────────────────────────────
+
+class _DeckTile extends StatefulWidget {
+  const _DeckTile({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+    this.onDelete,
+    this.onRename,
+  });
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback? onDelete;
+  final VoidCallback? onRename;
+
+  @override
+  State<_DeckTile> createState() => _DeckTileState();
+}
+
+class _DeckTileState extends State<_DeckTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Container(
+          color: widget.selected ? Palette.accent.withValues(alpha: 0.08) : Colors.transparent,
+          padding: const EdgeInsets.fromLTRB(16, 7, 8, 7),
+          child: Row(children: [
+            Expanded(
+              child: Text(widget.label,
+                  style: TextStyle(fontSize: 12,
+                      color: widget.selected ? Palette.accent : Palette.text,
+                      fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w400),
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            if (_hovered && widget.onRename != null) ...[
+              MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: widget.onRename,
+                  child: const Icon(Icons.drive_file_rename_outline, size: 13, color: Palette.muted),
+                ),
+              ),
+              const SizedBox(width: 4),
+              MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: widget.onDelete,
+                  child: const Icon(Icons.delete_outline, size: 13, color: Palette.muted),
+                ),
+              ),
+              const SizedBox(width: 4),
+            ] else ...[
+              Text('${widget.count}',
+                  style: const TextStyle(fontSize: 11, color: Palette.muted)),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+// ── stats view ───────────────────────────────────────────────────────────────
+
+class _StatsView extends StatelessWidget {
+  const _StatsView({required this.cards, required this.deckLabel});
+  final List<Flashcard> cards;
+  final String deckLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now().toUtc();
+    final today = DateTime.utc(now.year, now.month, now.day);
+
+    final dueCount    = cards.where((c) => c.isDue).length;
+    final newCount    = cards.where((c) => c.isNew).length;
+    final youngCount  = cards.where((c) => !c.isNew && c.interval < 21).length;
+    final matureCount = cards.where((c) => !c.isNew && c.interval >= 21).length;
+
+    final reviewed = cards.where((c) => !c.isNew).toList();
+    final avgInterval = reviewed.isEmpty ? 0.0
+        : reviewed.map((c) => c.interval).fold(0, (a, b) => a + b) / reviewed.length;
+
+    // 7-day forecast: today = all due cards (incl. overdue); future days from due field
+    final forecastDays = List.generate(7, (i) => today.add(Duration(days: i)));
+    final forecastCounts = {for (final d in forecastDays) d: 0};
+    forecastCounts[today] = dueCount;
+    for (final c in cards) {
+      if (c.due != null && !c.isDue) {
+        final d = DateTime.utc(c.due!.year, c.due!.month, c.due!.day);
+        if (forecastCounts.containsKey(d)) forecastCounts[d] = forecastCounts[d]! + 1;
+      }
+    }
+    final maxForecast = forecastCounts.values.fold(1, math.max);
+
+    const hdr = TextStyle(fontSize: 10, letterSpacing: 1.5, color: Palette.muted, fontWeight: FontWeight.w600);
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(28, 24, 28, 32),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(deckLabel, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Palette.muted)),
+        const SizedBox(height: 18),
+
+        // ── 4 stat tiles ──────────────────────────────────────────────────────
+        Row(children: [
+          _StatTile('Due today', dueCount, dueCount > 0 ? Palette.accent : null, prominent: true),
+          const SizedBox(width: 10),
+          _StatTile('New', newCount, null),
+          const SizedBox(width: 10),
+          _StatTile('Young', youngCount, null),
+          const SizedBox(width: 10),
+          _StatTile('Mature', matureCount, null),
+        ]),
+
+        const SizedBox(height: 10),
+        Row(children: [
+          _StatTile('Total', cards.length, null),
+          const SizedBox(width: 10),
+          _StatTile('Avg interval', null, null, suffix: avgInterval == 0 ? '—' : '${avgInterval.toStringAsFixed(1)}d'),
+          const SizedBox(width: 10),
+          Expanded(child: Container()), // spacer
+          Expanded(child: Container()),
+        ]),
+
+        const SizedBox(height: 28),
+
+        // ── 7-day forecast ────────────────────────────────────────────────────
+        const Text('NEXT 7 DAYS', style: hdr),
+        const SizedBox(height: 10),
+        for (var i = 0; i < forecastDays.length; i++) ...[
+          _ForecastRow(
+            label: i == 0 ? 'Today' : i == 1 ? 'Tomorrow' : _fmtDate(forecastDays[i]),
+            count: forecastCounts[forecastDays[i]]!,
+            fraction: forecastCounts[forecastDays[i]]! / maxForecast,
+            highlight: i == 0,
+          ),
+          if (i < forecastDays.length - 1)
+            const Divider(height: 1, color: Palette.line),
+        ],
+      ]),
+    );
+  }
+
+  static String _fmtDate(DateTime d) {
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return '${days[d.weekday - 1]} ${d.day} ${months[d.month - 1]}';
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile(this.label, this.value, this.color, {this.suffix, this.prominent = false});
+  final String label;
+  final int? value;
+  final Color? color;
+  final String? suffix;
+  final bool prominent;
+
+  @override
+  Widget build(BuildContext context) {
+    final valColor = color ?? Palette.text;
+    final display = suffix ?? (value != null ? '$value' : '—');
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: prominent && (value ?? 0) > 0
+              ? Palette.accent.withValues(alpha: 0.08)
+              : Palette.panel,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: prominent && (value ?? 0) > 0 ? Palette.accent.withValues(alpha: 0.3) : Palette.line,
+          ),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(display,
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: valColor,
+                  letterSpacing: -0.5)),
+          const SizedBox(height: 2),
+          Text(label, style: const TextStyle(fontSize: 11, color: Palette.muted)),
+        ]),
+      ),
+    );
+  }
+}
+
+class _ForecastRow extends StatelessWidget {
+  const _ForecastRow({required this.label, required this.count, required this.fraction, required this.highlight});
+  final String label;
+  final int count;
+  final double fraction;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final labelColor = highlight ? Palette.accent : Palette.text;
+    final barColor   = highlight ? Palette.accent : Palette.muted;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Row(children: [
+        SizedBox(
+          width: 110,
+          child: Text(label,
+              style: TextStyle(fontSize: 13,
+                  color: labelColor,
+                  fontWeight: highlight ? FontWeight.w600 : FontWeight.w400)),
+        ),
+        SizedBox(
+          width: 32,
+          child: Text('$count',
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
+                  color: count > 0 ? labelColor : Palette.muted)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: count > 0
+              ? FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: fraction.clamp(0.02, 1.0),
+                  child: Container(
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: barColor.withValues(alpha: highlight ? 0.7 : 0.35),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+      ]),
+    );
+  }
+}
+
+class _StatsRow extends StatelessWidget {
+  const _StatsRow(this.label, this.value, this.color);
+  final String label;
+  final int value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+    child: Row(children: [
+      Text(label, style: const TextStyle(fontSize: 13, color: Palette.text)),
+      const Spacer(),
+      Text('$value', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color)),
+    ]),
+  );
+}
+
+// ── study view ───────────────────────────────────────────────────────────────
+
+class _StudyView extends StatefulWidget {
+  const _StudyView({required this.cards, required this.state, required this.onDone});
+  final List<Flashcard> cards;
+  final AppState state;
+  final VoidCallback onDone;
+
+  @override
+  State<_StudyView> createState() => _StudyViewState();
+}
+
+class _StudyViewState extends State<_StudyView> {
+  int _idx = 0;
+  bool _flipped = false;
+  final _counts = [0, 0, 0, 0];
+  late final List<Flashcard> _queue;
+
+  @override
+  void initState() {
+    super.initState();
+    _queue = List.of(widget.cards);
+  }
+
+  String _intervalLabel(Flashcard card, int rating) {
+    final days = card.previewInterval(rating);
+    if (days == 1) return '1d';
+    if (days < 7) return '${days}d';
+    if (days < 30) return '${(days / 7).round()}w';
+    return '${(days / 30).round()}mo';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_idx >= _queue.length) {
+      final total = _counts.fold(0, (a, b) => a + b);
+      return Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.auto_awesome, color: Palette.accent, size: 40),
+          const SizedBox(height: 16),
+          Text('Session done! $total cards reviewed.',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 20),
+          _SessionStatsRow(counts: _counts),
+          const SizedBox(height: 28),
+          OutlinedButton(onPressed: widget.onDone, child: const Text('Back to deck')),
+        ]),
+      );
+    }
+
+    final card = _queue[_idx];
+    final remaining = _queue.length - _idx;
+
+    return Column(children: [
+      LinearProgressIndicator(
+        value: _idx / _queue.length,
+        backgroundColor: Palette.line,
+        valueColor: const AlwaysStoppedAnimation<Color>(Palette.accent),
+        minHeight: 2,
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+        child: Row(children: [
+          Text('$remaining left', style: const TextStyle(fontSize: 12, color: Palette.muted)),
+          const SizedBox(width: 12),
+          if (_idx > 0) _MiniStats(counts: _counts),
+          const Spacer(),
+          TextButton(onPressed: widget.onDone, child: const Text('End session', style: TextStyle(fontSize: 12))),
+        ]),
+      ),
+      Expanded(
+        child: Center(
+          child: GestureDetector(
+            onTap: () => setState(() => _flipped = true),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: _flipped
+                  ? _CardFace(key: const ValueKey('back'), text: card.back, label: 'Answer',
+                      color: Palette.accent.withValues(alpha: 0.08))
+                  : _CardFace(key: const ValueKey('front'), text: card.front, label: 'Tap to reveal'),
+            ),
+          ),
+        ),
+      ),
+      AnimatedOpacity(
+        opacity: _flipped ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 200),
+        child: IgnorePointer(
+          ignoring: !_flipped,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+            child: Row(children: [
+              _RatingBtn('Again', '1d',                               Colors.redAccent,          () => _rate(0)),
+              const SizedBox(width: 10),
+              _RatingBtn('Hard',  _intervalLabel(card, 1),            Colors.orange,             () => _rate(1)),
+              const SizedBox(width: 10),
+              _RatingBtn('Good',  _intervalLabel(card, 2),            Palette.accent,            () => _rate(2)),
+              const SizedBox(width: 10),
+              _RatingBtn('Easy',  _intervalLabel(card, 3),            const Color(0xFF72B584),   () => _rate(3)),
+            ]),
+          ),
+        ),
+      ),
+    ]);
+  }
+
+  Future<void> _rate(int rating) async {
+    final card = _queue[_idx];
+    _counts[rating]++;
+    await widget.state.reviewCard(card, rating);
+    if (rating == 0) {
+      final reinsert = math.min(_idx + 1 + 6, _queue.length);
+      _queue.insert(reinsert, card);
+    }
+    setState(() { _idx++; _flipped = false; });
+  }
+}
+
+class _SessionStatsRow extends StatelessWidget {
+  const _SessionStatsRow({required this.counts});
+  final List<int> counts;
+
+  @override
+  Widget build(BuildContext context) {
+    final labels = ['Again', 'Hard', 'Good', 'Easy'];
+    final colors = [Colors.redAccent, Colors.orange, Palette.accent, const Color(0xFF72B584)];
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      for (var i = 0; i < 4; i++) ...[
+        if (i > 0) const SizedBox(width: 24),
+        Column(children: [
+          Text('${counts[i]}', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: colors[i])),
+          const SizedBox(height: 2),
+          Text(labels[i], style: const TextStyle(fontSize: 11, color: Palette.muted)),
+        ]),
+      ],
+    ]);
+  }
+}
+
+class _MiniStats extends StatelessWidget {
+  const _MiniStats({required this.counts});
+  final List<int> counts;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = [Colors.redAccent, Colors.orange, Palette.accent, const Color(0xFF72B584)];
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      for (var i = 0; i < 4; i++)
+        if (counts[i] > 0) ...[
+          Container(
+            margin: const EdgeInsets.only(right: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: colors[i].withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text('${counts[i]}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colors[i])),
+          ),
+        ],
+    ]);
+  }
+}
+
+class _CardFace extends StatelessWidget {
+  const _CardFace({super.key, required this.text, required this.label, this.color});
+  final String text;
+  final String label;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 500,
+      constraints: const BoxConstraints(minHeight: 200),
+      padding: const EdgeInsets.all(32),
+      decoration: BoxDecoration(
+        color: color ?? Palette.panel,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Palette.line),
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(label.toUpperCase(),
+            style: const TextStyle(fontSize: 10, letterSpacing: 2, color: Palette.muted)),
+        const SizedBox(height: 20),
+        Text(text, textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 20, height: 1.5)),
+      ]),
+    );
+  }
+}
+
+class _RatingBtn extends StatelessWidget {
+  const _RatingBtn(this.label, this.interval, this.color, this.onTap);
+  final String label;
+  final String interval;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: GestureDetector(
+      onTap: onTap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: color.withValues(alpha: 0.4)),
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(label, textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)),
+            const SizedBox(height: 2),
+            Text(interval, textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 10, color: color.withValues(alpha: 0.7))),
+          ]),
+        ),
+      ),
+    ),
+  );
+}
+
+// ── browse view ──────────────────────────────────────────────────────────────
+
+class _BrowseView extends StatelessWidget {
+  const _BrowseView({
+    required this.cards,
+    required this.decks,
+    required this.search,
+    required this.searchCtrl,
+    required this.onSearch,
+    required this.onEdit,
+    required this.onDelete,
+  });
+  final List<Flashcard> cards;
+  final List<String> decks;
+  final String search;
+  final TextEditingController searchCtrl;
+  final ValueChanged<String> onSearch;
+  final void Function(Flashcard) onEdit;
+  final Future<void> Function(Flashcard) onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+        child: TextField(
+          controller: searchCtrl,
+          style: const TextStyle(fontSize: 13),
+          decoration: InputDecoration(
+            hintText: 'Search cards…',
+            prefixIcon: const Icon(Icons.search, size: 16, color: Palette.muted),
+            suffixIcon: search.isNotEmpty
+                ? IconButton(icon: const Icon(Icons.close, size: 14), color: Palette.muted,
+                    padding: EdgeInsets.zero, onPressed: () { searchCtrl.clear(); onSearch(''); })
+                : null,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(vertical: 9),
+            filled: true, fillColor: Palette.panel,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Palette.line)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Palette.line)),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Palette.accent)),
+          ),
+          onChanged: onSearch,
+        ),
+      ),
+      if (cards.isEmpty)
+        const Expanded(child: Center(child: Text('No cards.',
+            style: TextStyle(color: Palette.muted, fontSize: 13))))
+      else
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(0, 0, 0, 24),
+            itemCount: cards.length,
+            separatorBuilder: (_, __) => const Divider(height: 1, color: Palette.line),
+            itemBuilder: (_, i) => _BrowseRow(
+              card: cards[i],
+              onEdit: () => onEdit(cards[i]),
+              onDelete: () => onDelete(cards[i]),
+            ),
+          ),
+        ),
+    ]);
+  }
+}
+
+class _BrowseRow extends StatelessWidget {
+  const _BrowseRow({required this.card, required this.onEdit, required this.onDelete});
+  final Flashcard card;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final due = card.due;
+    String dueLabel;
+    Color dueColor;
+    if (card.isNew) {
+      dueLabel = 'New';
+      dueColor = Palette.muted;
+    } else if (card.isDue) {
+      dueLabel = 'Due';
+      dueColor = Palette.accent;
+    } else {
+      final days = due!.difference(DateTime.now().toUtc()).inDays + 1;
+      dueLabel = 'In ${days}d';
+      dueColor = Palette.muted;
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(card.front, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 2),
+            Text(card.back, style: const TextStyle(fontSize: 11, color: Palette.muted),
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+          ]),
+        ),
+        const SizedBox(width: 12),
+        if (card.deck.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: Text(card.deck, style: const TextStyle(fontSize: 10, color: Palette.muted)),
+          ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            color: dueColor.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(dueLabel, style: TextStyle(fontSize: 10, color: dueColor, fontWeight: FontWeight.w600)),
+        ),
+        const SizedBox(width: 8),
+        IconButton(
+          icon: const Icon(Icons.edit_outlined, size: 15),
+          color: Palette.muted,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+          tooltip: 'Edit',
+          onPressed: onEdit,
+        ),
+        const SizedBox(width: 4),
+        IconButton(
+          icon: const Icon(Icons.delete_outline, size: 15),
+          color: Palette.muted,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+          tooltip: 'Delete',
+          onPressed: onDelete,
+        ),
+      ]),
+    );
+  }
+}
+
+// ── small helpers ─────────────────────────────────────────────────────────────
+
+class _StatRow extends StatelessWidget {
+  const _StatRow(this.label, this.value, this.color);
+  final String label;
+  final int value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+    Text(label, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+    const Spacer(),
+    Text('$value', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color)),
+  ]);
+}
+
+// ── card create/edit dialog ───────────────────────────────────────────────────
+
+class _CardDialog extends StatefulWidget {
+  const _CardDialog({this.card, required this.decks, this.defaultDeck = ''});
+  final Flashcard? card;
+  final List<String> decks;
+  final String defaultDeck;
+
+  @override
+  State<_CardDialog> createState() => _CardDialogState();
+}
+
+class _CardDialogState extends State<_CardDialog> {
+  late final TextEditingController _frontCtrl;
+  late final TextEditingController _backCtrl;
+  late String _deck;
+
+  @override
+  void initState() {
+    super.initState();
+    _frontCtrl = TextEditingController(text: widget.card?.front ?? '');
+    _backCtrl = TextEditingController(text: widget.card?.back ?? '');
+    _deck = widget.defaultDeck;
+  }
+
+  @override
+  void dispose() {
+    _frontCtrl.dispose();
+    _backCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final front = _frontCtrl.text.trim();
+    final back = _backCtrl.text.trim();
+    if (front.isEmpty || back.isEmpty) return;
+    final tags = widget.card?.tags ?? [];
+    Navigator.pop(context, (front: front, back: back, tags: tags, deck: _deck));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.card == null ? 'New card' : 'Edit card'),
+    content: SizedBox(
+      width: 440,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(
+          controller: _frontCtrl,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Front', hintText: 'Question or term'),
+          onSubmitted: (_) => FocusScope.of(context).nextFocus(),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _backCtrl,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'Back', hintText: 'Answer or definition'),
+          onSubmitted: (_) => FocusScope.of(context).nextFocus(),
+        ),
+        if (widget.decks.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: widget.decks.contains(_deck) ? _deck : '',
+            decoration: const InputDecoration(labelText: 'Deck', isDense: true),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('— No deck —')),
+              for (final d in widget.decks)
+                DropdownMenuItem(value: d, child: Text(d)),
+            ],
+            onChanged: (v) => setState(() => _deck = v ?? ''),
+          ),
+        ],
+      ]),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      TextButton(onPressed: _submit,
+          child: Text(widget.card == null ? 'Add' : 'Save')),
+    ],
+  );
+}
+
+// ── reusable name dialog ──────────────────────────────────────────────────────
+
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({required this.title, required this.hint, this.initial = '', this.confirmLabel = 'OK'});
+  final String title;
+  final String hint;
+  final String initial;
+  final String confirmLabel;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initial);
+  }
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: SizedBox(
+      width: 360,
+      child: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        decoration: InputDecoration(hintText: widget.hint),
+        onSubmitted: (v) => Navigator.pop(context, v),
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      TextButton(onPressed: () => Navigator.pop(context, _ctrl.text), child: Text(widget.confirmLabel)),
+    ],
+  );
+}

@@ -7,6 +7,7 @@ class LocalEvent {
     required this.start,
     this.end,
     this.note = '',
+    this.color,
   });
 
   final String id;
@@ -14,6 +15,7 @@ class LocalEvent {
   DateTime start;
   DateTime? end;
   String note;
+  int? color; // ARGB int, null = use calendar default
 
   CalendarEvent toCalendarEvent() => CalendarEvent(
         uid: id,
@@ -32,6 +34,7 @@ class LocalEvent {
         'start': start.toIso8601String(),
         if (end != null) 'end': end!.toIso8601String(),
         if (note.isNotEmpty) 'note': note,
+        if (color != null) 'color': color,
       };
 
   factory LocalEvent.fromJson(Map<String, dynamic> j) => LocalEvent(
@@ -40,5 +43,6 @@ class LocalEvent {
         start: DateTime.parse(j['start'] as String),
         end: j['end'] != null ? DateTime.parse(j['end'] as String) : null,
         note: (j['note'] as String?) ?? '',
+        color: j['color'] as int?,
       );
 }

@@ -5,6 +5,7 @@ import '../app_state.dart';
 import '../core/gym.dart';
 import '../core/models.dart';
 import '../core/suggest.dart';
+import '../core/weight.dart';
 import 'charts.dart';
 import 'theme.dart';
 
@@ -50,6 +51,8 @@ class _ExercisePageState extends State<ExercisePage> {
                 onChanged: (k) => setState(() => lift = k),
               ),
             ],
+            const SizedBox(height: 28),
+            _WeightSection(state: s),
             const SizedBox(height: 28),
             const SectionTitle('Recent sessions'),
             if (s.gym.isEmpty)
@@ -459,4 +462,194 @@ class _LogSessionDialogState extends State<LogSessionDialog> {
       ),
     );
   }
+}
+
+// ── weight section ────────────────────────────────────────────────────────────
+
+class _WeightSection extends StatelessWidget {
+  const _WeightSection({required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = state.weightEntries;
+    final recent = entries.length > 10 ? entries.sublist(entries.length - 10) : entries;
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SectionTitle(
+        'Body weight',
+        trailing: TextButton.icon(
+          onPressed: () => _logWeight(context),
+          icon: const Icon(Icons.add, size: 15),
+          label: const Text('Log', style: TextStyle(fontSize: 12)),
+          style: TextButton.styleFrom(foregroundColor: Palette.accent, padding: EdgeInsets.zero),
+        ),
+      ),
+      if (entries.isEmpty)
+        const Text('No weight logged yet.', style: TextStyle(color: Palette.muted, fontSize: 13))
+      else ...[
+        // mini sparkline row
+        if (recent.length >= 2)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: SizedBox(
+              height: 48,
+              child: CustomPaint(
+                painter: _WeightSparkline(recent),
+                size: Size.infinite,
+              ),
+            ),
+          ),
+        // table of recent entries
+        Container(
+          decoration: BoxDecoration(
+            color: Palette.panel,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: Palette.line),
+          ),
+          child: Column(children: [
+            for (var i = recent.length - 1; i >= 0; i--) ...[
+              if (i < recent.length - 1)
+                const Divider(height: 1, color: Palette.line),
+              _WeightRow(
+                entry: recent[i],
+                onDelete: () => state.deleteWeightEntry(recent[i].date),
+              ),
+            ],
+          ]),
+        ),
+      ],
+    ]);
+  }
+
+  Future<void> _logWeight(BuildContext context) async {
+    final kgCtrl = TextEditingController();
+    var date = DateTime.now();
+    final dateCtrl = TextEditingController(text: _fmtDate(date));
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) => AlertDialog(
+        title: const Text('Log weight'),
+        content: SizedBox(
+          width: 260,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: kgCtrl,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Weight (kg)', isDense: true, suffixText: 'kg'),
+              onSubmitted: (_) => _save(ctx, kgCtrl, date),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: () async {
+                final d = await showDatePicker(
+                  context: ctx,
+                  initialDate: date,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime.now().add(const Duration(days: 1)),
+                );
+                if (d != null) setS(() { date = d; dateCtrl.text = _fmtDate(d); });
+              },
+              child: Text(dateCtrl.text),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => _save(ctx, kgCtrl, date), child: const Text('Save')),
+        ],
+      )),
+    );
+    kgCtrl.dispose();
+    dateCtrl.dispose();
+  }
+
+  void _save(BuildContext ctx, TextEditingController kgCtrl, DateTime date) {
+    final kg = double.tryParse(kgCtrl.text.trim());
+    if (kg == null || kg <= 0) return;
+    state.logWeight(ymd(date), kg);
+    Navigator.pop(ctx);
+  }
+
+  static String _fmtDate(DateTime d) {
+    const mo = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    return '${d.day} ${mo[d.month - 1]} ${d.year}';
+  }
+}
+
+class _WeightRow extends StatelessWidget {
+  const _WeightRow({required this.entry, required this.onDelete});
+  final WeightEntry entry;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = entry.date.split('-');
+    const mo = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    final label = '${int.parse(parts[2])} ${mo[int.parse(parts[1]) - 1]}';
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Row(children: [
+        Text(label, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+        const SizedBox(width: 16),
+        Text('${entry.kg.toStringAsFixed(1)} kg',
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        const Spacer(),
+        IconButton(
+          icon: const Icon(Icons.delete_outline, size: 14),
+          color: Palette.muted,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+          onPressed: onDelete,
+        ),
+      ]),
+    );
+  }
+}
+
+class _WeightSparkline extends CustomPainter {
+  const _WeightSparkline(this.entries);
+  final List<WeightEntry> entries;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (entries.length < 2) return;
+    final min = entries.map((e) => e.kg).reduce((a, b) => a < b ? a : b);
+    final max = entries.map((e) => e.kg).reduce((a, b) => a > b ? a : b);
+    final range = (max - min).abs();
+    final span = range < 0.5 ? 1.0 : range * 1.3;
+    final mid = (min + max) / 2;
+
+    double x(int i) => i / (entries.length - 1) * size.width;
+    double y(double kg) => size.height - ((kg - (mid - span / 2)) / span * size.height).clamp(4.0, size.height - 4);
+
+    final path = Path()..moveTo(x(0), y(entries[0].kg));
+    for (var i = 1; i < entries.length; i++) path.lineTo(x(i), y(entries[i].kg));
+
+    canvas.drawPath(path, Paint()
+      ..color = Palette.accent.withValues(alpha: 0.7)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round);
+
+    // dots
+    for (var i = 0; i < entries.length; i++) {
+      canvas.drawCircle(Offset(x(i), y(entries[i].kg)), 3, Paint()..color = Palette.accent);
+    }
+
+    // latest value label
+    final last = entries.last;
+    final tp = TextPainter(
+      text: TextSpan(text: '${last.kg.toStringAsFixed(1)} kg',
+          style: const TextStyle(fontSize: 10, color: Palette.accent, fontWeight: FontWeight.w600)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(size.width - tp.width - 2, 0));
+  }
+
+  @override
+  bool shouldRepaint(_WeightSparkline old) => old.entries != entries;
 }

@@ -9,6 +9,7 @@ import 'core/liyals_files.dart';
 import 'core/store.dart';
 import 'ui/calendar_page.dart';
 import 'ui/exercise_page.dart';
+import 'ui/flashcards_page.dart';
 import 'ui/habits_page.dart';
 import 'ui/liyals_page.dart';
 import 'ui/notes_page.dart';
@@ -219,12 +220,16 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int index = 0;
+  bool _notesFullscreen = false;
+  // GlobalKey keeps NotesPage state alive when it moves between fullscreen and normal positions.
+  final _notesPageKey = GlobalKey();
 
   static const _mainDests = [
     (Icons.check_circle_outline, 'Today'),
     (Icons.grid_view_rounded, 'Habits'),
     (Icons.fitness_center, 'Exercise'),
     (Icons.notes_outlined, 'Notes'),
+    (Icons.style_outlined, 'Cards'),
     (Icons.calendar_today_outlined, 'Calendar'),
     (Icons.checkroom, 'Liyals'),
   ];
@@ -238,26 +243,28 @@ class _ShellState extends State<Shell> {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) => Scaffold(
-        body: Row(
-          children: [
-            _SideNav(
-              index: index,
-              onSelect: (i) => setState(() => index = i),
-              dests: _mainDests,
-              settingsIndex: settingsIndex,
-            ),
-            const VerticalDivider(width: 1, color: Palette.line),
-            Expanded(
-              child: Column(
+        body: _notesFullscreen
+            ? _body(s)
+            : Row(
                 children: [
-                  _TopBar(title: title, state: s),
-                  const Divider(height: 1, color: Palette.line),
-                  Expanded(child: _body(s)),
+                  _SideNav(
+                    index: index,
+                    onSelect: (i) => setState(() => index = i),
+                    dests: _mainDests,
+                    settingsIndex: settingsIndex,
+                  ),
+                  const VerticalDivider(width: 1, color: Palette.line),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        _TopBar(title: title, state: s),
+                        const Divider(height: 1, color: Palette.line),
+                        Expanded(child: _body(s)),
+                      ],
+                    ),
+                  ),
                 ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -275,10 +282,15 @@ class _ShellState extends State<Shell> {
     return switch (index) {
       1 => HabitsPage(state: s),
       2 => ExercisePage(state: s),
-      3 => NotesPage(state: s),
-      4 => CalendarPage(state: s),
-      5 => LiyalsPage(state: s),
-      6 => SettingsPage(state: s),
+      3 => NotesPage(
+          key: _notesPageKey,
+          state: s,
+          onFullscreenChange: (v) => setState(() => _notesFullscreen = v),
+        ),
+      4 => FlashcardsPage(state: s),
+      5 => CalendarPage(state: s),
+      6 => LiyalsPage(state: s),
+      7 => SettingsPage(state: s),
       _ => TodayPage(state: s),
     };
   }

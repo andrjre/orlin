@@ -14,6 +14,8 @@ class Task {
 
   bool get done => doneOn != null;
 
+  /// True if this task should appear in the main Today list.
+  /// Undone tasks always show; done tasks show only on the day they were ticked.
   bool visibleOn(String today) => doneOn == null || doneOn == today;
 
   Map<String, dynamic> toJson() => {
@@ -55,28 +57,37 @@ class Settings {
     Set<String>? pinned,
     Set<String>? hiddenPicks,
     Set<String>? redo,
+    Set<String>? pinnedNotes,
     this.cursorGlow = true,
     List<CalendarFeed>? calendars,
+    List<String>? extraFolders,
   })  : archived = archived ?? {'Ordering in'},
         pinned = pinned ?? {},
         hiddenPicks = hiddenPicks ?? {},
         redo = redo ?? {},
-        calendars = calendars ?? [];
+        pinnedNotes = pinnedNotes ?? {},
+        calendars = calendars ?? [],
+        extraFolders = extraFolders ?? [];
 
   final Set<String> archived;
   final Set<String> pinned;
   final Set<String> hiddenPicks;
   final Set<String> redo;
+  final Set<String> pinnedNotes;
   bool cursorGlow;
   List<CalendarFeed> calendars;
+  /// Folder names that exist independently of any note (persist even when empty).
+  List<String> extraFolders;
 
   Map<String, dynamic> toJson() => {
         'archived': archived.toList()..sort(),
         'pinned': pinned.toList()..sort(),
         'hiddenPicks': hiddenPicks.toList()..sort(),
         'redo': redo.toList()..sort(),
+        'pinnedNotes': pinnedNotes.toList()..sort(),
         'cursorGlow': cursorGlow,
         'calendars': [for (final c in calendars) c.toJson()],
+        'extraFolders': extraFolders..sort(),
       };
 
   factory Settings.fromJson(Map<String, dynamic> j) {
@@ -96,8 +107,10 @@ class Settings {
       pinned: {for (final s in (j['pinned'] as List? ?? const [])) s as String},
       hiddenPicks: {for (final s in (j['hiddenPicks'] as List? ?? const [])) s as String},
       redo: {for (final s in (j['redo'] as List? ?? const [])) s as String},
+      pinnedNotes: {for (final s in (j['pinnedNotes'] as List? ?? const [])) s as String},
       cursorGlow: (j['cursorGlow'] as bool?) ?? true,
       calendars: calendars,
+      extraFolders: [for (final s in (j['extraFolders'] as List? ?? const [])) s as String],
     );
   }
 }

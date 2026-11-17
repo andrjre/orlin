@@ -7,6 +7,7 @@ import 'local_event.dart';
 import 'models.dart';
 import 'notes.dart';
 import 'tasks.dart';
+import 'weight.dart';
 
 /// Plain JSON files on disk, no database.
 ///
@@ -45,10 +46,14 @@ class DataStore {
   File get _picks => File('$root/data/picks.json');
   Directory get importsDir => Directory('$root/imports');
   Directory get _notesDir => Directory('$root/data/notes');
+  Directory get notesImagesDir => Directory('$root/data/notes/images');
   File get _keywords => File('$root/data/keywords.json');
   File _calendarCache(String id) => File('$root/data/cache/calendar_$id.ics');
   File get _localEvents => File('$root/data/events.json');
   File get _flashcards => File('$root/data/flashcards.json');
+  File get _flashcardDecks => File('$root/data/flashcard_decks.json');
+  File get _habitOrder => File('$root/data/habit_order.json');
+  File get _weight => File('$root/data/weight.json');
 
   bool get hasHabits => _habits.existsSync();
 
@@ -63,6 +68,14 @@ class DataStore {
 
   Future<void> saveHabits(Map<String, Habit> habits) =>
       _write(_habits, [for (final h in habits.values) h.toJson()]);
+
+  Future<List<String>> loadHabitOrder() async {
+    if (!await _habitOrder.exists()) return [];
+    final list = jsonDecode(await _habitOrder.readAsString()) as List;
+    return [for (final s in list) s as String];
+  }
+
+  Future<void> saveHabitOrder(List<String> order) => _write(_habitOrder, order);
 
   Future<List<GymSession>> loadGym() async {
     if (!await _gym.exists()) return [];
@@ -173,6 +186,24 @@ class DataStore {
 
   Future<void> saveFlashcards(List<Flashcard> cards) =>
       _write(_flashcards, [for (final c in cards) c.toJson()]);
+
+  Future<List<String>> loadFlashcardDecks() async {
+    if (!await _flashcardDecks.exists()) return [];
+    final list = jsonDecode(await _flashcardDecks.readAsString()) as List;
+    return [for (final d in list) d as String];
+  }
+
+  Future<void> saveFlashcardDecks(List<String> decks) =>
+      _write(_flashcardDecks, decks);
+
+  Future<List<WeightEntry>> loadWeight() async {
+    if (!await _weight.exists()) return [];
+    final list = jsonDecode(await _weight.readAsString()) as List;
+    return [for (final j in list) WeightEntry.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveWeight(List<WeightEntry> entries) =>
+      _write(_weight, [for (final e in entries) e.toJson()]);
 
   Future<void> saveCalendarCache(String feedId, String ics) async {
     final f = _calendarCache(feedId);

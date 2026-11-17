@@ -5,6 +5,17 @@ import '../core/calendar.dart';
 import '../core/local_event.dart';
 import 'theme.dart';
 
+const _eventColors = [
+  Color(0xFF00D4FF), // accent (default)
+  Color(0xFF4A90E2), // blue
+  Color(0xFF7B68EE), // purple
+  Color(0xFFE25C5C), // red
+  Color(0xFFE2965C), // orange
+  Color(0xFFE2C85C), // yellow
+  Color(0xFF72B584), // green
+  Color(0xFFBDBDBD), // grey
+];
+
 class CalendarPage extends StatefulWidget {
   const CalendarPage({super.key, required this.state});
   final AppState state;
@@ -54,6 +65,16 @@ class _CalendarPageState extends State<CalendarPage> {
     };
   }
 
+  /// Returns per-event color override if set, else falls back to calendar color.
+  Color _eventColor(CalendarEvent e, Map<String, Color> colorMap) {
+    if (e.calendarId == 'local') {
+      final local = widget.state.localEvents.firstWhere(
+        (l) => l.id == e.uid, orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
+      if (local.color != null) return Color(local.color!);
+    }
+    return colorMap[e.calendarId] ?? Palette.accent;
+  }
+
   List<CalendarEvent> _timedEventsForDay(DateTime day) {
     final lo = DateTime(day.year, day.month, day.day);
     final hi = lo.add(const Duration(days: 1));
@@ -88,13 +109,13 @@ class _CalendarPageState extends State<CalendarPage> {
     return '${s.day} ${mo[s.month - 1]} – ${e.day} ${mo[e.month - 1]} ${e.year}';
   }
 
-  Future<void> _showCreateDialog(DateTime startDt) async {
+  Future<void> _showCreateDialog(DateTime startDt, {DateTime? dragEnd}) async {
     final titleCtrl = TextEditingController();
     var startTime = TimeOfDay.fromDateTime(startDt);
-    var endTime = TimeOfDay(
-      hour: (startDt.hour + 1) % 24,
-      minute: startDt.minute,
-    );
+    var endTime = dragEnd != null
+        ? TimeOfDay.fromDateTime(dragEnd)
+        : TimeOfDay(hour: (startDt.hour + 1) % 24, minute: startDt.minute);
+    Color pickedColor = _eventColors.first;
 
     await showDialog<void>(
       context: context,
@@ -110,11 +131,8 @@ class _CalendarPageState extends State<CalendarPage> {
                 TextField(
                   controller: titleCtrl,
                   autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Title',
-                    isDense: true,
-                  ),
-                  onSubmitted: (_) => _saveNew(ctx, titleCtrl, startDt, startTime, endTime),
+                  decoration: const InputDecoration(labelText: 'Title', isDense: true),
+                  onSubmitted: (_) => _saveNew(ctx, titleCtrl, startDt, startTime, endTime, pickedColor),
                 ),
                 const SizedBox(height: 14),
                 Row(children: [
@@ -138,21 +156,18 @@ class _CalendarPageState extends State<CalendarPage> {
                     ),
                   ),
                 ]),
-                const SizedBox(height: 6),
-                Text(
-                  _fmtDate(startDt),
-                  style: const TextStyle(fontSize: 11, color: Palette.muted),
-                ),
+                const SizedBox(height: 10),
+                _ColorRow(selected: pickedColor, onSelect: (c) => setS(() => pickedColor = c)),
+                const SizedBox(height: 4),
+                Text(_fmtDate(startDt), style: const TextStyle(fontSize: 11, color: Palette.muted)),
               ],
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel', style: TextStyle(color: Palette.muted)),
-            ),
+            TextButton(onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
             OutlinedButton(
-              onPressed: () => _saveNew(ctx, titleCtrl, startDt, startTime, endTime),
+              onPressed: () => _saveNew(ctx, titleCtrl, startDt, startTime, endTime, pickedColor),
               child: const Text('Add'),
             ),
           ],
@@ -163,7 +178,7 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   void _saveNew(BuildContext ctx, TextEditingController titleCtrl,
-      DateTime date, TimeOfDay start, TimeOfDay end) {
+      DateTime date, TimeOfDay start, TimeOfDay end, Color color) {
     final title = titleCtrl.text.trim();
     if (title.isEmpty) return;
     final d = DateTime(date.year, date.month, date.day);
@@ -175,6 +190,7 @@ class _CalendarPageState extends State<CalendarPage> {
       title: title,
       start: s,
       end: e,
+      color: color.toARGB32(),
     ));
     Navigator.pop(ctx);
   }
@@ -186,6 +202,9 @@ class _CalendarPageState extends State<CalendarPage> {
     final e0 = (local.end ?? local.start.add(const Duration(hours: 1))).toLocal();
     var startTime = TimeOfDay.fromDateTime(s0);
     var endTime = TimeOfDay.fromDateTime(e0);
+    var pickedColor = local.color != null
+        ? Color(local.color!)
+        : _eventColors.first;
 
     await showDialog<void>(
       context: context,
@@ -201,10 +220,7 @@ class _CalendarPageState extends State<CalendarPage> {
                 TextField(
                   controller: titleCtrl,
                   autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Title',
-                    isDense: true,
-                  ),
+                  decoration: const InputDecoration(labelText: 'Title', isDense: true),
                 ),
                 const SizedBox(height: 14),
                 Row(children: [
@@ -228,27 +244,21 @@ class _CalendarPageState extends State<CalendarPage> {
                     ),
                   ),
                 ]),
-                const SizedBox(height: 6),
-                Text(
-                  _fmtDate(s0),
-                  style: const TextStyle(fontSize: 11, color: Palette.muted),
-                ),
+                const SizedBox(height: 10),
+                _ColorRow(selected: pickedColor, onSelect: (c) => setS(() => pickedColor = c)),
+                const SizedBox(height: 4),
+                Text(_fmtDate(s0), style: const TextStyle(fontSize: 11, color: Palette.muted)),
               ],
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () {
-                widget.state.deleteLocalEvent(local.id);
-                Navigator.pop(ctx);
-              },
+              onPressed: () { widget.state.deleteLocalEvent(local.id); Navigator.pop(ctx); },
               child: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
             ),
             const Spacer(),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel', style: TextStyle(color: Palette.muted)),
-            ),
+            TextButton(onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
             OutlinedButton(
               onPressed: () {
                 final title = titleCtrl.text.trim();
@@ -260,6 +270,7 @@ class _CalendarPageState extends State<CalendarPage> {
                 local.title = title;
                 local.start = ns;
                 local.end = ne;
+                local.color = pickedColor.toARGB32();
                 widget.state.updateLocalEvent(local);
                 Navigator.pop(ctx);
               },
@@ -271,6 +282,106 @@ class _CalendarPageState extends State<CalendarPage> {
     );
     titleCtrl.dispose();
   }
+
+  Future<void> _showEventPopup(CalendarEvent event) async {
+    final colorMap = _colorMap;
+    final color = event.calendarId == 'local'
+        ? () {
+            final l = widget.state.localEvents.firstWhere(
+              (x) => x.id == event.uid,
+              orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
+            return l.color != null ? Color(l.color!) : calendarLocalColor;
+          }()
+        : colorMap[event.calendarId] ?? Palette.accent;
+    final isLocal = event.calendarId == 'local';
+
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black26,
+      builder: (ctx) => Dialog(
+        alignment: Alignment.center,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 240, vertical: 120),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // colour accent bar
+            Container(height: 4, decoration: BoxDecoration(
+              color: color,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
+            )),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 12, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(children: [
+                    Expanded(
+                      child: Text(event.title,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 16),
+                      color: Palette.muted,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ]),
+                  const SizedBox(height: 10),
+                  if (event.end != null)
+                    _InfoRow(Icons.access_time,
+                        '${_fmtDateTime(event.start.toLocal())} – ${_fmtTime(event.end!.toLocal())}'),
+                  if (event.calendarName.isNotEmpty)
+                    _InfoRow(Icons.calendar_today_outlined, event.calendarName),
+                  if (event.location != null && event.location!.isNotEmpty)
+                    _InfoRow(Icons.place_outlined, event.location!),
+                  if (isLocal) ...[
+                    const SizedBox(height: 14),
+                    Row(children: [
+                      TextButton.icon(
+                        icon: const Icon(Icons.delete_outline, size: 15, color: Colors.redAccent),
+                        label: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
+                        onPressed: () {
+                          final l = widget.state.localEvents.firstWhere(
+                            (x) => x.id == event.uid,
+                            orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
+                          if (l.id.isNotEmpty) widget.state.deleteLocalEvent(l.id);
+                          Navigator.pop(ctx);
+                        },
+                      ),
+                      const Spacer(),
+                      FilledButton.icon(
+                        icon: const Icon(Icons.edit_outlined, size: 15),
+                        label: const Text('Edit'),
+                        style: FilledButton.styleFrom(backgroundColor: Palette.accent),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _showEditDialog(event);
+                        },
+                      ),
+                    ]),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _fmtDateTime(DateTime d) {
+    const mo = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    final h = d.hour.toString().padLeft(2,'0');
+    final m = d.minute.toString().padLeft(2,'0');
+    return '${d.day} ${mo[d.month-1]}, $h:$m';
+  }
+
+  static String _fmtTime(DateTime d) =>
+      '${d.hour.toString().padLeft(2,'0')}:${d.minute.toString().padLeft(2,'0')}';
 
   static String _fmtDate(DateTime d) {
     const mo = ['Jan','Feb','Mar','Apr','May','Jun',
@@ -286,7 +397,9 @@ class _CalendarPageState extends State<CalendarPage> {
     final colorMap = _colorMap;
     final hasAnyAllDay = days.any((d) => _allDayEventsForDay(d).isNotEmpty);
 
-    return Column(
+    return Row(
+      children: [
+      Expanded(child: Column(
       children: [
         // ── top bar ──────────────────────────────────────────────
         Padding(
@@ -393,8 +506,22 @@ class _CalendarPageState extends State<CalendarPage> {
                               isToday: _sameDay(day, now),
                               now: now,
                               colorMap: colorMap,
-                              onCreateAt: (dt) => _showCreateDialog(dt),
-                              onEditLocal: (e) => _showEditDialog(e),
+                              onCreateAt: (dt, [end]) => _showCreateDialog(dt, dragEnd: end),
+                              onEventTap: _showEventPopup,
+                              onMoveLocal: (event, newStart, newEnd) {
+                                final l = widget.state.localEvents.firstWhere(
+                                  (x) => x.id == event.uid,
+                                  orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
+                                if (l.id.isEmpty) return;
+                                l.start = newStart;
+                                l.end = newEnd;
+                                widget.state.updateLocalEvent(l);
+                              },
+                              localEventColor: (uid) {
+                                final l = widget.state.localEvents.firstWhere(
+                                  (x) => x.id == uid, orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
+                                return l.color != null ? Color(l.color!) : null;
+                              },
                             ),
                           ),
                       ],
@@ -405,6 +532,8 @@ class _CalendarPageState extends State<CalendarPage> {
             ),
           ),
         ),
+      ],
+      )), // end Expanded + inner Column
       ],
     );
   }
@@ -532,7 +661,7 @@ class _AllDayRow extends StatelessWidget {
 
 // ── day column ────────────────────────────────────────────────────────────────
 
-class _DayColumn extends StatelessWidget {
+class _DayColumn extends StatefulWidget {
   const _DayColumn({
     required this.day,
     required this.events,
@@ -541,7 +670,9 @@ class _DayColumn extends StatelessWidget {
     required this.now,
     required this.colorMap,
     this.onCreateAt,
-    this.onEditLocal,
+    this.onEventTap,
+    this.onMoveLocal,
+    this.localEventColor,
   });
   final DateTime day;
   final List<CalendarEvent> events;
@@ -549,91 +680,309 @@ class _DayColumn extends StatelessWidget {
   final bool isToday;
   final DateTime now;
   final Map<String, Color> colorMap;
-  final void Function(DateTime)? onCreateAt;
-  final void Function(CalendarEvent)? onEditLocal;
+  final void Function(DateTime start, [DateTime? end])? onCreateAt;
+  final void Function(CalendarEvent)? onEventTap;
+  final void Function(CalendarEvent event, DateTime newStart, DateTime newEnd)? onMoveLocal;
+  final Color? Function(String uid)? localEventColor;
+
+  @override
+  State<_DayColumn> createState() => _DayColumnState();
+}
+
+class _DayColumnState extends State<_DayColumn> {
+  double? _dragStartY;
+  double? _dragCurrentY;
+  bool _dragging = false;      // dragging to create a new event
+  bool _movedEnough = false;
+  double _colWidth = 0;
+  bool _startedOnEvent = false;
+
+  // DragTarget ghost — updated only when snapped slot changes (not every pixel)
+  CalendarEvent? _dragOverEvent;
+  DateTime? _dragOverTime;
+  int? _dragOverDurMins;
+
+  final _stackKey = GlobalKey();
+
+  int _snapMins(double y) {
+    final totalMins = (y / widget.hourH * 60).round();
+    return ((totalMins / 15).round() * 15).clamp(0, 23 * 60 + 45);
+  }
+
+  DateTime _dtFromMins(int mins) => DateTime(
+    widget.day.year, widget.day.month, widget.day.day,
+    mins ~/ 60, mins % 60,
+  );
+
+  void _pointerDown(PointerDownEvent e, List<_LaidEvent> laid) {
+    _dragStartY = e.localPosition.dy;
+    _dragCurrentY = e.localPosition.dy;
+    _movedEnough = false;
+    _startedOnEvent = false;
+
+    for (final le in laid) {
+      final l = le.lane / le.total * _colWidth;
+      final r = l + _colWidth / le.total;
+      final t = le.top + 1;
+      final b = t + le.height.clamp(16.0, double.infinity);
+      if (e.localPosition.dx >= l && e.localPosition.dx <= r &&
+          e.localPosition.dy >= t && e.localPosition.dy <= b) {
+        _startedOnEvent = true;
+        break;
+      }
+    }
+  }
+
+  void _pointerMove(PointerMoveEvent e) {
+    if (_dragStartY == null) return;
+    final dy = (e.localPosition.dy - _dragStartY!).abs();
+    if (!_movedEnough && dy > 8) {
+      _movedEnough = true;
+      if (!_startedOnEvent) setState(() => _dragging = true);
+    }
+    // Only update position for creation drags — Draggable handles event moves.
+    if (_dragging) setState(() => _dragCurrentY = e.localPosition.dy);
+  }
+
+  void _pointerUp(PointerUpEvent e, List<_LaidEvent> laid) {
+    if (_dragging) {
+      // Complete new-event creation drag
+      final startMins = _snapMins(_dragStartY!);
+      final curMins = _snapMins(_dragCurrentY!);
+      final lo = startMins < curMins ? startMins : curMins;
+      final hi = startMins < curMins ? curMins : startMins;
+      final clampedHi = hi < lo + 15 ? lo + 15 : hi;
+      final start = _dtFromMins(lo);
+      final end = _dtFromMins(clampedHi);
+      setState(() { _dragging = false; _dragStartY = null; _dragCurrentY = null; _movedEnough = false; _startedOnEvent = false; });
+      widget.onCreateAt?.call(start, end);
+    } else if (_startedOnEvent && _movedEnough) {
+      // Draggable handled the event move — just reset state
+      setState(() { _dragStartY = null; _movedEnough = false; _startedOnEvent = false; });
+    } else if (_dragStartY != null) {
+      // Short press = tap
+      final pos = e.localPosition;
+      final startedOnEvent = _startedOnEvent;
+      setState(() { _dragStartY = null; _movedEnough = false; _startedOnEvent = false; });
+      for (final le in laid) {
+        final l = le.lane / le.total * _colWidth;
+        final r = l + _colWidth / le.total;
+        final t = le.top + 1;
+        final b = t + le.height.clamp(16.0, double.infinity);
+        if (pos.dx >= l && pos.dx <= r && pos.dy >= t && pos.dy <= b) {
+          widget.onEventTap?.call(le.event);
+          return;
+        }
+      }
+      // Tapped empty space → create
+      if (!startedOnEvent) {
+        final snapped = _snapMins(pos.dy);
+        widget.onCreateAt?.call(_dtFromMins(snapped));
+      }
+    }
+  }
+
+  void _pointerCancel(PointerCancelEvent _) {
+    setState(() { _dragging = false; _dragStartY = null; _dragCurrentY = null; _movedEnough = false; _startedOnEvent = false; });
+  }
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, box) {
-      final w = box.maxWidth;
-      final laid = _layout(events, day, hourH);
+      _colWidth = box.maxWidth;
+      final w = _colWidth;
+      final laid = _layout(widget.events, widget.day, widget.hourH);
 
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapUp: (details) {
-          final pos = details.localPosition;
-          // Check if tap lands inside any laid event block
-          for (final le in laid) {
-            final l = le.lane / le.total * w;
-            final r = l + w / le.total;
-            final t = le.top + 1;
-            final b = t + le.height.clamp(16.0, double.infinity);
-            if (pos.dx >= l && pos.dx <= r && pos.dy >= t && pos.dy <= b) {
-              if (le.event.calendarId == 'local') {
-                onEditLocal?.call(le.event);
-              }
-              return;
-            }
-          }
-          // Empty slot
-          if (onCreateAt == null) return;
-          final totalMins = (pos.dy / hourH * 60).round();
-          final snapped = ((totalMins / 30).round() * 30).clamp(0, 23 * 60 + 30);
-          final dt = DateTime(day.year, day.month, day.day,
-              snapped ~/ 60, snapped % 60);
-          onCreateAt!(dt);
-        },
-        child: Stack(
-          children: [
-            // today tint
-            if (isToday)
-              Positioned.fill(
-                child: ColoredBox(
-                    color: Palette.accent.withValues(alpha: 0.025)),
-              ),
-            // hour lines
-            for (int h = 0; h < 24; h++) ...[
-              Positioned(
-                top: h * hourH,
-                left: 0, right: 0,
-                child: const Divider(height: 1, color: Palette.line),
-              ),
-              Positioned(
-                top: (h + 0.5) * hourH,
-                left: 0, right: 0,
-                child: Container(height: 1,
-                    color: Palette.line.withValues(alpha: 0.4)),
-              ),
-            ],
-            // left border
+      // new-event creation ghost
+      double? ghostTop, ghostH;
+      DateTime? previewStart, previewEnd;
+      if (_dragging && _dragStartY != null && _dragCurrentY != null) {
+        final startMins = _snapMins(_dragStartY!);
+        final curMins = _snapMins(_dragCurrentY!);
+        final lo = startMins < curMins ? startMins : curMins;
+        final hi = startMins < curMins ? curMins : startMins;
+        final clampedHi = hi < lo + 15 ? lo + 15 : hi;
+        ghostTop = lo / 60.0 * widget.hourH;
+        ghostH = (clampedHi - lo) / 60.0 * widget.hourH;
+        previewStart = _dtFromMins(lo);
+        previewEnd = _dtFromMins(clampedHi);
+      }
+
+      // drag-over ghost — only shown when a Draggable is hovering this column
+      double? moveGhostTop, moveGhostH;
+      DateTime? movePreviewStart, movePreviewEnd;
+      if (_dragOverTime != null && _dragOverDurMins != null) {
+        final startMins = _dragOverTime!.hour * 60 + _dragOverTime!.minute;
+        final durMins = _dragOverDurMins!;
+        final maxH = 24 * widget.hourH;
+        movePreviewStart = _dragOverTime!;
+        movePreviewEnd = movePreviewStart!.add(Duration(minutes: durMins));
+        moveGhostTop = (startMins / 60.0 * widget.hourH).clamp(0.0, maxH - 16.0);
+        moveGhostH = (durMins / 60.0 * widget.hourH).clamp(16.0, maxH - moveGhostTop);
+      }
+
+      final stack = Stack(
+        key: _stackKey,
+        children: [
+          if (widget.isToday)
+            Positioned.fill(child: ColoredBox(color: Palette.accent.withValues(alpha: 0.025))),
+          for (int h = 0; h < 24; h++) ...[
+            Positioned(top: h * widget.hourH, left: 0, right: 0,
+                child: const Divider(height: 1, color: Palette.line)),
+            Positioned(top: (h + 0.5) * widget.hourH, left: 0, right: 0,
+                child: Container(height: 1, color: Palette.line.withValues(alpha: 0.4))),
+          ],
+          Positioned(top: 0, bottom: 0, left: 0,
+              child: Container(width: 1, color: Palette.line)),
+          if (widget.isToday)
             Positioned(
-              top: 0, bottom: 0, left: 0,
-              child: Container(width: 1, color: Palette.line),
+              top: (widget.now.hour + widget.now.minute / 60.0) * widget.hourH - 1,
+              left: 0, right: 0,
+              child: Container(height: 2, color: Colors.redAccent),
             ),
-            // current time indicator
-            if (isToday)
-              Positioned(
-                top: (now.hour + now.minute / 60.0) * hourH - 1,
-                left: 0, right: 0,
-                child: Container(height: 2, color: Colors.redAccent),
-              ),
-            // events
-            for (final le in laid)
-              Positioned(
-                top: le.top + 1,
-                height: le.height.clamp(16.0, double.infinity),
-                left: le.lane / le.total * w + 1,
-                width: w / le.total - 2,
-                child: _EventBlock(
-                  event: le.event,
-                  color: colorMap[le.event.calendarId] ?? Palette.accent,
+          for (final le in laid)
+            Positioned(
+              top: le.top + 1,
+              height: le.height.clamp(16.0, double.infinity),
+              left: le.lane / le.total * w + 1,
+              width: w / le.total - 2,
+              child: le.event.calendarId == 'local'
+                  ? Draggable<CalendarEvent>(
+                      data: le.event,
+                      feedback: Material(
+                        color: Colors.transparent,
+                        child: Opacity(
+                          opacity: 0.85,
+                          child: SizedBox(
+                            width: w / le.total - 2,
+                            height: le.height.clamp(16.0, double.infinity),
+                            child: _EventBlock(
+                              event: le.event,
+                              color: widget.localEventColor?.call(le.event.uid) ??
+                                  widget.colorMap[le.event.calendarId] ?? Palette.accent,
+                            ),
+                          ),
+                        ),
+                      ),
+                      childWhenDragging: Opacity(
+                        opacity: 0.3,
+                        child: _EventBlock(
+                          event: le.event,
+                          color: widget.localEventColor?.call(le.event.uid) ??
+                              widget.colorMap[le.event.calendarId] ?? Palette.accent,
+                        ),
+                      ),
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.grab,
+                        child: _EventBlock(
+                          event: le.event,
+                          color: widget.localEventColor?.call(le.event.uid) ??
+                              widget.colorMap[le.event.calendarId] ?? Palette.accent,
+                        ),
+                      ),
+                    )
+                  : _EventBlock(
+                      event: le.event,
+                      color: widget.colorMap[le.event.calendarId] ?? Palette.accent,
+                    ),
+            ),
+          // new-event creation ghost
+          if (ghostTop != null && ghostH != null)
+            Positioned(
+              top: ghostTop,
+              height: ghostH.clamp(8.0, double.infinity),
+              left: 2, right: 2,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Palette.accent.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: Palette.accent.withValues(alpha: 0.6)),
+                ),
+                padding: const EdgeInsets.fromLTRB(5, 2, 4, 2),
+                child: Text(
+                  previewStart != null && previewEnd != null
+                      ? '${_tf(previewStart!)}–${_tf(previewEnd!)}'
+                      : '',
+                  style: TextStyle(fontSize: 9, color: Palette.accent, fontWeight: FontWeight.w600),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-          ],
+            ),
+          // drag-over ghost (shown when a Draggable hovers this column)
+          if (moveGhostTop != null && moveGhostH != null)
+            Positioned(
+              top: moveGhostTop,
+              height: moveGhostH,
+              left: 2, right: 2,
+              child: ClipRect(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Palette.accent.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: Palette.accent.withValues(alpha: 0.8)),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(5, 2, 4, 2),
+                  child: Text(
+                    movePreviewStart != null && movePreviewEnd != null
+                        ? '${_tf(movePreviewStart!)}–${_tf(movePreviewEnd!)}'
+                        : '',
+                    style: TextStyle(fontSize: 9, color: Palette.accent, fontWeight: FontWeight.w600),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+
+      return Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (e) => _pointerDown(e, laid),
+        onPointerMove: _pointerMove,
+        onPointerUp: (e) => _pointerUp(e, laid),
+        onPointerCancel: _pointerCancel,
+        child: DragTarget<CalendarEvent>(
+          onWillAcceptWithDetails: (_) => true,
+          onMove: (details) {
+            final rb = _stackKey.currentContext?.findRenderObject() as RenderBox?;
+            if (rb == null) return;
+            final local = rb.globalToLocal(details.offset);
+            final clampedY = local.dy.clamp(0.0, 24 * widget.hourH - 1.0);
+            final snappedMins = _snapMins(clampedY);
+            final orig = details.data;
+            final origStart = orig.start.toLocal();
+            final origEnd = (orig.end ?? orig.start.add(const Duration(hours: 1))).toLocal();
+            final durMins = origEnd.difference(origStart).inMinutes;
+            final newTime = _dtFromMins(snappedMins);
+            if (newTime != _dragOverTime) {
+              setState(() { _dragOverEvent = orig; _dragOverTime = newTime; _dragOverDurMins = durMins; });
+            }
+          },
+          onLeave: (_) => setState(() { _dragOverEvent = null; _dragOverTime = null; _dragOverDurMins = null; }),
+          onAcceptWithDetails: (details) {
+            final rb = _stackKey.currentContext?.findRenderObject() as RenderBox?;
+            if (rb == null) return;
+            final local = rb.globalToLocal(details.offset);
+            final clampedY = local.dy.clamp(0.0, 24 * widget.hourH - 1.0);
+            final snappedMins = _snapMins(clampedY);
+            final orig = details.data;
+            final origStart = orig.start.toLocal();
+            final origEnd = (orig.end ?? orig.start.add(const Duration(hours: 1))).toLocal();
+            final durMins = origEnd.difference(origStart).inMinutes;
+            final newStart = _dtFromMins(snappedMins);
+            final newEnd = newStart.add(Duration(minutes: durMins));
+            setState(() { _dragOverEvent = null; _dragOverTime = null; _dragOverDurMins = null; });
+            widget.onMoveLocal?.call(orig, newStart, newEnd);
+          },
+          builder: (_, __, ___) => stack,
         ),
       );
     });
   }
+
+  static String _tf(DateTime d) =>
+      '${d.hour.toString().padLeft(2,'0')}:${d.minute.toString().padLeft(2,'0')}';
 
   static List<_LaidEvent> _layout(
       List<CalendarEvent> events, DateTime day, double hourH) {
@@ -702,6 +1051,41 @@ class _LaidEvent {
   final double height;
   final int lane;
   final int total;
+}
+
+// ── color row ─────────────────────────────────────────────────────────────────
+
+class _ColorRow extends StatelessWidget {
+  const _ColorRow({required this.selected, required this.onSelect});
+  final Color selected;
+  final void Function(Color) onSelect;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      const Text('Colour', style: TextStyle(fontSize: 11, color: Palette.muted)),
+      const SizedBox(width: 10),
+      for (final c in _eventColors)
+        GestureDetector(
+          onTap: () => onSelect(c),
+          child: Container(
+            margin: const EdgeInsets.only(right: 6),
+            width: 18, height: 18,
+            decoration: BoxDecoration(
+              color: c,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected == c ? Colors.white : Colors.transparent,
+                width: 2,
+              ),
+              boxShadow: selected == c
+                  ? [BoxShadow(color: c.withValues(alpha: 0.5), blurRadius: 4)]
+                  : null,
+            ),
+          ),
+        ),
+    ],
+  );
 }
 
 // ── event block ───────────────────────────────────────────────────────────────
@@ -776,4 +1160,23 @@ class _EventBlock extends StatelessWidget {
       ),
     );
   }
+}
+
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow(this.icon, this.text);
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(icon, size: 13, color: Palette.muted),
+      const SizedBox(width: 6),
+      Expanded(
+        child: Text(text, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+      ),
+    ],
+  );
 }

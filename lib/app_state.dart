@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import 'core/calendar.dart';
+import 'core/flashcard.dart';
 import 'core/gym.dart';
 import 'core/local_event.dart';
 import 'core/habit_import.dart';
@@ -13,10 +15,10 @@ import 'core/listing.dart';
 import 'core/liyals_files.dart';
 import 'core/models.dart';
 import 'core/notes.dart';
-import 'core/picks.dart';
 import 'core/store.dart';
 import 'core/tasks.dart';
 import 'core/tracker.dart';
+import 'core/weight.dart';
 
 class AppState extends ChangeNotifier {
   AppState(this.store, this.liyals);
@@ -28,7 +30,6 @@ class AppState extends ChangeNotifier {
   List<Task> tasks = [];
   Settings settings = Settings();
   Map<String, Map<String, String>> listingDrafts = {};
-  Map<String, Set<String>> picks = {};
   List<LiyalsItem> liyalsItems = [];
   int listedCount = 0;
   String? liyalsNotice;
@@ -40,9 +41,45 @@ class AppState extends ChangeNotifier {
   String? error;
   String? lastImport;
 
+  // Study timer — lives here so it survives tab navigation
+  int studyTimerSeconds = 0;
+  bool studyTimerRunning = false;
+  Timer? _studyTimerTick;
+
+  void startStudyTimer() {
+    _studyTimerTick?.cancel();
+    _studyTimerTick = Timer.periodic(const Duration(seconds: 1), (_) {
+      studyTimerSeconds++;
+      notifyListeners();
+    });
+    studyTimerRunning = true;
+    notifyListeners();
+  }
+
+  void pauseStudyTimer() {
+    _studyTimerTick?.cancel();
+    studyTimerRunning = false;
+    notifyListeners();
+  }
+
+  void resetStudyTimer() {
+    _studyTimerTick?.cancel();
+    studyTimerRunning = false;
+    studyTimerSeconds = 0;
+    notifyListeners();
+  }
+
   // Notes & keywords
   List<Note> notes = [];
   List<Keyword> keywords = [];
+
+  // Flashcards (Anki imports + keyword-sourced)
+  List<Flashcard> ankiCards = [];
+  List<String> flashcardDecks = [];
+  List<WeightEntry> weightEntries = [];
+
+  // Habit ordering (names in display order; habits not in list keep auto-sort)
+  List<String> _habitOrder = [];
 
   // Calendar
   List<CalendarEvent> calendarEvents = [];
@@ -61,10 +98,13 @@ class AppState extends ChangeNotifier {
       tasks = await store.loadTasks();
       settings = await store.loadSettings();
       listingDrafts = await store.loadListings();
-      picks = await store.loadPicks();
       notes = await store.loadNotes();
       keywords = await store.loadKeywords();
       localEvents = await store.loadLocalEvents();
+      _habitOrder = await store.loadHabitOrder();
+      ankiCards = await store.loadFlashcards();
+      flashcardDecks = await store.loadFlashcardDecks();
+      weightEntries = await store.loadWeight();
       if (habits.isEmpty) await importLatest();
       await _loadCalendarCache();
       await refreshLiyals();
@@ -86,10 +126,13 @@ class AppState extends ChangeNotifier {
       gym = await store.loadGym();
       tasks = await store.loadTasks();
       settings = await store.loadSettings();
-      picks = await store.loadPicks();
       notes = await store.loadNotes();
       keywords = await store.loadKeywords();
       localEvents = await store.loadLocalEvents();
+      _habitOrder = await store.loadHabitOrder();
+      ankiCards = await store.loadFlashcards();
+      flashcardDecks = await store.loadFlashcardDecks();
+      weightEntries = await store.loadWeight();
       await refreshCalendar();
     } catch (_) {}
     notifyListeners();
@@ -127,13 +170,37 @@ class AppState extends ChangeNotifier {
   List<Habit> get activeHabits => _sorted(habits.values.where((h) => !isArchived(h)));
   List<Habit> get archivedHabits => _sorted(habits.values.where(isArchived));
 
-  /// Habits shown on Today: active, not quit habits. Goal habits (the bigger
-  /// tiles with a progress bar) first, then tick habits; A-Z within each.
-  List<Habit> get todayHabits => activeHabits.where((h) => !h.quit).toList()
-    ..sort((a, b) {
-      final big = (a.kind == HabitKind.check ? 1 : 0).compareTo(b.kind == HabitKind.check ? 1 : 0);
-      return big != 0 ? big : a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    });
+  /// Habits shown on Today: active, not quit habits, in user-defined order.
+  List<Habit> get todayHabits {
+    final base = activeHabits.where((h) => !h.quit).toList();
+    if (_habitOrder.isEmpty) {
+      return base
+        ..sort((a, b) {
+          final big = (a.kind == HabitKind.check ? 1 : 0).compareTo(b.kind == HabitKind.check ? 1 : 0);
+          return big != 0 ? big : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+    }
+    final ordered = <Habit>[];
+    for (final name in _habitOrder) {
+      final h = base.firstWhere((x) => x.name == name, orElse: () => Habit(name: ''));
+      if (h.name.isNotEmpty) ordered.add(h);
+    }
+    // Append any habits not yet in the saved order
+    for (final h in base) {
+      if (!_habitOrder.contains(h.name)) ordered.add(h);
+    }
+    return ordered;
+  }
+
+  Future<void> reorderHabits(int oldIndex, int newIndex) {
+    if (newIndex > oldIndex) newIndex--;
+    final order = todayHabits.map((h) => h.name).toList();
+    final item = order.removeAt(oldIndex);
+    order.insert(newIndex, item);
+    _habitOrder = order;
+    notifyListeners();
+    return store.saveHabitOrder(order);
+  }
 
   /// Longest current streak first.
   List<Habit> _sorted(Iterable<Habit> hs) => hs.toList()
@@ -250,36 +317,28 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ---------------------------------------------------------------- Claude's picks
+  /// Tasks completed on a previous day (not today). Sorted newest first.
+  List<Task> get archivedTasks => tasks
+      .where((t) => t.done && t.doneOn != todayKey)
+      .toList()
+    ..sort((a, b) => b.doneOn!.compareTo(a.doneOn!));
 
-  List<Pick> get visiblePicks => dailyPicks.where((p) => !settings.hiddenPicks.contains(p.id)).toList();
-
-  bool pickDone(Pick p) => picks[p.id]?.contains(todayKey) ?? false;
-
-  int pickStreakOf(Pick p) => pickStreak(picks[p.id] ?? const {}, today);
-
-  Future<void> togglePick(Pick p) async {
-    final days = picks.putIfAbsent(p.id, () => <String>{});
-    if (!days.remove(todayKey)) days.add(todayKey);
-    await store.savePicks(picks);
+  /// Delete archived tasks completed more than 7 days ago.
+  Future<void> clearOldArchivedTasks() async {
+    final cutoff = DateTime.now().toUtc().subtract(const Duration(days: 7));
+    final cutoffStr = ymd(cutoff);
+    tasks.removeWhere((t) => t.done && t.doneOn != null && t.doneOn!.compareTo(cutoffStr) < 0);
+    await store.saveTasks(tasks);
     notifyListeners();
   }
 
-  Future<void> setPickHidden(Pick p, bool hidden) async {
-    hidden ? settings.hiddenPicks.add(p.id) : settings.hiddenPicks.remove(p.id);
-    await store.saveSettings(settings);
-    notifyListeners();
-  }
-
-  /// Today's habits + picks + tasks done, out of total.
+  /// Today's habits + tasks done, out of total.
   (int, int) get todayProgress {
     final hs = todayHabits;
-    final ps = visiblePicks;
     final ts = todayTasks;
     final done = hs.where((h) => isDone(h, entryToday(h))).length +
-        ps.where(pickDone).length +
         ts.where((t) => t.done).length;
-    return (done, hs.length + ps.length + ts.length);
+    return (done, hs.length + ts.length);
   }
 
   /// Share of Today habits done on [day] (for the week strip).
@@ -414,7 +473,7 @@ class AppState extends ChangeNotifier {
 
   Future<Note> createNote() async {
     final id = DateTime.now().millisecondsSinceEpoch.toString();
-    final n = Note(id: id, title: 'New note');
+    final n = Note(id: id, title: '');
     notes.insert(0, n);
     await store.saveNote(n);
     notifyListeners();
@@ -431,6 +490,104 @@ class AppState extends ChangeNotifier {
     }
     notes.sort((a, b) => b.modified.compareTo(a.modified));
     await store.saveNote(n);
+    notifyListeners();
+  }
+
+  /// All distinct folder paths, sorted. Empty string excluded (root).
+  /// Includes implied parent paths and paths from settings with no notes yet.
+  List<String> get noteFolders {
+    final folders = <String>{...settings.extraFolders};
+    for (final n in notes) {
+      if (n.folder.isNotEmpty) {
+        folders.add(n.folder);
+        // "Work/Projects" implies "Work"
+        final parts = n.folder.split('/');
+        for (var i = 1; i < parts.length; i++) {
+          folders.add(parts.take(i).join('/'));
+        }
+      }
+    }
+    return folders.toList()..sort();
+  }
+
+  Future<void> createFolder(String path) async {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) return;
+    if (!settings.extraFolders.contains(trimmed)) {
+      settings.extraFolders.add(trimmed);
+      await store.saveSettings(settings);
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteFolder(String path) async {
+    // Remove this folder and all subfolders from the explicit list
+    settings.extraFolders.removeWhere((f) => f == path || f.startsWith('$path/'));
+    // Move notes in this folder or any subfolder to root
+    for (final n in notes) {
+      if (n.folder == path || n.folder.startsWith('$path/')) {
+        n.folder = '';
+        await store.saveNote(n);
+      }
+    }
+    await store.saveSettings(settings);
+    notifyListeners();
+  }
+
+  /// Move [from] folder (and all its children) under [to].
+  /// e.g. moveFolder('Work', 'Archive') renames Work→Archive/Work.
+  Future<void> moveFolder(String from, String to) async {
+    if (from == to || to.startsWith('$from/')) return; // no-op / would create a cycle
+    final newParent = to.isEmpty ? '' : to;
+    final fromName = from.split('/').last;
+    final newPath = newParent.isEmpty ? fromName : '$newParent/$fromName';
+    if (newPath == from) return;
+
+    // Rename in extraFolders (all descendants too)
+    final updated = <String>[];
+    for (final f in settings.extraFolders) {
+      if (f == from) {
+        updated.add(newPath);
+      } else if (f.startsWith('$from/')) {
+        updated.add('$newPath/${f.substring(from.length + 1)}');
+      } else {
+        updated.add(f);
+      }
+    }
+    settings.extraFolders
+      ..clear()
+      ..addAll(updated);
+
+    // Update notes
+    for (final n in notes) {
+      if (n.folder == from) {
+        n.folder = newPath;
+        await store.saveNote(n);
+      } else if (n.folder.startsWith('$from/')) {
+        n.folder = '$newPath/${n.folder.substring(from.length + 1)}';
+        await store.saveNote(n);
+      }
+    }
+    await store.saveSettings(settings);
+    notifyListeners();
+  }
+
+  Future<void> setNoteFolder(Note n, String folder) async {
+    n.folder = folder;
+    n.modified = DateTime.now().toUtc();
+    await store.saveNote(n);
+    notifyListeners();
+  }
+
+  bool isNotePinned(Note n) => settings.pinnedNotes.contains(n.id);
+
+  Future<void> toggleNotePin(Note n) async {
+    if (settings.pinnedNotes.contains(n.id)) {
+      settings.pinnedNotes.remove(n.id);
+    } else {
+      settings.pinnedNotes.add(n.id);
+    }
+    await store.saveSettings(settings);
     notifyListeners();
   }
 
@@ -460,12 +617,27 @@ class AppState extends ChangeNotifier {
   Future<void> setDefinition(Keyword k, String definition) async {
     k.definition = definition.trim().isEmpty ? null : definition.trim();
     await store.saveKeywords(keywords);
+    // Keep ankiCards in sync: add/update/remove the keyword-sourced card.
+    final cardId = 'kw_${k.id}';
+    if (k.isFlashcard) {
+      final idx = ankiCards.indexWhere((c) => c.id == cardId);
+      if (idx >= 0) {
+        ankiCards[idx].back = k.definition!;
+      } else {
+        ankiCards.add(Flashcard(id: cardId, front: k.word, back: k.definition!, source: 'keyword'));
+      }
+    } else {
+      ankiCards.removeWhere((c) => c.id == cardId);
+    }
+    await store.saveFlashcards(ankiCards);
     notifyListeners();
   }
 
   Future<void> deleteKeyword(Keyword k) async {
     keywords.removeWhere((x) => x.id == k.id);
+    ankiCards.removeWhere((c) => c.id == 'kw_${k.id}');
     await store.saveKeywords(keywords);
+    await store.saveFlashcards(ankiCards);
     notifyListeners();
   }
 
@@ -476,6 +648,155 @@ class AppState extends ChangeNotifier {
   List<Keyword> get flashcards =>
       keywords.where((k) => k.isFlashcard).toList()
         ..sort((a, b) => a.word.compareTo(b.word));
+
+  // All cards for study: anki imports + keyword-based
+  List<Flashcard> get allStudyCards {
+    final kCards = flashcards.map((k) => Flashcard(
+          id: 'kw_${k.id}',
+          front: k.word,
+          back: k.definition!,
+          source: 'keyword',
+        )).toList();
+    return [...ankiCards, ...kCards];
+  }
+
+  List<Flashcard> get dueCards => ankiCards.where((c) => c.isDue).toList()
+    ..sort((a, b) => (a.due ?? DateTime(0)).compareTo(b.due ?? DateTime(0)));
+
+  Future<void> reviewCard(Flashcard card, int rating) async {
+    card.review(rating);
+    await store.saveFlashcards(ankiCards);
+    notifyListeners();
+  }
+
+  Future<({int added, int duplicates})> importAnki(String content, {String deck = ''}) async {
+    final existing = {for (final c in ankiCards) c.dupKey};
+    final result = parseAnkiTxt(content, existing);
+    if (deck.isNotEmpty) {
+      for (final c in result.cards) c.deck = deck;
+    }
+    ankiCards.addAll(result.cards);
+    await store.saveFlashcards(ankiCards);
+    if (deck.isNotEmpty) await _ensureDeck(deck);
+    notifyListeners();
+    return (added: result.cards.length, duplicates: result.duplicates);
+  }
+
+  Future<({int added, int duplicates, String deckName})> importApkg(
+      String path, {String deck = ''}) async {
+    final existing = {for (final c in ankiCards) c.dupKey};
+    final result = await parseApkg(path, existing);
+    // User-supplied name takes precedence; fall back to database-detected name.
+    final finalDeck = deck.trim().isNotEmpty ? deck.trim() : result.deckName;
+    if (finalDeck.isNotEmpty) {
+      for (final c in result.cards) c.deck = finalDeck;
+    }
+    ankiCards.addAll(result.cards);
+    await store.saveFlashcards(ankiCards);
+    if (finalDeck.isNotEmpty) await _ensureDeck(finalDeck);
+    notifyListeners();
+    return (added: result.cards.length, duplicates: result.duplicates, deckName: finalDeck);
+  }
+
+  Future<void> _ensureDeck(String name) async {
+    if (!flashcardDecks.contains(name)) {
+      flashcardDecks = ([...flashcardDecks, name]..sort());
+      await store.saveFlashcardDecks(flashcardDecks);
+    }
+  }
+
+  Future<void> updateFlashcard(Flashcard card, String front, String back, List<String> tags, {String? deck}) async {
+    card.front = front;
+    card.back = back;
+    card.tags = tags;
+    if (deck != null) card.deck = deck;
+    await store.saveFlashcards(ankiCards);
+    notifyListeners();
+  }
+
+  /// Log [minutes] to a time-based habit by name. Returns true if the habit was found.
+  Future<bool> logStudyTime(String habitName, int minutes) async {
+    final todayKey = ymd(DateTime.now().toUtc());
+    final h = habits.values.firstWhere(
+      (h) => h.name.toLowerCase() == habitName.toLowerCase() &&
+          !settings.archived.contains(h.name),
+      orElse: () => Habit(name: ''),
+    );
+    if (h.name.isEmpty) return false;
+    final existing = h.entries[todayKey];
+    final added = (existing?.value ?? 0) + minutes;
+    h.entries[todayKey] = HabitEntry(added, existing?.memo ?? '');
+    await store.saveHabits(habits);
+    notifyListeners();
+    return true;
+  }
+
+  // ---------------------------------------------------------------- weight
+
+  Future<void> logWeight(String date, double kg) async {
+    final i = weightEntries.indexWhere((e) => e.date == date);
+    if (i >= 0) {
+      weightEntries[i].kg = kg;
+    } else {
+      weightEntries.add(WeightEntry(date: date, kg: kg));
+      weightEntries.sort((a, b) => a.date.compareTo(b.date));
+    }
+    await store.saveWeight(weightEntries);
+    notifyListeners();
+  }
+
+  Future<void> deleteWeightEntry(String date) async {
+    weightEntries.removeWhere((e) => e.date == date);
+    await store.saveWeight(weightEntries);
+    notifyListeners();
+  }
+
+  Future<void> addFlashcard(String front, String back, List<String> tags, {String deck = ''}) async {
+    final rng = math.Random();
+    final id = '${DateTime.now().millisecondsSinceEpoch.toRadixString(16)}'
+        '${rng.nextInt(0xfffff).toRadixString(16).padLeft(5, '0')}';
+    ankiCards.add(Flashcard(id: id, front: front, back: back, tags: tags, source: 'manual', deck: deck));
+    await store.saveFlashcards(ankiCards);
+    notifyListeners();
+  }
+
+  Future<void> deleteFlashcard(Flashcard card) async {
+    ankiCards.removeWhere((c) => c.id == card.id);
+    await store.saveFlashcards(ankiCards);
+    notifyListeners();
+  }
+
+  Future<void> createDeck(String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || flashcardDecks.contains(trimmed)) return;
+    flashcardDecks = ([...flashcardDecks, trimmed]..sort());
+    await store.saveFlashcardDecks(flashcardDecks);
+    notifyListeners();
+  }
+
+  Future<void> deleteDeck(String name) async {
+    for (final c in ankiCards.where((c) => c.deck == name)) {
+      c.deck = '';
+    }
+    flashcardDecks.remove(name);
+    await store.saveFlashcardDecks(flashcardDecks);
+    await store.saveFlashcards(ankiCards);
+    notifyListeners();
+  }
+
+  Future<void> renameDeck(String oldName, String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty || trimmed == oldName) return;
+    for (final c in ankiCards.where((c) => c.deck == oldName)) {
+      c.deck = trimmed;
+    }
+    final idx = flashcardDecks.indexOf(oldName);
+    if (idx >= 0) flashcardDecks[idx] = trimmed;
+    flashcardDecks.sort();
+    await store.saveFlashcardDecks(flashcardDecks);
+    await store.saveFlashcards(ankiCards);
+    notifyListeners();
+  }
 
   // ---------------------------------------------------------------- calendar
 
@@ -620,6 +941,7 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _liyalsTimer?.cancel();
     _calendarTimer?.cancel();
+    _studyTimerTick?.cancel();
     super.dispose();
   }
 

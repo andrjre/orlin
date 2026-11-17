@@ -5,6 +5,10 @@ import 'models.dart';
 bool isDone(Habit h, HabitEntry? e) {
   if (e == null) return false;
   if (h.quit) return e.value <= (h.goal ?? 0);
+  if (h.kind == HabitKind.measure) {
+    final g = h.goal;
+    return (g != null && g > 0) ? e.value >= g : e.value > 0;
+  }
   return e.value > 0;
 }
 

@@ -5,6 +5,7 @@ class Note {
     required this.id,
     required this.title,
     this.body = '',
+    this.folder = '',
     DateTime? created,
     DateTime? modified,
   })  : created = created ?? DateTime.now().toUtc(),
@@ -13,12 +14,14 @@ class Note {
   final String id; // used as filename: <id>.md
   String title;
   String body; // raw markdown
+  String folder; // '' = root, otherwise a folder name (single level, no nesting)
   DateTime created;
   DateTime modified;
 
   static Note fromFile(String id, String content) {
     final lines = content.split('\n');
     String title = id;
+    String folder = '';
     DateTime? created, modified;
     int bodyStart = 0;
 
@@ -31,6 +34,7 @@ class Note {
           final k = lines[i].substring(0, colon).trim();
           final v = lines[i].substring(colon + 1).trim();
           if (k == 'title') title = v;
+          if (k == 'folder') folder = v;
           if (k == 'created') created = DateTime.tryParse(v);
           if (k == 'modified') modified = DateTime.tryParse(v);
         }
@@ -43,6 +47,7 @@ class Note {
       id: id,
       title: title,
       body: lines.sublist(bodyStart).join('\n').trimRight(),
+      folder: folder,
       created: created,
       modified: modified,
     );
@@ -54,8 +59,9 @@ class Note {
       ..writeln('id: $id')
       ..writeln('title: ${title.replaceAll('\n', ' ')}')
       ..writeln('created: ${created.toIso8601String()}')
-      ..writeln('modified: ${modified.toIso8601String()}')
-      ..writeln('---');
+      ..writeln('modified: ${modified.toIso8601String()}');
+    if (folder.isNotEmpty) buf.writeln('folder: $folder');
+    buf.writeln('---');
     if (body.isNotEmpty) {
       buf
         ..writeln()

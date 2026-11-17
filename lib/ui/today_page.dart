@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -6,7 +7,6 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../core/habit_stats.dart';
 import '../core/models.dart';
-import '../core/picks.dart';
 import '../core/suggest.dart';
 import '../core/tasks.dart';
 import 'theme.dart';
@@ -108,29 +108,59 @@ class _TodayPageState extends State<TodayPage> {
                   label: Text(editing ? 'Done' : 'Manage'),
                 ),
               ),
-              LayoutBuilder(builder: (ctx, bc) {
-                final cols = bc.maxWidth >= 440 ? 2 : 1;
-                return Column(children: [
-                  for (var i = 0; i < s.todayHabits.length; i += cols)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: _HabitTile(key: ValueKey(s.todayHabits[i].name), habit: s.todayHabits[i], state: s, editing: editing)),
-                          if (cols > 1) ...[
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: i + 1 < s.todayHabits.length
-                                  ? _HabitTile(key: ValueKey(s.todayHabits[i + 1].name), habit: s.todayHabits[i + 1], state: s, editing: editing)
-                                  : const SizedBox.shrink(),
+              if (editing)
+                ReorderableListView(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  buildDefaultDragHandles: false,
+                  onReorder: (o, n) => s.reorderHabits(o, n),
+                  children: [
+                    for (var i = 0; i < s.todayHabits.length; i++)
+                      Padding(
+                        key: ValueKey(s.todayHabits[i].name),
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: [
+                            ReorderableDragStartListener(
+                              index: i,
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.grab,
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(0, 0, 8, 0),
+                                  child: Icon(Icons.drag_handle, size: 20, color: Palette.muted),
+                                ),
+                              ),
                             ),
+                            Expanded(child: _HabitTile(habit: s.todayHabits[i], state: s, editing: true)),
                           ],
-                        ],
+                        ),
                       ),
-                    ),
-                ]);
-              }),
+                  ],
+                )
+              else
+                LayoutBuilder(builder: (ctx, bc) {
+                  final cols = bc.maxWidth >= 440 ? 2 : 1;
+                  return Column(children: [
+                    for (var i = 0; i < s.todayHabits.length; i += cols)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: _HabitTile(key: ValueKey(s.todayHabits[i].name), habit: s.todayHabits[i], state: s, editing: false)),
+                            if (cols > 1) ...[
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: i + 1 < s.todayHabits.length
+                                    ? _HabitTile(key: ValueKey(s.todayHabits[i + 1].name), habit: s.todayHabits[i + 1], state: s, editing: false)
+                                    : const SizedBox.shrink(),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                  ]);
+                }),
               if (s.todayHabits.isEmpty)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 10),
@@ -144,13 +174,6 @@ class _TodayPageState extends State<TodayPage> {
                     icon: const Icon(Icons.add),
                     label: const Text('New habit'),
                   ),
-                ),
-              const SizedBox(height: 32),
-              const SectionTitle('Daily picks'),
-              for (final p in (editing ? dailyPicks : s.visiblePicks))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: _PickTile(key: ValueKey('pick-${p.id}'), pick: p, state: s, editing: editing),
                 ),
               const SizedBox(height: 32),
               const SectionTitle('Tasks'),
@@ -179,6 +202,15 @@ class _TodayPageState extends State<TodayPage> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _TaskTile(key: ValueKey(t.id), task: t, state: s),
                 ),
+              _TaskArchive(state: s),
+              if (!wide) ...[
+                const SizedBox(height: 28),
+                _WeekStrip(state: s),
+                const SizedBox(height: 20),
+                _GymCard(state: s),
+                const SizedBox(height: 20),
+                _StudyTimerCard(state: s),
+              ],
             ],
           ),
         ),
@@ -191,9 +223,7 @@ class _TodayPageState extends State<TodayPage> {
               const SizedBox(height: 20),
               _GymCard(state: s),
               const SizedBox(height: 20),
-              _MoveCard(today: today),
-              const SizedBox(height: 20),
-              _TipCard(today: today),
+              _StudyTimerCard(state: s),
             ],
           ),
         ),
@@ -400,6 +430,8 @@ class _HabitTile extends StatelessWidget {
     final value = e?.value ?? 0;
     final streak = currentStreak(h, state.today);
     final hasGoal = h.kind == HabitKind.count || h.kind == HabitKind.time;
+    final g = h.goal;
+    final progress = (g != null && g > 0) ? (value / g).clamp(0.0, 1.0) : (done ? 1.0 : 0.0);
     final unit = h.kind == HabitKind.time ? ' min' : (h.unit.isEmpty ? '' : ' ${h.unit}');
 
     final subtitle = switch (h.kind) {
@@ -417,10 +449,12 @@ class _HabitTile extends StatelessWidget {
           curve: Curves.easeOut,
           padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
           decoration: BoxDecoration(
-            color: done ? Color.lerp(Palette.panel, color, 0.10) : Palette.panel,
+            color: done ? color.withValues(alpha: 0.08) : Palette.panel,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: done ? color.withValues(alpha: 0.7) : Palette.line, width: done ? 1.5 : 1),
-            boxShadow: done ? [BoxShadow(color: color.withValues(alpha: 0.16), blurRadius: 12)] : const [],
+            border: Border.all(
+              color: done ? color.withValues(alpha: 0.55) : Palette.line,
+            ),
+            boxShadow: done ? [BoxShadow(color: color.withValues(alpha: 0.14), blurRadius: 10)] : const [],
           ),
           child: Row(
             children: [
@@ -447,6 +481,25 @@ class _HabitTile extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                             color: done ? Palette.text : Palette.text.withValues(alpha: 0.9))),
                     Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: done ? color : Palette.muted)),
+                    if (g != null && g > 0) ...[
+                      const SizedBox(height: 5),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 300),
+                          height: 3,
+                          decoration: BoxDecoration(color: Palette.line, borderRadius: BorderRadius.circular(3)),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: AnimatedFractionallySizedBox(
+                              duration: const Duration(milliseconds: 300),
+                              widthFactor: progress,
+                              child: Container(color: done ? color : color.withValues(alpha: 0.7)),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -462,8 +515,9 @@ class _HabitTile extends StatelessWidget {
               if (editing)
                 TextButton.icon(
                   onPressed: () => state.archive(h),
-                  icon: const Icon(Icons.archive_outlined, size: 16),
-                  label: const Text('Remove', style: TextStyle(fontSize: 12)),
+                  icon: const Icon(Icons.archive_outlined, size: 15),
+                  label: const Text('Archive', style: TextStyle(fontSize: 12)),
+                  style: TextButton.styleFrom(foregroundColor: Palette.muted),
                 )
               else
                 CheckOrb(done: done, color: color, size: 28, onTap: () => _primary(context)),
@@ -521,71 +575,6 @@ Future<double?> _askValue(BuildContext context, Habit h, double? current) {
       ],
     ),
   );
-}
-
-// ------------------------------------------------------------------ daily picks
-
-class _PickTile extends StatelessWidget {
-  const _PickTile({super.key, required this.pick, required this.state, required this.editing});
-
-  final Pick pick;
-  final AppState state;
-  final bool editing;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = pick;
-    final done = state.pickDone(p);
-    final hidden = state.settings.hiddenPicks.contains(p.id);
-    final streak = state.pickStreakOf(p);
-    return Opacity(
-      opacity: hidden ? 0.45 : 1,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 240),
-        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
-        decoration: BoxDecoration(
-          color: done ? Color.lerp(Palette.panel, Palette.accent, 0.07) : Palette.panel,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: done ? Palette.accent.withValues(alpha: 0.6) : Palette.line),
-          boxShadow: done ? [BoxShadow(color: Palette.accent.withValues(alpha: 0.12), blurRadius: 14)] : const [],
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.auto_awesome, size: 16, color: Palette.muted),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AnimatedDefaultTextStyle(
-                    duration: const Duration(milliseconds: 240),
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: done ? Palette.muted : Palette.text,
-                      decoration: done ? TextDecoration.lineThrough : TextDecoration.none,
-                      decorationColor: Palette.muted,
-                    ),
-                    child: Text(p.title),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(streak > 0 ? '${p.why}  ·  ${streak}d streak' : p.why,
-                      style: const TextStyle(fontSize: 11, color: Palette.muted)),
-                ],
-              ),
-            ),
-            if (editing)
-              TextButton(
-                onPressed: () => state.setPickHidden(p, !hidden),
-                child: Text(hidden ? 'Show' : 'Hide'),
-              )
-            else
-              CheckOrb(done: done, color: Palette.accent, size: 28, onTap: () => state.togglePick(p)),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 // ------------------------------------------------------------------ tasks
@@ -647,6 +636,81 @@ class _TaskTile extends StatelessWidget {
   }
 }
 
+// ------------------------------------------------------------------ task archive
+
+class _TaskArchive extends StatelessWidget {
+  const _TaskArchive({required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final archived = state.archivedTasks;
+    if (archived.isEmpty) return const SizedBox.shrink();
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: EdgeInsets.zero,
+        iconColor: Palette.muted,
+        collapsedIconColor: Palette.muted,
+        title: Text(
+          'DONE  ·  ${archived.length}',
+          style: const TextStyle(fontSize: 11, letterSpacing: 2, color: Palette.muted, fontWeight: FontWeight.w600),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              onPressed: () => state.clearOldArchivedTasks(),
+              child: const Text('Clear 7d+', style: TextStyle(fontSize: 11, color: Palette.muted)),
+            ),
+            const Icon(Icons.expand_more, size: 16, color: Palette.muted),
+          ],
+        ),
+        children: [
+          const SizedBox(height: 4),
+          for (final t in archived)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  const SizedBox(width: 4),
+                  Icon(Icons.check_circle_outline, size: 16, color: Palette.muted.withValues(alpha: 0.5)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      t.title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Palette.muted,
+                        decoration: TextDecoration.lineThrough,
+                        decorationColor: Palette.muted,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    shortDate(parseYmd(t.doneOn!)),
+                    style: const TextStyle(fontSize: 11, color: Palette.muted),
+                  ),
+                  const SizedBox(width: 8),
+                  MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      onTap: () => state.deleteTask(t),
+                      child: const Icon(Icons.close, size: 14, color: Palette.muted),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ),
+            ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+}
+
 // ------------------------------------------------------------------ right column
 
 class _WeekStrip extends StatelessWidget {
@@ -665,9 +729,15 @@ class _WeekStrip extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              for (var i = 6; i >= 0; i--)
-                _DayBar(day: today.subtract(Duration(days: i)), score: state.dayScore(today.subtract(Duration(days: i))),
-                    isToday: i == 0),
+              for (var i = 0; i < 7; i++) Builder(builder: (_) {
+                final monday = today.subtract(Duration(days: today.weekday - 1));
+                final day = monday.add(Duration(days: i));
+                return _DayBar(
+                  day: day,
+                  score: day.isAfter(today) ? 0.0 : state.dayScore(day),
+                  isToday: day == today,
+                );
+              }),
             ],
           ),
         ],
@@ -763,46 +833,154 @@ class _GymCard extends StatelessWidget {
   }
 }
 
-class _MoveCard extends StatelessWidget {
-  const _MoveCard({required this.today});
+class _StudyTimerCard extends StatefulWidget {
+  const _StudyTimerCard({required this.state});
+  final AppState state;
 
-  final DateTime today;
+  @override
+  State<_StudyTimerCard> createState() => _StudyTimerCardState();
+}
+
+class _StudyTimerCardState extends State<_StudyTimerCard> {
+  bool get _running => widget.state.studyTimerRunning;
+  int  get _seconds => widget.state.studyTimerSeconds;
+
+  void _start() => widget.state.startStudyTimer();
+  void _pause() => widget.state.pauseStudyTimer();
+
+  Future<void> _stop() async {
+    widget.state.pauseStudyTimer();
+    if (_seconds < 60) { widget.state.resetStudyTimer(); return; }
+    final minutes = _seconds ~/ 60;
+    final habits = widget.state.activeHabits
+        .where((h) => h.kind == HabitKind.time || h.kind == HabitKind.count)
+        .toList()..sort((a, b) => a.name.compareTo(b.name));
+
+    if (!mounted) return;
+    String? chosen = habits.isNotEmpty ? habits.first.name : null;
+    for (final h in habits) {
+      final l = h.name.toLowerCase();
+      if (l.contains('study') || l.contains('learn') || l.contains('read')) { chosen = h.name; break; }
+    }
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => _LogTimeDialog(minutes: minutes, habits: habits.map((h) => h.name).toList(), initial: chosen),
+    );
+    if (result != null && result.isNotEmpty) {
+      await widget.state.logStudyTime(result, minutes);
+      if (mounted) ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Logged $minutes min to "$result"')));
+    }
+    widget.state.resetStudyTimer();
+  }
+
+  String get _fmt {
+    final m = _seconds ~/ 60;
+    final s = _seconds % 60;
+    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final (name, how) = exerciseOfDay(today);
     return GlowPanel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionTitle('Move of the day'),
-          Text(name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Palette.accent)),
-          const SizedBox(height: 4),
-          Text(how, style: const TextStyle(color: Palette.muted)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const SectionTitle('Study timer'),
+        const SizedBox(height: 10),
+        Row(children: [
+          Text(_fmt, style: TextStyle(
+            fontSize: 36,
+            fontWeight: FontWeight.w700,
+            fontFamily: 'monospace',
+            color: _running ? Palette.accent : Palette.text,
+          )),
+          const Spacer(),
+          if (!_running)
+            _TimerBtn(Icons.play_arrow, 'Start', Palette.accent, _start)
+          else
+            _TimerBtn(Icons.pause, 'Pause', Palette.muted, _pause),
+          if (_seconds > 0) ...[
+            const SizedBox(width: 8),
+            _TimerBtn(Icons.stop, 'Stop & log', Palette.muted, _stop),
+          ],
+        ]),
+        if (_seconds > 0) ...[
+          const SizedBox(height: 8),
+          Text('${_seconds ~/ 60} min logged — press stop to save to a habit',
+              style: const TextStyle(fontSize: 11, color: Palette.muted)),
         ],
-      ),
+      ]),
     );
   }
 }
 
-class _TipCard extends StatelessWidget {
-  const _TipCard({required this.today});
-
-  final DateTime today;
+class _TimerBtn extends StatelessWidget {
+  const _TimerBtn(this.icon, this.tooltip, this.color, this.onTap);
+  final IconData icon;
+  final String tooltip;
+  final Color color;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return GlowPanel(
-      glow: _gold,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionTitle('Tip of the day'),
-          Text(tipOfDay(today), style: const TextStyle(fontSize: 14, height: 1.4)),
-        ],
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    child: MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 40, height: 40,
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            shape: BoxShape.circle,
+            border: Border.all(color: color.withValues(alpha: 0.3)),
+          ),
+          child: Icon(icon, color: color, size: 20),
+        ),
       ),
-    );
-  }
+    ),
+  );
+}
+
+class _LogTimeDialog extends StatefulWidget {
+  const _LogTimeDialog({required this.minutes, required this.habits, this.initial});
+  final int minutes;
+  final List<String> habits;
+  final String? initial;
+
+  @override
+  State<_LogTimeDialog> createState() => _LogTimeDialogState();
+}
+
+class _LogTimeDialogState extends State<_LogTimeDialog> {
+  late String? _selected;
+
+  @override
+  void initState() { super.initState(); _selected = widget.initial ?? (widget.habits.isNotEmpty ? widget.habits.first : null); }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Log ${widget.minutes} min'),
+    content: SizedBox(
+      width: 300,
+      child: widget.habits.isEmpty
+          ? const Text('No time-based habits found. Add one on the Habits tab.')
+          : Column(mainAxisSize: MainAxisSize.min, children: [
+              for (final h in widget.habits)
+                RadioListTile<String>(
+                  dense: true, contentPadding: EdgeInsets.zero,
+                  title: Text(h, style: const TextStyle(fontSize: 13)),
+                  value: h, groupValue: _selected,
+                  onChanged: (v) => setState(() => _selected = v),
+                ),
+            ]),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Skip')),
+      if (widget.habits.isNotEmpty)
+        TextButton(onPressed: () => Navigator.pop(context, _selected), child: const Text('Log')),
+    ],
+  );
 }
 
 // ------------------------------------------------------------------ new habit
