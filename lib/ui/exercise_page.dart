@@ -781,7 +781,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     }
     final local = searchLocal(q);
     setState(() { _results = local; _searching = true; });
-    _debounce = Timer(const Duration(milliseconds: 600), () => _doSearch(q, local));
+    _debounce = Timer(const Duration(milliseconds: 300), () => _doSearch(q, local));
   }
 
   Future<void> _doSearch(String q, List<OffProduct> local) async {
