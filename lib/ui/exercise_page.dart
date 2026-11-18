@@ -685,10 +685,13 @@ class _CaloriesPanel extends StatefulWidget {
 }
 
 class _CaloriesPanelState extends State<_CaloriesPanel> {
-  final _searchCtrl = TextEditingController();
-  final _qtyCtrl    = TextEditingController();
+  final _searchCtrl  = TextEditingController();
+  final _qtyCtrl     = TextEditingController();
+  final _manNameCtrl = TextEditingController();
+  final _manKcalCtrl = TextEditingController();
   List<OffProduct> _results = [];
   bool _searching = false;
+  bool _manualMode = false;
   OffProduct? _pending;   // selected from search, awaiting qty confirm
   Timer? _debounce;
 
@@ -696,6 +699,8 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   void dispose() {
     _searchCtrl.dispose();
     _qtyCtrl.dispose();
+    _manNameCtrl.dispose();
+    _manKcalCtrl.dispose();
     _debounce?.cancel();
     super.dispose();
   }
@@ -742,20 +747,19 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   }
 
   Future<void> _addManual() async {
-    final name = _searchCtrl.text.trim();
-    final qty = double.tryParse(_qtyCtrl.text.trim());
-    if (name.isEmpty || qty == null || qty <= 0) return;
-    // treat as direct kcal entry
+    final name = _manNameCtrl.text.trim();
+    final kcal = double.tryParse(_manKcalCtrl.text.trim());
+    if (name.isEmpty || kcal == null || kcal <= 0) return;
     final entry = FoodEntry(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       date: _ymd(DateTime.now()),
       name: name,
-      kcal: qty,
+      kcal: kcal,
       quantity: 1.0,
       unit: 'kcal',
     );
     await widget.state.addFoodEntry(entry);
-    setState(() { _searchCtrl.clear(); _qtyCtrl.clear(); _results = []; _pending = null; });
+    setState(() { _manNameCtrl.clear(); _manKcalCtrl.clear(); _manualMode = false; });
   }
 
   @override
@@ -851,6 +855,16 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       onChanged: _onSearchChanged,
                       onSubmitted: (q) { if (q.trim().isNotEmpty) _doSearch(q); },
                     ),
+                  ),
+                  const SizedBox(width: 6),
+                  TextButton(
+                    onPressed: () => setState(() { _manualMode = !_manualMode; _results = []; _pending = null; }),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      foregroundColor: _manualMode ? Palette.accent : Palette.muted,
+                    ),
+                    child: const Text('Manual', style: TextStyle(fontSize: 12)),
                   ),
                 ]),
               ),
@@ -951,18 +965,31 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                 ),
               ],
 
-              // Manual entry footer
-              if (_results.isEmpty && _pending == null && _searchCtrl.text.isNotEmpty && !_searching) ...[
+              // Manual entry panel
+              if (_manualMode) ...[
                 const Divider(height: 1, color: Palette.line),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
                   child: Row(children: [
-                    Expanded(child: Text('No results for "${_searchCtrl.text}" — add manually:',
-                        style: const TextStyle(fontSize: 12, color: Palette.muted))),
+                    Expanded(
+                      child: TextField(
+                        controller: _manNameCtrl,
+                        decoration: const InputDecoration(
+                          hintText: 'Food name',
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(horizontal: 0, vertical: 6),
+                          border: InputBorder.none,
+                        ),
+                        style: const TextStyle(fontSize: 13),
+                        autofocus: true,
+                        onSubmitted: (_) => _addManual(),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
                     SizedBox(
                       width: 80,
                       child: TextField(
-                        controller: _qtyCtrl,
+                        controller: _manKcalCtrl,
                         decoration: const InputDecoration(
                           labelText: 'kcal',
                           isDense: true,
