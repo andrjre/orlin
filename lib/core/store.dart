@@ -41,9 +41,11 @@ class DataStore {
   final String root;
 
   File get _habits => File('$root/data/habits.json');
+  File get habitsFile => _habits;
   File get _gym => File('$root/data/gym.json');
   File get _meta => File('$root/data/habit_meta.json');
   File get _tasks => File('$root/data/tasks.json');
+  File get tasksFile => _tasks;
   File get _settings => File('$root/data/settings.json');
   File get _listings => File('$root/data/listings.json');
   File get _picks => File('$root/data/picks.json');

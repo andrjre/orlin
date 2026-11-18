@@ -252,6 +252,9 @@ class AppState extends ChangeNotifier {
       await refreshLiyals();
       _watchLiyals();
       _startCalendarTimer();
+      _tasksMtime = await store.tasksFile.exists() ? await store.tasksFile.lastModified() : null;
+      _habitsMtime = await store.habitsFile.exists() ? await store.habitsFile.lastModified() : null;
+      _watchDataFiles();
     } catch (e) {
       error = '$e';
     }
@@ -601,6 +604,39 @@ class AppState extends ChangeNotifier {
   }
 
   Timer? _liyalsTimer;
+  Timer? _dataWatcher;
+  DateTime? _tasksMtime;
+  DateTime? _habitsMtime;
+
+  /// Every 5s: reload tasks and habits if their files were modified externally
+  /// (e.g. iCloud sync from a mobile shortcut or another device).
+  void _watchDataFiles() {
+    _dataWatcher?.cancel();
+    _dataWatcher = Timer.periodic(const Duration(seconds: 5), (_) async {
+      try {
+        var changed = false;
+        final tf = store.tasksFile;
+        if (await tf.exists()) {
+          final m = await tf.lastModified();
+          if (_tasksMtime != null && m.isAfter(_tasksMtime!)) {
+            tasks = await store.loadTasks();
+            changed = true;
+          }
+          _tasksMtime = m;
+        }
+        final hf = store.habitsFile;
+        if (await hf.exists()) {
+          final m = await hf.lastModified();
+          if (_habitsMtime != null && m.isAfter(_habitsMtime!)) {
+            habits = await store.loadHabits();
+            changed = true;
+          }
+          _habitsMtime = m;
+        }
+        if (changed) notifyListeners();
+      } catch (_) {}
+    });
+  }
 
   /// Every 15s: pick up folder changes (new photos, finished edits) and
   /// re-read the tracker if it has been saved since the last read.
@@ -1157,6 +1193,7 @@ class AppState extends ChangeNotifier {
     _liyalsTimer?.cancel();
     _calendarTimer?.cancel();
     _studyTimerTick?.cancel();
+    _dataWatcher?.cancel();
     super.dispose();
   }
 
