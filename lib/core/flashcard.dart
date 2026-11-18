@@ -18,6 +18,9 @@ class Flashcard {
     this.reviews = 0,
     this.learningStep = 0,
     this.firstSeen,
+    this.suspended = false,
+    this.buriedUntil,
+    this.reviewHistory = const [],
   }) : created = created ?? DateTime.now().toUtc();
 
   final String id;
@@ -36,16 +39,25 @@ class Flashcard {
   int reviews;
   int learningStep;     // 0 = graduated/review, 1 = step 1 (short), 2 = step 2 (long)
   DateTime? firstSeen;  // date card was first reviewed (for daily new-card limit)
+  bool suspended;       // manually or auto-suspended (leech)
+  DateTime? buriedUntil; // today = buried until tomorrow
+  List<Map<String, dynamic>> reviewHistory; // [{d:'YYYY-MM-DD',r:int}] last 10
+
+  static const int leechThreshold = 8;
 
   bool get isNew => due == null && learningStep == 0;
   bool get isLearning => learningStep > 0;
 
   bool get isDue {
+    if (suspended) return false;
+    if (buriedUntil != null && !buriedUntil!.isBefore(_todayUtc())) return false;
     if (isNew) return true;
     if (learningStep > 0) return true; // learning cards are always due now
     final t = _todayUtc();
     return !due!.isAfter(t);
   }
+
+  static DateTime todayUtc() => _todayUtc();
 
   // ── SM-2 with learning steps ───────────────────────────────────────────────
   // Steps: [short, long] within a session.  Graduating = entering review queue.
@@ -109,6 +121,16 @@ class Flashcard {
         due = today.add(Duration(days: interval));
       }
     }
+    _appendHistory(today, rating);
+  }
+
+  void _appendHistory(DateTime today, int rating) {
+    final entry = {'d': _isoDate(today), 'r': rating};
+    reviewHistory = [...reviewHistory, entry];
+    if (reviewHistory.length > 10) {
+      reviewHistory = reviewHistory.sublist(reviewHistory.length - 10);
+    }
+    if (lapses >= leechThreshold && !suspended) suspended = true;
   }
 
   void _graduate(DateTime today) {
@@ -149,6 +171,9 @@ class Flashcard {
     return DateTime.utc(n.year, n.month, n.day);
   }
 
+  static String _isoDate(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
   static int _fuzz(int d) {
     if (d < 2) return d;
     final delta = math.max(1, (d * 0.05).round());
@@ -173,6 +198,9 @@ class Flashcard {
         'reviews': reviews,
         if (learningStep != 0) 'learningStep': learningStep,
         if (firstSeen != null) 'firstSeen': firstSeen!.toIso8601String(),
+        if (suspended) 'suspended': true,
+        if (buriedUntil != null) 'buriedUntil': buriedUntil!.toIso8601String(),
+        if (reviewHistory.isNotEmpty) 'reviewHistory': reviewHistory,
       };
 
   factory Flashcard.fromJson(Map<String, dynamic> j) => Flashcard(
@@ -190,6 +218,12 @@ class Flashcard {
         reviews: (j['reviews'] as num?)?.toInt() ?? 0,
         learningStep: (j['learningStep'] as num?)?.toInt() ?? 0,
         firstSeen: j['firstSeen'] != null ? DateTime.parse(j['firstSeen'] as String) : null,
+        suspended: (j['suspended'] as bool?) ?? false,
+        buriedUntil: j['buriedUntil'] != null ? DateTime.parse(j['buriedUntil'] as String) : null,
+        reviewHistory: (j['reviewHistory'] as List?)
+                ?.map((e) => Map<String, dynamic>.from(e as Map))
+                .toList() ??
+            [],
       );
 }
 

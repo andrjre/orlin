@@ -814,6 +814,11 @@ class AppState extends ChangeNotifier {
     card.lapses = (snap['lapses'] as num).toInt();
     card.learningStep = (snap['learningStep'] as num? ?? 0).toInt();
     card.firstSeen = snap['firstSeen'] != null ? DateTime.parse(snap['firstSeen'] as String) : null;
+    card.suspended = (snap['suspended'] as bool?) ?? false;
+    card.reviewHistory = (snap['reviewHistory'] as List?)
+            ?.map((e) => Map<String, dynamic>.from(e as Map))
+            .toList() ??
+        [];
     _undoLastLog();
     await store.saveFlashcards(ankiCards);
     await store.saveReviewLog(reviewLog);
@@ -843,6 +848,18 @@ class AppState extends ChangeNotifier {
         c.firstSeen!.year == today.year &&
         c.firstSeen!.month == today.month &&
         c.firstSeen!.day == today.day).length;
+  }
+
+  Future<void> suspendCard(Flashcard card, {bool? value}) async {
+    card.suspended = value ?? !card.suspended;
+    await store.saveFlashcards(ankiCards);
+    notifyListeners();
+  }
+
+  Future<void> buryCard(Flashcard card) async {
+    card.buriedUntil = Flashcard.todayUtc();
+    await store.saveFlashcards(ankiCards);
+    notifyListeners();
   }
 
   Future<({int added, int duplicates})> importAnki(String content, {String deck = ''}) async {
