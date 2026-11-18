@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../core/flashcard.dart';
 import 'theme.dart';
@@ -634,11 +635,54 @@ class _StudyViewState extends State<_StudyView> {
   bool _flipped = false;
   final _counts = [0, 0, 0, 0];
   late final List<Flashcard> _queue;
+  late final FocusNode _focus;
+  // undo stack: (idx, flipped, counts snapshot, was Again-reinserted)
+  final _undo = <({int idx, List<int> counts, bool reinserted})>[];
 
   @override
   void initState() {
     super.initState();
-    _queue = List.of(widget.cards);
+    _queue = List.of(widget.cards)..shuffle();
+    _focus = FocusNode();
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _handleKey(KeyEvent e) {
+    if (e is! KeyDownEvent) return;
+    final key = e.logicalKey;
+    if (key == LogicalKeyboardKey.space) {
+      if (!_flipped && _idx < _queue.length) setState(() => _flipped = true);
+      return;
+    }
+    if (_flipped && _idx < _queue.length) {
+      if (key == LogicalKeyboardKey.digit1) _rate(0);
+      else if (key == LogicalKeyboardKey.digit2) _rate(1);
+      else if (key == LogicalKeyboardKey.digit3) _rate(2);
+      else if (key == LogicalKeyboardKey.digit4) _rate(3);
+    }
+    if ((e.logicalKey == LogicalKeyboardKey.keyZ) &&
+        (HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed)) {
+      _undoLast();
+    }
+  }
+
+  void _undoLast() {
+    if (_undo.isEmpty) return;
+    final prev = _undo.removeLast();
+    // If Again was used, the card was reinserted — remove it
+    if (prev.reinserted && _idx < _queue.length) {
+      _queue.removeAt(_idx < _queue.length ? _idx : _queue.length - 1);
+    }
+    setState(() {
+      _idx = prev.idx;
+      _flipped = false;
+      for (var i = 0; i < 4; i++) _counts[i] = prev.counts[i];
+    });
   }
 
   String _intervalLabel(Flashcard card, int rating) {
@@ -670,7 +714,11 @@ class _StudyViewState extends State<_StudyView> {
     final card = _queue[_idx];
     final remaining = _queue.length - _idx;
 
-    return Column(children: [
+    return KeyboardListener(
+      focusNode: _focus,
+      autofocus: true,
+      onKeyEvent: _handleKey,
+      child: Column(children: [
       LinearProgressIndicator(
         value: _idx / _queue.length,
         backgroundColor: Palette.line,
@@ -696,7 +744,7 @@ class _StudyViewState extends State<_StudyView> {
               child: _flipped
                   ? _CardFace(key: const ValueKey('back'), text: card.back, label: 'Answer',
                       color: Palette.accent.withValues(alpha: 0.08))
-                  : _CardFace(key: const ValueKey('front'), text: card.front, label: 'Tap to reveal'),
+                  : _CardFace(key: const ValueKey('front'), text: card.front, label: 'Space / tap to reveal'),
             ),
           ),
         ),
@@ -709,22 +757,24 @@ class _StudyViewState extends State<_StudyView> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
             child: Row(children: [
-              _RatingBtn('Again', '1d',                               Colors.redAccent,          () => _rate(0)),
+              _RatingBtn('Again', '1d',                               Colors.redAccent,          () => _rate(0), keyHint: '1'),
               const SizedBox(width: 10),
-              _RatingBtn('Hard',  _intervalLabel(card, 1),            Colors.orange,             () => _rate(1)),
+              _RatingBtn('Hard',  _intervalLabel(card, 1),            Colors.orange,             () => _rate(1), keyHint: '2'),
               const SizedBox(width: 10),
-              _RatingBtn('Good',  _intervalLabel(card, 2),            Palette.accent,            () => _rate(2)),
+              _RatingBtn('Good',  _intervalLabel(card, 2),            Palette.accent,            () => _rate(2), keyHint: '3'),
               const SizedBox(width: 10),
-              _RatingBtn('Easy',  _intervalLabel(card, 3),            const Color(0xFF72B584),   () => _rate(3)),
+              _RatingBtn('Easy',  _intervalLabel(card, 3),            const Color(0xFF72B584),   () => _rate(3), keyHint: '4'),
             ]),
           ),
         ),
       ),
-    ]);
+    ]));
   }
 
   Future<void> _rate(int rating) async {
     final card = _queue[_idx];
+    _undo.add((idx: _idx, counts: List.of(_counts), reinserted: rating == 0));
+    if (_undo.length > 20) _undo.removeAt(0);
     _counts[rating]++;
     await widget.state.reviewCard(card, rating);
     if (rating == 0) {
@@ -809,11 +859,12 @@ class _CardFace extends StatelessWidget {
 }
 
 class _RatingBtn extends StatelessWidget {
-  const _RatingBtn(this.label, this.interval, this.color, this.onTap);
+  const _RatingBtn(this.label, this.interval, this.color, this.onTap, {this.keyHint = ''});
   final String label;
   final String interval;
   final Color color;
   final VoidCallback onTap;
+  final String keyHint;
 
   @override
   Widget build(BuildContext context) => Expanded(
@@ -829,8 +880,22 @@ class _RatingBtn extends StatelessWidget {
             border: Border.all(color: color.withValues(alpha: 0.4)),
           ),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(label, textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              if (keyHint.isNotEmpty) ...[
+                Container(
+                  width: 16, height: 16,
+                  margin: const EdgeInsets.only(right: 5),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: Center(child: Text(keyHint,
+                      style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: color))),
+                ),
+              ],
+              Text(label, textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)),
+            ]),
             const SizedBox(height: 2),
             Text(interval, textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 10, color: color.withValues(alpha: 0.7))),
