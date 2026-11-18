@@ -118,14 +118,12 @@ Future<List<OffProduct>> searchFood(String query) async {
   final client = HttpClient();
   client.connectionTimeout = const Duration(seconds: 8);
   try {
-    final uri = Uri.https('world.openfoodfacts.org', '/cgi/search.pl', {
+    final uri = Uri.https('uk.openfoodfacts.org', '/cgi/search.pl', {
       'search_terms': query.trim(),
       'json': '1',
       'page_size': '50',
       'fields': 'product_name,nutriments',
       'sort_by': 'unique_scans_n',
-      'lc': 'en',
-      'cc': 'gb',
     });
     final req = await client.getUrl(uri);
     req.headers.set('User-Agent', 'OrlinApp/1.0 - open source personal productivity app');
