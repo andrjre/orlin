@@ -188,6 +188,11 @@ class AppState extends ChangeNotifier {
   List<SavedMeal> savedMeals = [];
   List<OffProduct> customFoods = [];
 
+  // Review log: date string → [correct, total]
+  Map<String, List<int>> reviewLog = {};
+
+  static const int newCardDailyLimit = 20;
+
   // Habit ordering (names in display order; habits not in list keep auto-sort)
   List<String> _habitOrder = [];
 
@@ -220,6 +225,7 @@ class AppState extends ChangeNotifier {
       foodLog = await store.loadCalories();
       savedMeals = await store.loadMeals();
       customFoods = await store.loadCustomFoods();
+      reviewLog = await store.loadReviewLog();
       if (habits.isEmpty) await importLatest();
       await _loadCalendarCache();
       await refreshLiyals();
@@ -253,6 +259,7 @@ class AppState extends ChangeNotifier {
       foodLog = await store.loadCalories();
       savedMeals = await store.loadMeals();
       customFoods = await store.loadCustomFoods();
+      reviewLog = await store.loadReviewLog();
       await refreshCalendar();
     } catch (_) {}
     notifyListeners();
@@ -792,8 +799,50 @@ class AppState extends ChangeNotifier {
 
   Future<void> reviewCard(Flashcard card, int rating) async {
     card.review(rating);
+    _logReview(rating >= 2);
     await store.saveFlashcards(ankiCards);
+    await store.saveReviewLog(reviewLog);
     notifyListeners();
+  }
+
+  /// Restore a card to a previous state (for undo). Saves without reviewing.
+  Future<void> restoreCard(Flashcard card, Map<String, dynamic> snap) async {
+    card.due = snap['due'] != null ? DateTime.parse(snap['due'] as String) : null;
+    card.interval = (snap['interval'] as num).toInt();
+    card.easeFactor = (snap['easeFactor'] as num).toDouble();
+    card.reviews = (snap['reviews'] as num).toInt();
+    card.lapses = (snap['lapses'] as num).toInt();
+    card.learningStep = (snap['learningStep'] as num? ?? 0).toInt();
+    card.firstSeen = snap['firstSeen'] != null ? DateTime.parse(snap['firstSeen'] as String) : null;
+    _undoLastLog();
+    await store.saveFlashcards(ankiCards);
+    await store.saveReviewLog(reviewLog);
+    notifyListeners();
+  }
+
+  void _logReview(bool correct) {
+    final n = DateTime.now().toUtc();
+    final key = '${n.year}-${n.month.toString().padLeft(2,'0')}-${n.day.toString().padLeft(2,'0')}';
+    final entry = reviewLog[key] ?? [0, 0];
+    reviewLog[key] = [entry[0] + (correct ? 1 : 0), entry[1] + 1];
+  }
+
+  void _undoLastLog() {
+    final n = DateTime.now().toUtc();
+    final key = '${n.year}-${n.month.toString().padLeft(2,'0')}-${n.day.toString().padLeft(2,'0')}';
+    final entry = reviewLog[key];
+    if (entry == null || entry[1] == 0) return;
+    // Best effort: decrement total, keep correct the same (we don't know if the undone review was correct)
+    reviewLog[key] = [math.max(0, entry[0] - 1), math.max(0, entry[1] - 1)];
+  }
+
+  int get newCardsStartedToday {
+    final n = DateTime.now().toUtc();
+    final today = DateTime.utc(n.year, n.month, n.day);
+    return ankiCards.where((c) => c.firstSeen != null &&
+        c.firstSeen!.year == today.year &&
+        c.firstSeen!.month == today.month &&
+        c.firstSeen!.day == today.day).length;
   }
 
   Future<({int added, int duplicates})> importAnki(String content, {String deck = ''}) async {

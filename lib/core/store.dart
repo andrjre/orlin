@@ -61,7 +61,8 @@ class DataStore {
   File get _paychecks => File('$root/data/paychecks.json');
   File get _calories    => File('$root/data/calories.json');
   File get _meals       => File('$root/data/meals.json');
-  File get _customFoods => File('$root/data/custom_foods.json');
+  File get _customFoods  => File('$root/data/custom_foods.json');
+  File get _reviewLog    => File('$root/data/review_log.json');
 
   bool get hasHabits => _habits.existsSync();
 
@@ -274,6 +275,18 @@ class DataStore {
           if (f.imageUrl != null) 'imageUrl': f.imageUrl},
     ]);
   }
+
+  /// review_log.json: { "YYYY-MM-DD": [correct, total], ... }
+  Future<Map<String, List<int>>> loadReviewLog() async {
+    if (!await _reviewLog.exists()) return {};
+    final raw = jsonDecode(await _reviewLog.readAsString()) as Map<String, dynamic>;
+    return {
+      for (final e in raw.entries)
+        e.key: [(e.value as List)[0] as int, (e.value as List)[1] as int],
+    };
+  }
+
+  Future<void> saveReviewLog(Map<String, List<int>> log) => _write(_reviewLog, log);
 
   Future<void> saveCalendarCache(String feedId, String ics) async {
     final f = _calendarCache(feedId);

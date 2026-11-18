@@ -57,7 +57,9 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
     final s = widget.state;
     final due = _dueCards.length;
     final total = _cards.length;
-    final newCards = _cards.where((c) => c.isNew).length;
+    final newCardsTotal = _cards.where((c) => c.isNew).length;
+    final newCardsToday = math.max(0,
+        AppState.newCardDailyLimit - s.newCardsStartedToday).clamp(0, newCardsTotal);
 
     return Row(children: [
       // ── left sidebar ──────────────────────────────────────────────
@@ -69,14 +71,14 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _StatRow('Due today', due, due > 0 ? Palette.accent : Palette.muted),
               const SizedBox(height: 6),
-              _StatRow('New', newCards, Palette.muted),
+              _StatRow('New today', newCardsToday, Palette.muted),
               const SizedBox(height: 6),
               _StatRow('Total', total, Palette.muted),
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: due > 0 || newCards > 0
+                  onPressed: due > 0 || newCardsToday > 0
                       ? () => setState(() => _view = _View.study)
                       : null,
                   style: FilledButton.styleFrom(
@@ -85,7 +87,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
-                  child: Text(due > 0 ? 'Study ($due due)' : newCards > 0 ? 'Study new' : 'All done!',
+                  child: Text(due > 0 ? 'Study ($due due)' : newCardsToday > 0 ? 'Study new' : 'All done!',
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 ),
               ),
@@ -190,6 +192,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
           _View.stats => _StatsView(
               cards: _cards,
               deckLabel: _filterDeck ?? 'All',
+              state: s,
             ),
           _View.browse => _BrowseView(
               cards: _cards,
@@ -429,9 +432,10 @@ class _DeckTileState extends State<_DeckTile> {
 // ── stats view ───────────────────────────────────────────────────────────────
 
 class _StatsView extends StatelessWidget {
-  const _StatsView({required this.cards, required this.deckLabel});
+  const _StatsView({required this.cards, required this.deckLabel, required this.state});
   final List<Flashcard> cards;
   final String deckLabel;
+  final AppState state;
 
   @override
   Widget build(BuildContext context) {
@@ -440,12 +444,38 @@ class _StatsView extends StatelessWidget {
 
     final dueCount    = cards.where((c) => c.isDue).length;
     final newCount    = cards.where((c) => c.isNew).length;
-    final youngCount  = cards.where((c) => !c.isNew && c.interval < 21).length;
-    final matureCount = cards.where((c) => !c.isNew && c.interval >= 21).length;
+    final youngCount  = cards.where((c) => !c.isNew && c.learningStep == 0 && c.interval < 21).length;
+    final matureCount = cards.where((c) => !c.isNew && c.learningStep == 0 && c.interval >= 21).length;
 
     final reviewed = cards.where((c) => !c.isNew).toList();
     final avgInterval = reviewed.isEmpty ? 0.0
         : reviewed.map((c) => c.interval).fold(0, (a, b) => a + b) / reviewed.length;
+
+    // Retention from review log (last 30 days)
+    final log = state.reviewLog;
+    int logCorrect = 0, logTotal = 0;
+    for (var i = 0; i < 30; i++) {
+      final d = today.subtract(Duration(days: i));
+      final key = '${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
+      final entry = log[key];
+      if (entry != null) { logCorrect += entry[0]; logTotal += entry[1]; }
+    }
+    final retention = logTotal > 0 ? (logCorrect / logTotal * 100).round() : null;
+
+    // Today's review count
+    final todayKey = '${today.year}-${today.month.toString().padLeft(2,'0')}-${today.day.toString().padLeft(2,'0')}';
+    final todayCount = log[todayKey]?[1] ?? 0;
+
+    // Study streak: consecutive days (from yesterday backwards) with at least 1 review
+    int streak = todayCount > 0 ? 1 : 0;
+    if (streak > 0) {
+      for (var i = 1; i <= 365; i++) {
+        final d = today.subtract(Duration(days: i));
+        final k = '${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
+        if ((log[k]?[1] ?? 0) > 0) streak++;
+        else break;
+      }
+    }
 
     // 7-day forecast: today = all due cards (incl. overdue); future days from due field
     final forecastDays = List.generate(7, (i) => today.add(Duration(days: i)));
@@ -467,7 +497,7 @@ class _StatsView extends StatelessWidget {
         Text(deckLabel, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Palette.muted)),
         const SizedBox(height: 18),
 
-        // ── 4 stat tiles ──────────────────────────────────────────────────────
+        // ── top stat tiles ────────────────────────────────────────────────────
         Row(children: [
           _StatTile('Due today', dueCount, dueCount > 0 ? Palette.accent : null, prominent: true),
           const SizedBox(width: 10),
@@ -480,12 +510,17 @@ class _StatsView extends StatelessWidget {
 
         const SizedBox(height: 10),
         Row(children: [
-          _StatTile('Total', cards.length, null),
+          _StatTile('Today', todayCount > 0 ? todayCount : null, null,
+              suffix: todayCount == 0 ? '—' : null),
+          const SizedBox(width: 10),
+          _StatTile('Retention', null, retention != null ? Palette.accent : null,
+              suffix: retention != null ? '$retention%' : '—'),
+          const SizedBox(width: 10),
+          _StatTile('Streak', streak > 0 ? streak : null, streak > 0 ? Palette.accent : null,
+              suffix: streak == 0 ? '—' : null,
+              suffixLabel: streak > 0 ? (streak == 1 ? 'day' : 'days') : null),
           const SizedBox(width: 10),
           _StatTile('Avg interval', null, null, suffix: avgInterval == 0 ? '—' : '${avgInterval.toStringAsFixed(1)}d'),
-          const SizedBox(width: 10),
-          Expanded(child: Container()), // spacer
-          Expanded(child: Container()),
         ]),
 
         const SizedBox(height: 28),
@@ -516,11 +551,13 @@ class _StatsView extends StatelessWidget {
 }
 
 class _StatTile extends StatelessWidget {
-  const _StatTile(this.label, this.value, this.color, {this.suffix, this.prominent = false});
+  const _StatTile(this.label, this.value, this.color,
+      {this.suffix, this.suffixLabel, this.prominent = false});
   final String label;
   final int? value;
   final Color? color;
   final String? suffix;
+  final String? suffixLabel; // small unit next to value (e.g. "days")
   final bool prominent;
 
   @override
@@ -540,9 +577,17 @@ class _StatTile extends StatelessWidget {
           ),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(display,
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: valColor,
-                  letterSpacing: -0.5)),
+          Row(crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic, children: [
+            Text(display,
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: valColor,
+                    letterSpacing: -0.5)),
+            if (suffixLabel != null) ...[
+              const SizedBox(width: 4),
+              Text(suffixLabel!,
+                  style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            ],
+          ]),
           const SizedBox(height: 2),
           Text(label, style: const TextStyle(fontSize: 11, color: Palette.muted)),
         ]),
@@ -636,14 +681,29 @@ class _StudyViewState extends State<_StudyView> {
   final _counts = [0, 0, 0, 0];
   late final List<Flashcard> _queue;
   late final FocusNode _focus;
-  // undo stack: (idx, flipped, counts snapshot, was Again-reinserted)
-  final _undo = <({int idx, List<int> counts, bool reinserted})>[];
+  // undo stack: snapshot of card state + session state before each rating
+  final _undo = <({int idx, List<int> counts, String cardId, Map<String, dynamic> snap, bool reinserted})>[];
 
   @override
   void initState() {
     super.initState();
-    _queue = List.of(widget.cards)..shuffle();
     _focus = FocusNode();
+    _buildQueue();
+  }
+
+  void _buildQueue() {
+    final cards = widget.cards;
+    // 1. Due review cards (overdue first)
+    final reviews = cards.where((c) => !c.isNew && c.learningStep == 0).toList()
+        ..sort((a, b) => a.due!.compareTo(b.due!));
+    // 2. Cards currently in learning
+    final learning = cards.where((c) => c.learningStep > 0).toList();
+    // 3. New cards, limited by daily cap
+    final newAvail = cards.where((c) => c.isNew).toList()..shuffle();
+    final todayStarted = widget.state.newCardsStartedToday;
+    final newAllowed = math.max(0, AppState.newCardDailyLimit - todayStarted);
+    final newCards = newAvail.take(newAllowed).toList();
+    _queue = [...reviews, ...learning, ...newCards];
   }
 
   @override
@@ -673,13 +733,18 @@ class _StudyViewState extends State<_StudyView> {
     return KeyEventResult.ignored;
   }
 
-  void _undoLast() {
+  Future<void> _undoLast() async {
     if (_undo.isEmpty) return;
     final prev = _undo.removeLast();
-    // If Again was used, the card was reinserted — remove it
-    if (prev.reinserted && _idx < _queue.length) {
-      _queue.removeAt(_idx < _queue.length ? _idx : _queue.length - 1);
+    // If the card was reinserted, remove the extra copy (search backwards from current idx)
+    if (prev.reinserted) {
+      for (var i = _queue.length - 1; i > prev.idx; i--) {
+        if (_queue[i].id == prev.cardId) { _queue.removeAt(i); break; }
+      }
     }
+    // Restore card state to the snapshot
+    final card = _queue[prev.idx];
+    await widget.state.restoreCard(card, prev.snap);
     setState(() {
       _idx = prev.idx;
       _flipped = false;
@@ -689,6 +754,7 @@ class _StudyViewState extends State<_StudyView> {
 
   String _intervalLabel(Flashcard card, int rating) {
     final days = card.previewInterval(rating);
+    if (days == 0) return 'again'; // stays in session
     if (days == 1) return '1d';
     if (days < 7) return '${days}d';
     if (days < 30) return '${(days / 7).round()}w';
@@ -775,14 +841,22 @@ class _StudyViewState extends State<_StudyView> {
 
   Future<void> _rate(int rating) async {
     final card = _queue[_idx];
-    _undo.add((idx: _idx, counts: List.of(_counts), reinserted: rating == 0));
-    if (_undo.length > 20) _undo.removeAt(0);
+    final snap = card.toJson();
+    final countsBefore = List.of(_counts);
     _counts[rating]++;
     await widget.state.reviewCard(card, rating);
-    if (rating == 0) {
-      final reinsert = math.min(_idx + 1 + 6, _queue.length);
-      _queue.insert(reinsert, card);
+    // After reviewCard, card.learningStep reflects the new state
+    final reinserted = card.learningStep > 0;
+    if (reinserted) {
+      // Step 1 → short gap (5 cards); step 2 → near end of queue
+      final remaining = _queue.length - _idx - 1;
+      final gap = card.learningStep == 1
+          ? math.min(5, remaining)
+          : remaining;
+      _queue.insert(math.min(_idx + 1 + gap, _queue.length), card);
     }
+    _undo.add((idx: _idx, counts: countsBefore, cardId: card.id, snap: snap, reinserted: reinserted));
+    if (_undo.length > 20) _undo.removeAt(0);
     setState(() { _idx++; _flipped = false; });
   }
 }

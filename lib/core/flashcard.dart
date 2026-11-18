@@ -16,6 +16,8 @@ class Flashcard {
     this.easeFactor = 2.5,
     this.lapses = 0,
     this.reviews = 0,
+    this.learningStep = 0,
+    this.firstSeen,
   }) : created = created ?? DateTime.now().toUtc();
 
   final String id;
@@ -27,55 +29,130 @@ class Flashcard {
   final DateTime created;
 
   // SM-2 spaced repetition state
-  DateTime? due;      // null = new card, not yet reviewed
-  int interval;       // days until next review
+  DateTime? due;        // null = new card, not yet reviewed
+  int interval;         // days until next review
   double easeFactor;
   int lapses;
   int reviews;
+  int learningStep;     // 0 = graduated/review, 1 = step 1 (short), 2 = step 2 (long)
+  DateTime? firstSeen;  // date card was first reviewed (for daily new-card limit)
 
-  bool get isNew => due == null;
+  bool get isNew => due == null && learningStep == 0;
+  bool get isLearning => learningStep > 0;
+
   bool get isDue {
-    if (due == null) return true;
-    final today = DateTime.now().toUtc();
-    return !due!.isAfter(DateTime.utc(today.year, today.month, today.day));
+    if (isNew) return true;
+    if (learningStep > 0) return true; // learning cards are always due now
+    final t = _todayUtc();
+    return !due!.isAfter(t);
   }
 
-  /// SM-2 review. rating: 0=Again 1=Hard 2=Good 3=Easy
+  // ── SM-2 with learning steps ───────────────────────────────────────────────
+  // Steps: [short, long] within a session.  Graduating = entering review queue.
+  // rating: 0=Again  1=Hard  2=Good  3=Easy
   void review(int rating) {
     reviews++;
-    final today = DateTime.utc(
-        DateTime.now().toUtc().year,
-        DateTime.now().toUtc().month,
-        DateTime.now().toUtc().day);
-    if (rating == 0) {
-      lapses++;
-      interval = 1;
-      easeFactor = math.max(1.3, easeFactor - 0.2);
-    } else if (interval == 0) {
-      // First review of a new card: skip the full multiplier, use fixed steps.
-      if (rating == 3) {
+    final today = _todayUtc();
+
+    if (due == null && learningStep == 0) {
+      // ── New card, first view ──────────────────────────────────────────────
+      firstSeen ??= today;
+      if (rating == 3) {        // Easy → graduate immediately
+        learningStep = 0;
         interval = 4;
         easeFactor = math.min(3.0, easeFactor + 0.15);
-      } else {
-        interval = 1; // Hard or Good both give 1 day on a new card
-        if (rating == 1) easeFactor = math.max(1.3, easeFactor - 0.15);
+        due = today.add(Duration(days: _fuzz(interval)));
+      } else if (rating == 2) { // Good → step 2
+        learningStep = 2;
+        due = today;
+      } else {                  // Again / Hard → step 1
+        learningStep = 1;
+        due = today;
+      }
+    } else if (learningStep > 0) {
+      // ── In learning or relearning ─────────────────────────────────────────
+      if (rating == 0) {        // Again → back to step 1
+        learningStep = 1;
+        due = today;
+      } else if (rating == 1) { // Hard → stay at current step
+        due = today;
+      } else if (rating == 2) { // Good
+        if (learningStep == 1) {
+          learningStep = 2;     // advance to step 2
+          due = today;
+        } else {
+          _graduate(today);     // step 2 → graduate
+        }
+      } else {                  // Easy → graduate now
+        learningStep = 0;
+        if (interval == 0) interval = 4;
+        else interval = math.max(4, interval);
+        easeFactor = math.min(3.0, easeFactor + 0.15);
+        due = today.add(Duration(days: _fuzz(interval)));
       }
     } else {
-      final mult = rating == 1 ? 1.0 : rating == 2 ? easeFactor : easeFactor * 1.3;
-      interval = math.max(1, (interval * mult).round());
-      if (rating == 3) easeFactor = math.min(3.0, easeFactor + 0.15);
-      if (rating == 1) easeFactor = math.max(1.3, easeFactor - 0.15);
+      // ── Review card ───────────────────────────────────────────────────────
+      if (rating == 0) {        // Again → lapse → relearning
+        lapses++;
+        interval = math.max(1, (interval * 0.5).round());
+        easeFactor = math.max(1.3, easeFactor - 0.2);
+        learningStep = 1;
+        due = today;
+      } else {
+        final mult = rating == 1 ? 1.2 : rating == 2 ? easeFactor : easeFactor * 1.3;
+        final raw = rating == 1
+            ? math.max(interval + 1, (interval * mult).round())
+            : math.max(1, (interval * mult).round());
+        interval = _fuzz(raw);
+        if (rating == 3) easeFactor = math.min(3.0, easeFactor + 0.15);
+        if (rating == 1) easeFactor = math.max(1.3, easeFactor - 0.15);
+        due = today.add(Duration(days: interval));
+      }
     }
-    due = today.add(Duration(days: interval));
   }
 
-  /// Returns the interval (in days) this card would receive for [rating]
-  /// without modifying the card. Used to label rating buttons.
+  void _graduate(DateTime today) {
+    learningStep = 0;
+    if (interval == 0) interval = 1; // was a new card
+    // relapsed review card: interval already set to lapse penalty, keep it
+    due = today.add(Duration(days: _fuzz(math.max(1, interval))));
+  }
+
+  // ── Preview (button labels) ────────────────────────────────────────────────
   int previewInterval(int rating) {
-    if (rating == 0) return 1;
-    if (interval == 0) return rating == 3 ? 4 : 1;
-    final mult = rating == 1 ? 1.0 : rating == 2 ? easeFactor : easeFactor * 1.3;
-    return math.max(1, (interval * mult).round());
+    if (due == null && learningStep == 0) {
+      // new card
+      if (rating == 0 || rating == 1) return 0; // stays in session
+      if (rating == 2) return 0;                // step 2 in session
+      return _fuzz(4);                          // Easy graduates to 4d
+    }
+    if (learningStep > 0) {
+      if (rating == 0 || rating == 1) return 0;
+      if (rating == 2 && learningStep == 1) return 0;
+      // graduating
+      final base = learningStep == 2 && rating == 2
+          ? (interval == 0 ? 1 : math.max(1, interval))
+          : (interval == 0 ? 4 : math.max(4, interval));
+      return _fuzz(base);
+    }
+    // review card
+    if (rating == 0) return math.max(1, (interval * 0.5).round());
+    final mult = rating == 1 ? 1.2 : rating == 2 ? easeFactor : easeFactor * 1.3;
+    final raw = rating == 1
+        ? math.max(interval + 1, (interval * mult).round())
+        : math.max(1, (interval * mult).round());
+    return _fuzz(raw);
+  }
+
+  static DateTime _todayUtc() {
+    final n = DateTime.now().toUtc();
+    return DateTime.utc(n.year, n.month, n.day);
+  }
+
+  static int _fuzz(int d) {
+    if (d < 2) return d;
+    final delta = math.max(1, (d * 0.05).round());
+    return d + (math.Random().nextInt(delta * 2 + 1) - delta);
   }
 
   /// Key used for duplicate detection: normalised front text.
@@ -94,6 +171,8 @@ class Flashcard {
         'easeFactor': easeFactor,
         'lapses': lapses,
         'reviews': reviews,
+        if (learningStep != 0) 'learningStep': learningStep,
+        if (firstSeen != null) 'firstSeen': firstSeen!.toIso8601String(),
       };
 
   factory Flashcard.fromJson(Map<String, dynamic> j) => Flashcard(
@@ -109,6 +188,8 @@ class Flashcard {
         easeFactor: (j['easeFactor'] as num?)?.toDouble() ?? 2.5,
         lapses: (j['lapses'] as num?)?.toInt() ?? 0,
         reviews: (j['reviews'] as num?)?.toInt() ?? 0,
+        learningStep: (j['learningStep'] as num?)?.toInt() ?? 0,
+        firstSeen: j['firstSeen'] != null ? DateTime.parse(j['firstSeen'] as String) : null,
       );
 }
 
