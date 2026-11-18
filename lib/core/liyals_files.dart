@@ -124,11 +124,12 @@ class LiyalsFolders {
       if (keep.contains(name)) continue;
       if (await hasEdits(name) && await move(name, Stage.toEdit, Stage.edited)) promoted.add(name);
     }
+    final listedNames = Set<String>.from(await _names(listedDir));
     final items = <LiyalsItem>[
       ...await _scanStage(Stage.edited),
       ...await _scanStage(Stage.toEdit),
-    ];
-    return ScanResult(items, promoted, (await _names(listedDir)).length);
+    ].where((i) => !listedNames.contains(i.name)).toList();
+    return ScanResult(items, promoted, listedNames.length);
   }
 
   Future<List<String>> _names(Directory d) async {

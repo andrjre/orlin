@@ -281,21 +281,25 @@ class _ShellState extends State<Shell> {
         ),
       );
     }
-    return switch (index) {
-      1 => HabitsPage(state: s),
-      2 => ExercisePage(state: s),
-      3 => NotesPage(
+    // IndexedStack keeps all pages alive so Notes tabs and other state survive tab switches.
+    return IndexedStack(
+      index: index,
+      children: [
+        TodayPage(state: s),
+        HabitsPage(state: s),
+        ExercisePage(state: s),
+        NotesPage(
           key: _notesPageKey,
           state: s,
           onFullscreenChange: (v) => setState(() => _notesFullscreen = v),
         ),
-      4 => FlashcardsPage(state: s),
-      5 => CalendarPage(state: s),
-      6 => LiyalsPage(state: s),
-      7 => FinancesPage(state: s),
-      8 => SettingsPage(state: s),
-      _ => TodayPage(state: s),
-    };
+        FlashcardsPage(state: s),
+        CalendarPage(state: s),
+        LiyalsPage(state: s),
+        FinancesPage(state: s),
+        SettingsPage(state: s),
+      ],
+    );
   }
 }
 
