@@ -39,11 +39,78 @@ class FoodEntry {
   );
 }
 
-// Open Food Facts result
+// Search result (local common foods + Open Food Facts)
 class OffProduct {
-  const OffProduct({required this.name, required this.kcalPer100g});
+  const OffProduct({required this.name, required this.kcalPer100g, this.isLocal = false});
   final String name;
   final double kcalPer100g;
+  final bool isLocal;
+}
+
+// Common whole foods (kcal per 100g), shown instantly before API results
+const _commonFoods = <OffProduct>[
+  // Meat & fish
+  OffProduct(name: 'Chicken breast (cooked)',    kcalPer100g: 165, isLocal: true),
+  OffProduct(name: 'Chicken thigh (cooked)',     kcalPer100g: 209, isLocal: true),
+  OffProduct(name: 'Chicken drumstick (cooked)', kcalPer100g: 185, isLocal: true),
+  OffProduct(name: 'Beef mince (lean, cooked)',  kcalPer100g: 215, isLocal: true),
+  OffProduct(name: 'Beef steak (grilled)',       kcalPer100g: 207, isLocal: true),
+  OffProduct(name: 'Salmon (cooked)',            kcalPer100g: 208, isLocal: true),
+  OffProduct(name: 'Tuna (canned in water)',     kcalPer100g: 116, isLocal: true),
+  OffProduct(name: 'Cod (cooked)',               kcalPer100g: 105, isLocal: true),
+  OffProduct(name: 'Pork chop (grilled)',        kcalPer100g: 185, isLocal: true),
+  OffProduct(name: 'Bacon (grilled)',            kcalPer100g: 215, isLocal: true),
+  OffProduct(name: 'Turkey breast (cooked)',     kcalPer100g: 155, isLocal: true),
+  OffProduct(name: 'Prawns (cooked)',            kcalPer100g: 99,  isLocal: true),
+  // Eggs & dairy
+  OffProduct(name: 'Egg (whole)',                kcalPer100g: 155, isLocal: true),
+  OffProduct(name: 'Egg white',                  kcalPer100g: 52,  isLocal: true),
+  OffProduct(name: 'Full fat milk',              kcalPer100g: 61,  isLocal: true),
+  OffProduct(name: 'Semi-skimmed milk',          kcalPer100g: 46,  isLocal: true),
+  OffProduct(name: 'Greek yogurt (full fat)',    kcalPer100g: 97,  isLocal: true),
+  OffProduct(name: 'Greek yogurt (0%)',          kcalPer100g: 57,  isLocal: true),
+  OffProduct(name: 'Cheddar cheese',             kcalPer100g: 403, isLocal: true),
+  OffProduct(name: 'Cottage cheese',             kcalPer100g: 98,  isLocal: true),
+  OffProduct(name: 'Butter',                     kcalPer100g: 717, isLocal: true),
+  // Carbs & grains
+  OffProduct(name: 'White rice (cooked)',        kcalPer100g: 130, isLocal: true),
+  OffProduct(name: 'Brown rice (cooked)',        kcalPer100g: 123, isLocal: true),
+  OffProduct(name: 'Pasta (cooked)',             kcalPer100g: 131, isLocal: true),
+  OffProduct(name: 'Oats (dry)',                 kcalPer100g: 389, isLocal: true),
+  OffProduct(name: 'White bread',                kcalPer100g: 265, isLocal: true),
+  OffProduct(name: 'Wholemeal bread',            kcalPer100g: 247, isLocal: true),
+  OffProduct(name: 'Tortilla wrap',              kcalPer100g: 290, isLocal: true),
+  OffProduct(name: 'Potato (boiled)',            kcalPer100g: 87,  isLocal: true),
+  OffProduct(name: 'Sweet potato (boiled)',      kcalPer100g: 90,  isLocal: true),
+  // Fruit & veg
+  OffProduct(name: 'Banana',                     kcalPer100g: 89,  isLocal: true),
+  OffProduct(name: 'Apple',                      kcalPer100g: 52,  isLocal: true),
+  OffProduct(name: 'Orange',                     kcalPer100g: 47,  isLocal: true),
+  OffProduct(name: 'Strawberries',               kcalPer100g: 32,  isLocal: true),
+  OffProduct(name: 'Blueberries',                kcalPer100g: 57,  isLocal: true),
+  OffProduct(name: 'Broccoli',                   kcalPer100g: 34,  isLocal: true),
+  OffProduct(name: 'Spinach',                    kcalPer100g: 23,  isLocal: true),
+  OffProduct(name: 'Mixed salad leaves',         kcalPer100g: 17,  isLocal: true),
+  OffProduct(name: 'Tomato',                     kcalPer100g: 18,  isLocal: true),
+  OffProduct(name: 'Avocado',                    kcalPer100g: 160, isLocal: true),
+  OffProduct(name: 'Onion',                      kcalPer100g: 40,  isLocal: true),
+  OffProduct(name: 'Carrot',                     kcalPer100g: 41,  isLocal: true),
+  OffProduct(name: 'Cucumber',                   kcalPer100g: 16,  isLocal: true),
+  OffProduct(name: 'Corn / sweetcorn',           kcalPer100g: 86,  isLocal: true),
+  // Nuts, fats & extras
+  OffProduct(name: 'Almonds',                    kcalPer100g: 579, isLocal: true),
+  OffProduct(name: 'Peanut butter',              kcalPer100g: 588, isLocal: true),
+  OffProduct(name: 'Olive oil',                  kcalPer100g: 884, isLocal: true),
+  OffProduct(name: 'Dark chocolate (70%)',       kcalPer100g: 546, isLocal: true),
+  OffProduct(name: 'Protein shake (whey)',       kcalPer100g: 390, isLocal: true),
+];
+
+List<OffProduct> searchLocal(String query) {
+  final q = query.toLowerCase().trim();
+  if (q.isEmpty) return [];
+  return _commonFoods
+      .where((f) => f.name.toLowerCase().contains(q))
+      .toList();
 }
 
 Future<List<OffProduct>> searchFood(String query) async {

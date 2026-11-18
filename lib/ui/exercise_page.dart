@@ -708,17 +708,23 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   void _onSearchChanged(String q) {
     _debounce?.cancel();
     if (q.trim().isEmpty) {
-      setState(() { _results = []; _pending = null; });
+      setState(() { _results = []; _pending = null; _searching = false; });
       return;
     }
-    _debounce = Timer(const Duration(milliseconds: 500), () => _doSearch(q));
+    // Local results instantly
+    final local = searchLocal(q);
+    setState(() { _results = local; _searching = true; });
+    // OFF results after debounce
+    _debounce = Timer(const Duration(milliseconds: 600), () => _doSearch(q, local));
   }
 
-  Future<void> _doSearch(String q) async {
-    setState(() { _searching = true; _results = []; });
-    final r = await searchFood(q);
+  Future<void> _doSearch(String q, List<OffProduct> local) async {
+    final off = await searchFood(q);
     if (!mounted) return;
-    setState(() { _results = r; _searching = false; });
+    // Append OFF results, skipping any whose name is already in local
+    final localNames = local.map((f) => f.name.toLowerCase()).toSet();
+    final merged = [...local, ...off.where((p) => !localNames.contains(p.name.toLowerCase()))];
+    setState(() { _results = merged; _searching = false; });
   }
 
   void _selectProduct(OffProduct p) {
