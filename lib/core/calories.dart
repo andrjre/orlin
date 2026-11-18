@@ -157,7 +157,34 @@ const _commonFoods = <OffProduct>[
   OffProduct(name: 'Starbucks Frappuccino (grande)',        kcalPer100g: 310, isLocal: true, perServing: true),
   OffProduct(name: 'Costa Latte (medium, whole milk)',      kcalPer100g: 185, isLocal: true, perServing: true),
   OffProduct(name: 'Costa Flat White (medium)',             kcalPer100g: 134, isLocal: true, perServing: true),
+  // ── Jollibee ──────────────────────────────────────────────────
+  OffProduct(name: 'Jollibee Chickenjoy (1 piece)',         kcalPer100g: 380, isLocal: true, perServing: true),
+  OffProduct(name: 'Jollibee Jolly Spaghetti',              kcalPer100g: 430, isLocal: true, perServing: true),
+  OffProduct(name: 'Jollibee Yumburger',                    kcalPer100g: 350, isLocal: true, perServing: true),
+  OffProduct(name: 'Jollibee Jolly Hotdog',                 kcalPer100g: 345, isLocal: true, perServing: true),
+  OffProduct(name: 'Jollibee Peach Mango Pie',              kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Jollibee Regular Fries',                kcalPer100g: 250, isLocal: true, perServing: true),
 ];
+
+class SavedMeal {
+  SavedMeal({required this.id, required this.name, required this.items});
+  final String id;
+  String name;
+  final List<FoodEntry> items;
+  int get totalKcal => items.fold(0, (s, e) => (s + e.total).round());
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'items': [for (final i in items) i.toJson()],
+  };
+
+  factory SavedMeal.fromJson(Map<String, dynamic> j) => SavedMeal(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    items: [for (final i in j['items'] as List) FoodEntry.fromJson(i as Map<String, dynamic>)],
+  );
+}
 
 List<OffProduct> searchLocal(String query) {
   final q = query.toLowerCase().trim();

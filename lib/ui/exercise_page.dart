@@ -685,14 +685,18 @@ class _CaloriesPanel extends StatefulWidget {
 }
 
 class _CaloriesPanelState extends State<_CaloriesPanel> {
-  final _searchCtrl  = TextEditingController();
-  final _qtyCtrl     = TextEditingController();
-  final _manNameCtrl = TextEditingController();
-  final _manKcalCtrl = TextEditingController();
+  final _searchCtrl    = TextEditingController();
+  final _qtyCtrl       = TextEditingController();
+  final _manNameCtrl   = TextEditingController();
+  final _manKcalCtrl   = TextEditingController();
+  final _mealNameCtrl  = TextEditingController();
   List<OffProduct> _results = [];
   bool _searching = false;
   bool _manualMode = false;
-  OffProduct? _pending;   // selected from search, awaiting qty confirm
+  bool _mealMode = false;
+  bool _savingMeal = false;   // show name field
+  List<FoodEntry> _mealItems = [];
+  OffProduct? _pending;
   Timer? _debounce;
 
   @override
@@ -701,20 +705,23 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     _qtyCtrl.dispose();
     _manNameCtrl.dispose();
     _manKcalCtrl.dispose();
+    _mealNameCtrl.dispose();
     _debounce?.cancel();
     super.dispose();
   }
 
   Widget _foodIcon(OffProduct p) {
-    final icon = p.name.toLowerCase().contains('chicken') || p.name.toLowerCase().contains('kfc') || p.name.toLowerCase().contains("nando")
-        ? Icons.set_meal
-        : p.name.toLowerCase().contains('mcdonald') || p.name.toLowerCase().contains('burger') || p.name.toLowerCase().contains('subway') || p.name.toLowerCase().contains('greggs') || p.name.toLowerCase().contains('domino') || p.name.toLowerCase().contains('pizza')
-            ? Icons.fastfood
-            : p.name.toLowerCase().contains('coffee') || p.name.toLowerCase().contains('latte') || p.name.toLowerCase().contains('starbucks') || p.name.toLowerCase().contains('costa')
-                ? Icons.local_cafe
-                : p.isLocal
-                    ? Icons.eco
-                    : Icons.inventory_2;
+    final n = p.name.toLowerCase();
+    final icon = n.contains('jollibee') || n.contains('chickenjoy') || n.contains('jolly')
+        ? Icons.rice_bowl
+        : n.contains('chicken') || n.contains('kfc') || n.contains('nando')
+            ? Icons.set_meal
+            : n.contains('mcdonald') || n.contains('burger') || n.contains('subway') ||
+              n.contains('greggs') || n.contains('domino') || n.contains('pizza')
+                ? Icons.fastfood
+                : n.contains('coffee') || n.contains('latte') || n.contains('starbucks') || n.contains('costa')
+                    ? Icons.local_cafe
+                    : p.isLocal ? Icons.eco : Icons.inventory_2;
     return Container(
       width: 36, height: 36,
       decoration: BoxDecoration(color: Palette.line, borderRadius: BorderRadius.circular(6)),
@@ -728,17 +735,14 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
       setState(() { _results = []; _pending = null; _searching = false; });
       return;
     }
-    // Local results instantly
     final local = searchLocal(q);
     setState(() { _results = local; _searching = true; });
-    // OFF results after debounce
     _debounce = Timer(const Duration(milliseconds: 600), () => _doSearch(q, local));
   }
 
   Future<void> _doSearch(String q, List<OffProduct> local) async {
     final off = await searchFood(q);
     if (!mounted) return;
-    // Append OFF results, skipping any whose name is already in local
     final localNames = local.map((f) => f.name.toLowerCase()).toSet();
     final merged = [...local, ...off.where((p) => !localNames.contains(p.name.toLowerCase()))];
     setState(() { _results = merged; _searching = false; });
@@ -752,23 +756,18 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     });
   }
 
-  Future<void> _confirm() async {
-    final p = _pending;
-    if (p == null) return;
-    final qty = double.tryParse(_qtyCtrl.text.trim());
-    if (qty == null || qty <= 0) return;
-    final FoodEntry entry;
+  FoodEntry _buildEntry(OffProduct p, double qty) {
     if (p.perServing) {
-      entry = FoodEntry(
+      return FoodEntry(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
         date: _ymd(DateTime.now()),
         name: p.name,
-        kcal: p.kcalPer100g,  // total kcal per serving
+        kcal: p.kcalPer100g,
         quantity: qty,
         unit: 'serving',
       );
     } else {
-      entry = FoodEntry(
+      return FoodEntry(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
         date: _ymd(DateTime.now()),
         name: p.name,
@@ -777,8 +776,60 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
         unit: 'g',
       );
     }
-    await widget.state.addFoodEntry(entry);
-    setState(() { _pending = null; _searchCtrl.clear(); _results = []; });
+  }
+
+  Future<void> _confirm() async {
+    final p = _pending;
+    if (p == null) return;
+    final qty = double.tryParse(_qtyCtrl.text.trim());
+    if (qty == null || qty <= 0) return;
+    final entry = _buildEntry(p, qty);
+    if (_mealMode) {
+      setState(() { _mealItems.add(entry); _pending = null; _searchCtrl.clear(); _results = []; });
+    } else {
+      await widget.state.addFoodEntry(entry);
+      setState(() { _pending = null; _searchCtrl.clear(); _results = []; });
+    }
+  }
+
+  Future<void> _logMeal() async {
+    if (_mealItems.isEmpty) return;
+    final today = _ymd(DateTime.now());
+    final entries = _mealItems.map((e) => FoodEntry(
+      id: DateTime.now().millisecondsSinceEpoch.toString() + _mealItems.indexOf(e).toString(),
+      date: today,
+      name: e.name,
+      kcal: e.kcal,
+      quantity: e.quantity,
+      unit: e.unit,
+    )).toList();
+    await widget.state.addFoodEntries(entries);
+    setState(() { _mealItems = []; _mealMode = false; _savingMeal = false; _mealNameCtrl.clear(); });
+  }
+
+  Future<void> _saveAndLogMeal() async {
+    final name = _mealNameCtrl.text.trim();
+    if (name.isEmpty || _mealItems.isEmpty) return;
+    final meal = SavedMeal(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      name: name,
+      items: List.from(_mealItems),
+    );
+    await widget.state.saveMeal(meal);
+    await _logMeal();
+  }
+
+  Future<void> _logSavedMeal(SavedMeal meal) async {
+    final today = _ymd(DateTime.now());
+    final entries = meal.items.asMap().entries.map((kv) => FoodEntry(
+      id: '${DateTime.now().millisecondsSinceEpoch}${kv.key}',
+      date: today,
+      name: kv.value.name,
+      kcal: kv.value.kcal,
+      quantity: kv.value.quantity,
+      unit: kv.value.unit,
+    )).toList();
+    await widget.state.addFoodEntries(entries);
   }
 
   Future<void> _addManual() async {
@@ -788,13 +839,14 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     final entry = FoodEntry(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       date: _ymd(DateTime.now()),
-      name: name,
-      kcal: kcal,
-      quantity: 1.0,
-      unit: 'kcal',
+      name: name, kcal: kcal, quantity: 1.0, unit: 'kcal',
     );
-    await widget.state.addFoodEntry(entry);
-    setState(() { _manNameCtrl.clear(); _manKcalCtrl.clear(); _manualMode = false; });
+    if (_mealMode) {
+      setState(() { _mealItems.add(entry); _manNameCtrl.clear(); _manKcalCtrl.clear(); });
+    } else {
+      await widget.state.addFoodEntry(entry);
+      setState(() { _manNameCtrl.clear(); _manKcalCtrl.clear(); _manualMode = false; });
+    }
   }
 
   @override
@@ -806,6 +858,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
         .where((h) => h.name.toLowerCase().contains('calori'))
         .firstOrNull;
     final goal = calHabit?.goal ?? 0;
+    final meals = widget.state.savedMeals;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -852,6 +905,120 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
 
         const SizedBox(height: 14),
 
+        // ── Saved meals quick-log ─────────────────────────────────
+        if (meals.isNotEmpty) ...[
+          Text('Saved meals', style: const TextStyle(fontSize: 11, color: Palette.muted)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6, runSpacing: 6,
+            children: [
+              for (final m in meals)
+                _MealChip(
+                  meal: m,
+                  onLog: () => _logSavedMeal(m),
+                  onDelete: () => widget.state.deleteMeal(m.id),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
+
+        // ── Meal builder staging ──────────────────────────────────
+        if (_mealMode && _mealItems.isNotEmpty) ...[
+          Container(
+            decoration: BoxDecoration(
+              color: Palette.panel,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Palette.accent.withValues(alpha: 0.4)),
+            ),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+                  child: Row(children: [
+                    const Text('Building meal', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Palette.accent)),
+                    const Spacer(),
+                    Text(
+                      '${_mealItems.fold(0.0, (s, e) => s + e.total).round()} kcal',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Palette.accent),
+                    ),
+                  ]),
+                ),
+                for (final item in _mealItems) ...[
+                  const Divider(height: 1, color: Palette.line),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    child: Row(children: [
+                      Expanded(child: Text(item.name, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
+                      Text('${item.total.round()} kcal', style: const TextStyle(fontSize: 12, color: Palette.muted)),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: () => setState(() => _mealItems.remove(item)),
+                        child: const Icon(Icons.close, size: 14, color: Palette.muted),
+                      ),
+                    ]),
+                  ),
+                ],
+                const Divider(height: 1, color: Palette.line),
+                if (_savingMeal)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                    child: Row(children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _mealNameCtrl,
+                          autofocus: true,
+                          decoration: const InputDecoration(
+                            hintText: 'Meal name (e.g. Nando\'s usual)',
+                            isDense: true, border: InputBorder.none,
+                            contentPadding: EdgeInsets.zero,
+                            hintStyle: TextStyle(fontSize: 13, color: Palette.muted),
+                          ),
+                          style: const TextStyle(fontSize: 13),
+                          onSubmitted: (_) => _saveAndLogMeal(),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _saveAndLogMeal,
+                        style: TextButton.styleFrom(minimumSize: const Size(0, 32), padding: const EdgeInsets.symmetric(horizontal: 10), foregroundColor: Palette.accent),
+                        child: const Text('Save & log', style: TextStyle(fontSize: 12)),
+                      ),
+                      TextButton(
+                        onPressed: () => setState(() { _savingMeal = false; _mealNameCtrl.clear(); }),
+                        style: TextButton.styleFrom(minimumSize: const Size(0, 32), padding: const EdgeInsets.symmetric(horizontal: 8), foregroundColor: Palette.muted),
+                        child: const Text('×', style: TextStyle(fontSize: 14)),
+                      ),
+                    ]),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                    child: Row(children: [
+                      FilledButton(
+                        onPressed: _logMeal,
+                        style: FilledButton.styleFrom(minimumSize: const Size(80, 32), padding: const EdgeInsets.symmetric(horizontal: 14)),
+                        child: const Text('Log meal', style: TextStyle(fontSize: 12)),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: () => setState(() { _savingMeal = true; }),
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(80, 32), padding: const EdgeInsets.symmetric(horizontal: 14), foregroundColor: Palette.accent),
+                        child: const Text('Save & log', style: TextStyle(fontSize: 12)),
+                      ),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: () => setState(() { _mealItems = []; }),
+                        style: TextButton.styleFrom(minimumSize: const Size(0, 32), padding: const EdgeInsets.symmetric(horizontal: 8), foregroundColor: Palette.muted),
+                        child: const Text('Clear', style: TextStyle(fontSize: 12)),
+                      ),
+                    ]),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+
         // ── Search / add ──────────────────────────────────────────
         Container(
           decoration: BoxDecoration(
@@ -870,9 +1037,9 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     child: TextField(
                       controller: _searchCtrl,
                       decoration: InputDecoration(
-                        hintText: _pending == null
-                            ? 'Search food (Open Food Facts)…'
-                            : 'Search another food',
+                        hintText: _mealMode
+                            ? 'Add item to meal…'
+                            : 'Search food…',
                         hintStyle: const TextStyle(fontSize: 13, color: Palette.muted),
                         border: InputBorder.none,
                         isDense: true,
@@ -893,13 +1060,29 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   ),
                   const SizedBox(width: 6),
                   TextButton(
-                    onPressed: () => setState(() { _manualMode = !_manualMode; _results = []; _pending = null; }),
+                    onPressed: () => setState(() {
+                      _manualMode = !_manualMode;
+                      _results = []; _pending = null;
+                    }),
                     style: TextButton.styleFrom(
                       minimumSize: const Size(0, 32),
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       foregroundColor: _manualMode ? Palette.accent : Palette.muted,
                     ),
                     child: const Text('Manual', style: TextStyle(fontSize: 12)),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _mealMode = !_mealMode;
+                      if (!_mealMode) { _mealItems = []; _savingMeal = false; _mealNameCtrl.clear(); }
+                      _results = []; _pending = null;
+                    }),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      foregroundColor: _mealMode ? Palette.accent : Palette.muted,
+                    ),
+                    child: const Text('Meal', style: TextStyle(fontSize: 12)),
                   ),
                 ]),
               ),
@@ -920,13 +1103,18 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           child: Row(children: [
-                            // Thumbnail
                             ClipRRect(
                               borderRadius: BorderRadius.circular(6),
                               child: p.imageUrl != null
-                                  ? Image.network(p.imageUrl!, width: 36, height: 36,
+                                  ? Image.network(
+                                      p.imageUrl!,
+                                      width: 36, height: 36,
                                       fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => _foodIcon(p))
+                                      headers: const {'User-Agent': 'OrlinApp/1.0'},
+                                      errorBuilder: (_, __, ___) => _foodIcon(p),
+                                      loadingBuilder: (_, child, prog) =>
+                                          prog == null ? child : _foodIcon(p),
+                                    )
                                   : _foodIcon(p),
                             ),
                             const SizedBox(width: 10),
@@ -988,7 +1176,6 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    // Live kcal preview
                     SizedBox(
                       width: 56,
                       child: Text(
@@ -1009,7 +1196,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                         minimumSize: const Size(60, 36),
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                       ),
-                      child: const Text('Add'),
+                      child: Text(_mealMode ? 'Add to meal' : 'Add'),
                     ),
                     const SizedBox(width: 4),
                     TextButton(
@@ -1063,7 +1250,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                         minimumSize: const Size(60, 36),
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                       ),
-                      child: const Text('Add'),
+                      child: Text(_mealMode ? 'Add to meal' : 'Add'),
                     ),
                   ]),
                 ),
@@ -1072,6 +1259,51 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _MealChip extends StatelessWidget {
+  const _MealChip({required this.meal, required this.onLog, required this.onDelete});
+  final SavedMeal meal;
+  final VoidCallback onLog;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Palette.panel,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Palette.line),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: onLog,
+            borderRadius: const BorderRadius.horizontal(left: Radius.circular(20)),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.add_circle_outline, size: 14, color: Palette.accent),
+                const SizedBox(width: 5),
+                Text(meal.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                const SizedBox(width: 5),
+                Text('${meal.totalKcal} kcal', style: const TextStyle(fontSize: 11, color: Palette.muted)),
+              ]),
+            ),
+          ),
+          InkWell(
+            onTap: onDelete,
+            borderRadius: const BorderRadius.horizontal(right: Radius.circular(20)),
+            child: const Padding(
+              padding: EdgeInsets.fromLTRB(4, 6, 10, 6),
+              child: Icon(Icons.close, size: 12, color: Palette.muted),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

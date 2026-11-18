@@ -148,6 +148,25 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> addFoodEntries(List<FoodEntry> entries) async {
+    foodLog.addAll(entries);
+    await store.saveCalories(foodLog);
+    notifyListeners();
+  }
+
+  Future<void> saveMeal(SavedMeal meal) async {
+    savedMeals.removeWhere((m) => m.id == meal.id);
+    savedMeals.add(meal);
+    await store.saveMeals(savedMeals);
+    notifyListeners();
+  }
+
+  Future<void> deleteMeal(String id) async {
+    savedMeals.removeWhere((m) => m.id == id);
+    await store.saveMeals(savedMeals);
+    notifyListeners();
+  }
+
   // Notes & keywords
   List<Note> notes = [];
   List<Keyword> keywords = [];
@@ -158,6 +177,7 @@ class AppState extends ChangeNotifier {
   List<WeightEntry> weightEntries = [];
   List<Paycheck> paychecks = [];
   List<FoodEntry> foodLog = [];
+  List<SavedMeal> savedMeals = [];
 
   // Habit ordering (names in display order; habits not in list keep auto-sort)
   List<String> _habitOrder = [];
@@ -189,6 +209,7 @@ class AppState extends ChangeNotifier {
       studySessions = await store.loadStudySessions();
       paychecks = await store.loadPaychecks();
       foodLog = await store.loadCalories();
+      savedMeals = await store.loadMeals();
       if (habits.isEmpty) await importLatest();
       await _loadCalendarCache();
       await refreshLiyals();
@@ -220,6 +241,7 @@ class AppState extends ChangeNotifier {
       studySessions = await store.loadStudySessions();
       paychecks = await store.loadPaychecks();
       foodLog = await store.loadCalories();
+      savedMeals = await store.loadMeals();
       await refreshCalendar();
     } catch (_) {}
     notifyListeners();

@@ -60,6 +60,7 @@ class DataStore {
   File get _study     => File('$root/data/study_sessions.json');
   File get _paychecks => File('$root/data/paychecks.json');
   File get _calories  => File('$root/data/calories.json');
+  File get _meals     => File('$root/data/meals.json');
 
   bool get hasHabits => _habits.existsSync();
 
@@ -237,6 +238,15 @@ class DataStore {
 
   Future<void> saveCalories(List<FoodEntry> entries) =>
       _write(_calories, [for (final e in entries) e.toJson()]);
+
+  Future<List<SavedMeal>> loadMeals() async {
+    if (!await _meals.exists()) return [];
+    final list = jsonDecode(await _meals.readAsString()) as List;
+    return [for (final j in list) SavedMeal.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveMeals(List<SavedMeal> meals) =>
+      _write(_meals, [for (final m in meals) m.toJson()]);
 
   Future<void> saveCalendarCache(String feedId, String ics) async {
     final f = _calendarCache(feedId);
