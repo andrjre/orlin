@@ -1592,7 +1592,7 @@ Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
       'search_terms': query.trim(),
       'json': '1',
       'page_size': '100',
-      'fields': 'product_name,nutriments,image_thumb_url,languages_tags,brands',
+      'fields': 'product_name,nutriments,image_thumb_url,image_front_small_url,languages_tags,brands',
       'sort_by': 'unique_scans_n',
       'lc': 'en',
     };
@@ -1618,7 +1618,11 @@ Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
       final k = (nut['energy-kcal_100g'] as num?)?.toDouble() ??
                 (nut['energy-kcal'] as num?)?.toDouble();
       if (k == null || k <= 0) continue;
-      final img = p['image_thumb_url'] as String?;
+      final img = (p['image_thumb_url'] as String?)?.isNotEmpty == true
+          ? p['image_thumb_url'] as String
+          : (p['image_front_small_url'] as String?)?.isNotEmpty == true
+              ? p['image_front_small_url'] as String
+              : null;
       out.add(OffProduct(name: name, kcalPer100g: k, imageUrl: img));
     }
     return out;
