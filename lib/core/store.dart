@@ -59,8 +59,9 @@ class DataStore {
   File get _weight => File('$root/data/weight.json');
   File get _study     => File('$root/data/study_sessions.json');
   File get _paychecks => File('$root/data/paychecks.json');
-  File get _calories  => File('$root/data/calories.json');
-  File get _meals     => File('$root/data/meals.json');
+  File get _calories    => File('$root/data/calories.json');
+  File get _meals       => File('$root/data/meals.json');
+  File get _customFoods => File('$root/data/custom_foods.json');
 
   bool get hasHabits => _habits.existsSync();
 
@@ -247,6 +248,32 @@ class DataStore {
 
   Future<void> saveMeals(List<SavedMeal> meals) =>
       _write(_meals, [for (final m in meals) m.toJson()]);
+
+  Future<List<OffProduct>> loadCustomFoods() async {
+    if (!await _customFoods.exists()) return [];
+    final list = jsonDecode(await _customFoods.readAsString()) as List;
+    return [
+      for (final j in list)
+        OffProduct(
+          name: (j as Map<String, dynamic>)['name'] as String,
+          kcalPer100g: (j['kcal'] as num).toDouble(),
+          isLocal: true,
+          perServing: (j['perServing'] as bool?) ?? false,
+          imageUrl: j['imageUrl'] as String?,
+        ),
+    ];
+  }
+
+  Future<void> saveCustomFood(OffProduct p) async {
+    final existing = await loadCustomFoods();
+    if (existing.any((e) => e.name.toLowerCase() == p.name.toLowerCase())) return;
+    final updated = [...existing, p];
+    await _write(_customFoods, [
+      for (final f in updated)
+        {'name': f.name, 'kcal': f.kcalPer100g, 'perServing': f.perServing,
+          if (f.imageUrl != null) 'imageUrl': f.imageUrl},
+    ]);
+  }
 
   Future<void> saveCalendarCache(String feedId, String ics) async {
     final f = _calendarCache(feedId);

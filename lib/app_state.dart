@@ -148,6 +148,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> saveCustomFood(OffProduct p) async {
+    if (p.isLocal) return; // only save OFF results
+    if (customFoods.any((f) => f.name.toLowerCase() == p.name.toLowerCase())) return;
+    await store.saveCustomFood(p);
+    customFoods = await store.loadCustomFoods();
+    notifyListeners();
+  }
+
   Future<void> addFoodEntries(List<FoodEntry> entries) async {
     foodLog.addAll(entries);
     await store.saveCalories(foodLog);
@@ -178,6 +186,7 @@ class AppState extends ChangeNotifier {
   List<Paycheck> paychecks = [];
   List<FoodEntry> foodLog = [];
   List<SavedMeal> savedMeals = [];
+  List<OffProduct> customFoods = [];
 
   // Habit ordering (names in display order; habits not in list keep auto-sort)
   List<String> _habitOrder = [];
@@ -210,6 +219,7 @@ class AppState extends ChangeNotifier {
       paychecks = await store.loadPaychecks();
       foodLog = await store.loadCalories();
       savedMeals = await store.loadMeals();
+      customFoods = await store.loadCustomFoods();
       if (habits.isEmpty) await importLatest();
       await _loadCalendarCache();
       await refreshLiyals();
@@ -242,6 +252,7 @@ class AppState extends ChangeNotifier {
       paychecks = await store.loadPaychecks();
       foodLog = await store.loadCalories();
       savedMeals = await store.loadMeals();
+      customFoods = await store.loadCustomFoods();
       await refreshCalendar();
     } catch (_) {}
     notifyListeners();

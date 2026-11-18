@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -773,13 +775,22 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     );
   }
 
+  List<OffProduct> _searchLocalWithCustom(String q) {
+    final built = searchLocal(q);
+    final custom = widget.state.customFoods
+        .where((f) => f.name.toLowerCase().contains(q.toLowerCase().trim()))
+        .toList();
+    final builtNames = built.map((f) => f.name.toLowerCase()).toSet();
+    return [...custom.where((f) => !builtNames.contains(f.name.toLowerCase())), ...built];
+  }
+
   void _onSearchChanged(String q) {
     _debounce?.cancel();
     if (q.trim().isEmpty) {
       setState(() { _results = []; _pending = null; _searching = false; });
       return;
     }
-    final local = searchLocal(q);
+    final local = _searchLocalWithCustom(q);
     setState(() { _results = local; _searching = true; });
     _debounce = Timer(const Duration(milliseconds: 300), () => _doSearch(q, local));
   }
@@ -832,6 +843,8 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     final qty = double.tryParse(_qtyCtrl.text.trim());
     if (qty == null || qty <= 0) return;
     final entry = _buildEntry(p, qty);
+    // Save OFF items to local custom foods so they appear instantly next time
+    if (!p.isLocal) unawaited(widget.state.saveCustomFood(p));
     if (_mealMode) {
       setState(() { _mealItems.add(entry); _pending = null; _searchCtrl.clear(); _results = []; });
     } else {
@@ -951,7 +964,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   ),
                   style: const TextStyle(fontSize: 13),
                   onChanged: _onSearchChanged,
-                  onSubmitted: (q) { if (q.trim().isNotEmpty) { _debounce?.cancel(); _doSearch(q, searchLocal(q)); } },
+                  onSubmitted: (q) { if (q.trim().isNotEmpty) { _debounce?.cancel(); _doSearch(q, _searchLocalWithCustom(q)); } },
                 ),
               ),
               const SizedBox(width: 6),
@@ -1495,28 +1508,71 @@ class _MealSection extends StatelessWidget {
   }
 }
 
-class _FoodImage extends StatelessWidget {
+// In-memory image cache keyed by URL.
+final _imgCache = <String, Uint8List>{};
+
+Future<Uint8List?> _fetchImage(String url) async {
+  if (_imgCache.containsKey(url)) return _imgCache[url];
+  try {
+    final client = HttpClient();
+    client.connectionTimeout = const Duration(seconds: 6);
+    final req = await client.getUrl(Uri.parse(url));
+    req.headers.set('User-Agent', 'OrlinApp/1.0');
+    final res = await req.close();
+    if (res.statusCode != 200) { client.close(); return null; }
+    final builder = BytesBuilder();
+    await for (final chunk in res) { builder.add(chunk); }
+    final bytes = builder.takeBytes();
+    client.close();
+    _imgCache[url] = bytes;
+    return bytes;
+  } catch (_) {
+    return null;
+  }
+}
+
+class _FoodImage extends StatefulWidget {
   const _FoodImage({required this.url, required this.size, required this.placeholder});
   final String url;
   final double size;
   final Widget placeholder;
 
   @override
+  State<_FoodImage> createState() => _FoodImageState();
+}
+
+class _FoodImageState extends State<_FoodImage> {
+  Uint8List? _bytes;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(_FoodImage old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url) { _bytes = null; _failed = false; _load(); }
+  }
+
+  void _load() {
+    _fetchImage(widget.url).then((b) {
+      if (!mounted) return;
+      setState(() { _bytes = b; _failed = b == null; });
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (_failed) return widget.placeholder;
+    if (_bytes == null) return Container(width: widget.size, height: widget.size,
+        decoration: BoxDecoration(color: Palette.line, borderRadius: BorderRadius.circular(8)));
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: Image.network(
-        url,
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        headers: const {'User-Agent': 'OrlinApp/1.0'},
-        errorBuilder: (_, __, ___) => placeholder,
-        loadingBuilder: (_, child, event) {
-          if (event == null) return child;
-          return Container(width: size, height: size, color: Palette.line);
-        },
-      ),
+      child: Image.memory(_bytes!, width: widget.size, height: widget.size,
+          fit: BoxFit.cover, errorBuilder: (_, __, ___) => widget.placeholder),
     );
   }
 }
