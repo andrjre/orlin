@@ -12,7 +12,7 @@ class MainFlutterWindow: NSWindow {
 
     self.setFrameAutosaveName("")
     self.isRestorable = false
-    self.collectionBehavior = [.fullScreenPrimary]
+    self.collectionBehavior = [.fullScreenPrimary, .fullScreenAllowsTiling]
 
     if let screen = NSScreen.main {
       self.setFrame(screen.visibleFrame, display: true)
