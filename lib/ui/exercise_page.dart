@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -36,50 +37,59 @@ class _ExercisePageState extends State<ExercisePage> {
     final sel = (lift != null && progress.containsKey(lift)) ? lift : (keys.isEmpty ? null : keys.first);
     final sessions = showAll ? s.gym : s.gym.take(4).toList();
 
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 780),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 28, 24, 40),
-          children: [
-            _CaloriesSection(state: s),
-            const SizedBox(height: 28),
-            const Divider(color: Palette.line),
-            const SizedBox(height: 20),
-            _NextSession(plan: plan, onLog: () => _log(context, plan)),
-            if (sel != null) ...[
-              const SizedBox(height: 20),
-              _Progress(
-                points: progress[sel]!,
-                keys: keys,
-                names: names,
-                selected: sel,
-                onChanged: (k) => setState(() => lift = k),
-              ),
-            ],
-            const SizedBox(height: 28),
-            _WeightSection(state: s),
-            const SizedBox(height: 28),
-            const SectionTitle('Recent sessions'),
-            if (s.gym.isEmpty)
-              const Text('No sessions yet. Log your first one above.', style: TextStyle(color: Palette.muted)),
-            for (final g in sessions)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _SessionTile(key: ValueKey(g.id), session: g, state: s),
-              ),
-            if (s.gym.length > 4)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: () => setState(() => showAll = !showAll),
-                  child: Text(showAll ? 'Show fewer' : 'Show all ${s.gym.length}'),
-                ),
-              ),
-          ],
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // ── Calories (left, wider) ──────────────────────────────────
+        Expanded(
+          flex: 5,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 24, 16, 40),
+            child: _CaloriesPanel(state: s),
+          ),
         ),
-      ),
+        const VerticalDivider(width: 1, color: Palette.line),
+        // ── Exercise (right) ────────────────────────────────────────
+        Expanded(
+          flex: 4,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 24, 24, 40),
+            children: [
+              _NextSession(plan: plan, onLog: () => _log(context, plan)),
+              if (sel != null) ...[
+                const SizedBox(height: 20),
+                _Progress(
+                  points: progress[sel]!,
+                  keys: keys,
+                  names: names,
+                  selected: sel,
+                  onChanged: (k) => setState(() => lift = k),
+                ),
+              ],
+              const SizedBox(height: 24),
+              _WeightSection(state: s),
+              const SizedBox(height: 24),
+              const SectionTitle('Recent sessions'),
+              if (s.gym.isEmpty)
+                const Text('No sessions yet. Log your first one above.',
+                    style: TextStyle(color: Palette.muted)),
+              for (final g in sessions)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _SessionTile(key: ValueKey(g.id), session: g, state: s),
+                ),
+              if (s.gym.length > 4)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => setState(() => showAll = !showAll),
+                    child: Text(showAll ? 'Show fewer' : 'Show all ${s.gym.length}'),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -661,59 +671,127 @@ class _WeightSparkline extends CustomPainter {
   bool shouldRepaint(_WeightSparkline old) => old.entries != entries;
 }
 
-// ═══════════════════════════════════════════════════════════ Calories section
 
-String _ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
+// ═══════════════════════════════════════════════════════════ Calories panel
 
-class _CaloriesSection extends StatelessWidget {
-  const _CaloriesSection({required this.state});
+String _ymd(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+class _CaloriesPanel extends StatefulWidget {
+  const _CaloriesPanel({required this.state});
   final AppState state;
+  @override
+  State<_CaloriesPanel> createState() => _CaloriesPanelState();
+}
+
+class _CaloriesPanelState extends State<_CaloriesPanel> {
+  final _searchCtrl = TextEditingController();
+  final _qtyCtrl    = TextEditingController();
+  List<OffProduct> _results = [];
+  bool _searching = false;
+  OffProduct? _pending;   // selected from search, awaiting qty confirm
+  Timer? _debounce;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _qtyCtrl.dispose();
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String q) {
+    _debounce?.cancel();
+    if (q.trim().isEmpty) {
+      setState(() { _results = []; _pending = null; });
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 500), () => _doSearch(q));
+  }
+
+  Future<void> _doSearch(String q) async {
+    setState(() { _searching = true; _results = []; });
+    final r = await searchFood(q);
+    if (!mounted) return;
+    setState(() { _results = r; _searching = false; });
+  }
+
+  void _selectProduct(OffProduct p) {
+    setState(() {
+      _pending = p;
+      _qtyCtrl.text = '100';
+      _results = [];
+    });
+  }
+
+  Future<void> _confirm() async {
+    final p = _pending;
+    if (p == null) return;
+    final qty = double.tryParse(_qtyCtrl.text.trim());
+    if (qty == null || qty <= 0) return;
+    final entry = FoodEntry(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      date: _ymd(DateTime.now()),
+      name: p.name,
+      kcal: p.kcalPer100g / 100.0,
+      quantity: qty,
+      unit: 'g',
+    );
+    await widget.state.addFoodEntry(entry);
+    setState(() { _pending = null; _searchCtrl.clear(); _results = []; });
+  }
+
+  Future<void> _addManual() async {
+    final name = _searchCtrl.text.trim();
+    final qty = double.tryParse(_qtyCtrl.text.trim());
+    if (name.isEmpty || qty == null || qty <= 0) return;
+    // treat as direct kcal entry
+    final entry = FoodEntry(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      date: _ymd(DateTime.now()),
+      name: name,
+      kcal: qty,
+      quantity: 1.0,
+      unit: 'kcal',
+    );
+    await widget.state.addFoodEntry(entry);
+    setState(() { _searchCtrl.clear(); _qtyCtrl.clear(); _results = []; _pending = null; });
+  }
 
   @override
   Widget build(BuildContext context) {
     final today = _ymd(DateTime.now());
-    final entries = state.foodLog.where((e) => e.date == today).toList();
+    final entries = widget.state.foodLog.where((e) => e.date == today).toList();
     final total = entries.fold(0.0, (s, e) => s + e.total).round();
-
-    // Find goal from "Calories" habit if one exists
-    final calHabit = state.habits.values.where(
-        (h) => h.name.toLowerCase().contains('calori')).firstOrNull;
+    final calHabit = widget.state.habits.values
+        .where((h) => h.name.toLowerCase().contains('calori'))
+        .firstOrNull;
     final goal = calHabit?.goal ?? 0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const SectionTitle('Calories'),
-            const Spacer(),
-            IconButton(
-              icon: const Icon(Icons.add, size: 20, color: Palette.muted),
-              tooltip: 'Log food',
-              onPressed: () => _showAddDialog(context),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
+        // ── Total + progress ──────────────────────────────────────
         Row(
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
           children: [
-            Text('$total', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w700, color: Palette.text)),
-            const SizedBox(width: 6),
+            Text('$total',
+                style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w700, color: Palette.text, height: 1)),
+            const SizedBox(width: 8),
             Text(
               goal > 0 ? '/ ${goal.round()} kcal today' : 'kcal today',
-              style: const TextStyle(fontSize: 14, color: Palette.muted),
+              style: const TextStyle(fontSize: 15, color: Palette.muted),
             ),
           ],
         ),
         if (goal > 0) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child: LinearProgressIndicator(
               value: (total / goal).clamp(0.0, 1.0),
-              minHeight: 4,
+              minHeight: 5,
               backgroundColor: Palette.line,
               valueColor: AlwaysStoppedAnimation(
                 total > goal ? Colors.redAccent : Palette.accent,
@@ -721,32 +799,208 @@ class _CaloriesSection extends StatelessWidget {
             ),
           ),
         ],
-        if (entries.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          _FoodTable(entries: entries, onDelete: (id) => state.deleteFoodEntry(id)),
-        ],
+        const SizedBox(height: 20),
+
+        // ── Food log table ────────────────────────────────────────
+        if (entries.isNotEmpty)
+          _FoodTable(entries: entries, onDelete: widget.state.deleteFoodEntry),
         if (entries.isEmpty)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.only(bottom: 12),
             child: Text('Nothing logged yet today.',
                 style: const TextStyle(fontSize: 13, color: Palette.muted)),
           ),
+
+        const SizedBox(height: 14),
+
+        // ── Search / add ──────────────────────────────────────────
+        Container(
+          decoration: BoxDecoration(
+            color: Palette.panel,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: Palette.line),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Search row
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                child: Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchCtrl,
+                      decoration: InputDecoration(
+                        hintText: _pending == null
+                            ? 'Search food (Open Food Facts)…'
+                            : 'Search another food',
+                        hintStyle: const TextStyle(fontSize: 13, color: Palette.muted),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
+                        prefixIcon: _searching
+                            ? const Padding(
+                                padding: EdgeInsets.only(right: 10),
+                                child: SizedBox(width: 16, height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Palette.muted)),
+                              )
+                            : const Icon(Icons.search, size: 18, color: Palette.muted),
+                        prefixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 0),
+                      ),
+                      style: const TextStyle(fontSize: 13),
+                      onChanged: _onSearchChanged,
+                      onSubmitted: (q) { if (q.trim().isNotEmpty) _doSearch(q); },
+                    ),
+                  ),
+                ]),
+              ),
+
+              // Search results
+              if (_results.isNotEmpty) ...[
+                const Divider(height: 1, color: Palette.line),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 220),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: min(_results.length, 10),
+                    separatorBuilder: (_, __) => const Divider(height: 1, color: Palette.line),
+                    itemBuilder: (_, i) {
+                      final p = _results[i];
+                      return InkWell(
+                        onTap: () => _selectProduct(p),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          child: Row(children: [
+                            Expanded(
+                              child: Text(p.name, style: const TextStyle(fontSize: 13),
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                            Text('${p.kcalPer100g.round()} kcal/100g',
+                                style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                          ]),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+
+              // Pending: selected product, enter quantity
+              if (_pending != null) ...[
+                const Divider(height: 1, color: Palette.line),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(_pending!.name,
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              overflow: TextOverflow.ellipsis),
+                          Text('${_pending!.kcalPer100g.round()} kcal/100g',
+                              style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: 70,
+                      child: TextField(
+                        controller: _qtyCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'g',
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        ),
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        autofocus: true,
+                        onSubmitted: (_) => _confirm(),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    // Live kcal preview
+                    SizedBox(
+                      width: 56,
+                      child: Text(
+                        () {
+                          final q = double.tryParse(_qtyCtrl.text) ?? 0;
+                          final k = (_pending!.kcalPer100g / 100 * q).round();
+                          return k > 0 ? '= $k' : '';
+                        }(),
+                        style: const TextStyle(fontSize: 12, color: Palette.accent, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    FilledButton(
+                      onPressed: _confirm,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(60, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
+                      child: const Text('Add'),
+                    ),
+                    const SizedBox(width: 4),
+                    TextButton(
+                      onPressed: () => setState(() { _pending = null; }),
+                      style: TextButton.styleFrom(minimumSize: const Size(0, 36)),
+                      child: const Text('×'),
+                    ),
+                  ]),
+                ),
+              ],
+
+              // Manual entry footer
+              if (_results.isEmpty && _pending == null && _searchCtrl.text.isNotEmpty && !_searching) ...[
+                const Divider(height: 1, color: Palette.line),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                  child: Row(children: [
+                    Expanded(child: Text('No results for "${_searchCtrl.text}" — add manually:',
+                        style: const TextStyle(fontSize: 12, color: Palette.muted))),
+                    SizedBox(
+                      width: 80,
+                      child: TextField(
+                        controller: _qtyCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'kcal',
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        ),
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        onSubmitted: (_) => _addManual(),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    FilledButton(
+                      onPressed: _addManual,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(60, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
+                      child: const Text('Add'),
+                    ),
+                  ]),
+                ),
+              ],
+            ],
+          ),
+        ),
       ],
     );
-  }
-
-  void _showAddDialog(BuildContext context) {
-    showDialog<void>(context: context, builder: (_) => _AddFoodDialog(state: state));
   }
 }
 
 class _FoodTable extends StatelessWidget {
   const _FoodTable({required this.entries, required this.onDelete});
   final List<FoodEntry> entries;
-  final void Function(String id) onDelete;
+  final Future<void> Function(String id) onDelete;
 
   @override
   Widget build(BuildContext context) {
+    final total = entries.fold(0.0, (s, e) => s + e.total).round();
     return Container(
       decoration: BoxDecoration(
         color: Palette.panel,
@@ -756,31 +1010,35 @@ class _FoodTable extends StatelessWidget {
       child: Column(
         children: [
           _header(),
-          for (var i = 0; i < entries.length; i++) ...[
+          for (final e in entries) ...[
             const Divider(height: 1, color: Palette.line),
-            _row(entries[i]),
+            _row(e),
           ],
+          const Divider(height: 1, color: Palette.line),
+          _totalRow(total),
         ],
       ),
     );
   }
 
   Widget _header() => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
     child: Row(children: [
-      Expanded(child: Text('FOOD', style: const TextStyle(fontSize: 10, letterSpacing: 1.1, color: Palette.muted, fontWeight: FontWeight.w700))),
-      SizedBox(width: 60, child: Text('QTY', textAlign: TextAlign.right, style: const TextStyle(fontSize: 10, letterSpacing: 1.1, color: Palette.muted, fontWeight: FontWeight.w700))),
-      SizedBox(width: 70, child: Text('KCAL', textAlign: TextAlign.right, style: const TextStyle(fontSize: 10, letterSpacing: 1.1, color: Palette.muted, fontWeight: FontWeight.w700))),
+      Expanded(child: Text('FOOD', style: _hdr)),
+      SizedBox(width: 80, child: Text('QUANTITY', textAlign: TextAlign.right, style: _hdr)),
+      SizedBox(width: 70, child: Text('KCAL', textAlign: TextAlign.right, style: _hdr)),
       const SizedBox(width: 32),
     ]),
   );
 
   Widget _row(FoodEntry e) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+    padding: const EdgeInsets.fromLTRB(14, 9, 8, 9),
     child: Row(children: [
       Expanded(child: Text(e.name, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
-      SizedBox(width: 60, child: Text(
-        '${e.quantity % 1 == 0 ? e.quantity.round() : e.quantity.toStringAsFixed(1)} ${e.unit}',
+      SizedBox(width: 80, child: Text(
+        e.unit == 'kcal'
+            ? '—'
+            : '${e.quantity % 1 == 0 ? e.quantity.round() : e.quantity.toStringAsFixed(1)} ${e.unit}',
         textAlign: TextAlign.right,
         style: const TextStyle(fontSize: 12, color: Palette.muted),
       )),
@@ -801,215 +1059,20 @@ class _FoodTable extends StatelessWidget {
       ),
     ]),
   );
-}
 
-// ─────────────────────────────────────────────── Add food dialog
+  Widget _totalRow(int total) => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 9, 8, 9),
+    child: Row(children: [
+      const Expanded(child: Text('Total', style: TextStyle(fontSize: 12, color: Palette.muted))),
+      SizedBox(width: 80, child: const SizedBox()),
+      SizedBox(width: 70, child: Text(
+        '$total',
+        textAlign: TextAlign.right,
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Palette.accent),
+      )),
+      const SizedBox(width: 32),
+    ]),
+  );
 
-class _AddFoodDialog extends StatefulWidget {
-  const _AddFoodDialog({required this.state});
-  final AppState state;
-  @override
-  State<_AddFoodDialog> createState() => _AddFoodDialogState();
-}
-
-class _AddFoodDialogState extends State<_AddFoodDialog> {
-  final _searchCtrl = TextEditingController();
-  final _nameCtrl   = TextEditingController();
-  final _kcalCtrl   = TextEditingController();
-  final _qtyCtrl    = TextEditingController(text: '100');
-  final _unitCtrl   = TextEditingController(text: 'g');
-
-  List<OffProduct> _results = [];
-  bool _searching = false;
-  bool _manual = false;
-  OffProduct? _selected;
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose(); _nameCtrl.dispose();
-    _kcalCtrl.dispose(); _qtyCtrl.dispose(); _unitCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _search(String q) async {
-    if (q.trim().isEmpty) return;
-    setState(() { _searching = true; _results = []; _selected = null; });
-    final r = await searchFood(q);
-    if (!mounted) return;
-    setState(() { _results = r; _searching = false; });
-  }
-
-  void _pick(OffProduct p) {
-    setState(() {
-      _selected = p;
-      _nameCtrl.text = p.name;
-      _kcalCtrl.text = p.kcalPer100g.round().toString();
-      _qtyCtrl.text = '100';
-      _unitCtrl.text = 'g';
-      _manual = true;
-    });
-  }
-
-  Future<void> _save() async {
-    final name = _nameCtrl.text.trim();
-    final kcal = double.tryParse(_kcalCtrl.text.trim());
-    final qty  = double.tryParse(_qtyCtrl.text.trim()) ?? 1.0;
-    final unit = _unitCtrl.text.trim();
-    if (name.isEmpty || kcal == null || kcal <= 0) return;
-
-    // kcal field is per 100g when unit is g/ml, otherwise per serving
-    final kcalPerUnit = (unit == 'g' || unit == 'ml') ? kcal / 100.0 : kcal;
-
-    final entry = FoodEntry(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      date: _ymd(DateTime.now()),
-      name: name,
-      kcal: kcalPerUnit,
-      quantity: qty,
-      unit: unit,
-    );
-    await widget.state.addFoodEntry(entry);
-    if (mounted) Navigator.of(context).pop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Log food'),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (!_manual) ...[
-              Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: _searchCtrl,
-                    decoration: const InputDecoration(hintText: 'Search Open Food Facts…', isDense: true),
-                    onSubmitted: _search,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                _searching
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                    : IconButton(
-                        icon: const Icon(Icons.search, size: 20),
-                        onPressed: () => _search(_searchCtrl.text),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                      ),
-              ]),
-              if (_results.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 200),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Palette.line),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: min(_results.length, 10),
-                    separatorBuilder: (_, __) => const Divider(height: 1, color: Palette.line),
-                    itemBuilder: (_, i) {
-                      final p = _results[i];
-                      return InkWell(
-                        onTap: () => _pick(p),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                          child: Row(children: [
-                            Expanded(child: Text(p.name, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
-                            Text('${p.kcalPer100g.round()} kcal/100g',
-                                style: const TextStyle(fontSize: 11, color: Palette.muted)),
-                          ]),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-              if (!_searching && _results.isEmpty && _searchCtrl.text.isNotEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text('No results. Try manual entry below.',
-                      style: TextStyle(fontSize: 12, color: Palette.muted)),
-                ),
-              const SizedBox(height: 10),
-              TextButton(
-                onPressed: () => setState(() { _manual = true; }),
-                child: const Text('Manual entry'),
-              ),
-            ],
-            if (_manual) ...[
-              if (_selected != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text(_selected!.name,
-                      style: const TextStyle(fontSize: 12, color: Palette.muted)),
-                ),
-              TextField(
-                controller: _nameCtrl,
-                decoration: const InputDecoration(labelText: 'Food name', isDense: true),
-                autofocus: _selected == null,
-              ),
-              const SizedBox(height: 10),
-              Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: _kcalCtrl,
-                    decoration: InputDecoration(
-                      labelText: (_unitCtrl.text == 'g' || _unitCtrl.text == 'ml')
-                          ? 'kcal per 100 ${_unitCtrl.text}' : 'kcal',
-                      isDense: true,
-                    ),
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 70,
-                  child: TextField(
-                    controller: _qtyCtrl,
-                    decoration: const InputDecoration(labelText: 'Qty', isDense: true),
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 60,
-                  child: TextField(
-                    controller: _unitCtrl,
-                    decoration: const InputDecoration(labelText: 'Unit', isDense: true),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                ),
-              ]),
-              const SizedBox(height: 6),
-              Text(
-                () {
-                  final kcal = double.tryParse(_kcalCtrl.text) ?? 0;
-                  final qty = double.tryParse(_qtyCtrl.text) ?? 0;
-                  final unit = _unitCtrl.text.trim();
-                  final total = (unit == 'g' || unit == 'ml')
-                      ? (kcal / 100 * qty).round()
-                      : (kcal * qty).round();
-                  return total > 0 ? '= $total kcal' : '';
-                }(),
-                style: const TextStyle(fontSize: 13, color: Palette.accent, fontWeight: FontWeight.w600),
-              ),
-              if (_selected != null || !_manual)
-                TextButton(
-                  onPressed: () => setState(() { _manual = false; _selected = null; }),
-                  child: const Text('← Back to search'),
-                ),
-            ],
-          ]),
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(onPressed: _save, child: const Text('Add')),
-      ],
-    );
-  }
+  static const _hdr = TextStyle(fontSize: 10, letterSpacing: 1.1, color: Palette.muted, fontWeight: FontWeight.w700);
 }
