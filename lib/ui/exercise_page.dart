@@ -690,11 +690,14 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   final _manNameCtrl   = TextEditingController();
   final _manKcalCtrl   = TextEditingController();
   final _mealNameCtrl  = TextEditingController();
+  final _barcodeCtrl   = TextEditingController();
   List<OffProduct> _results = [];
   bool _searching = false;
   bool _manualMode = false;
   bool _mealMode = false;
-  bool _savingMeal = false;   // show name field
+  bool _barcodeMode = false;
+  bool _savingMeal = false;
+  bool _barcodeSearching = false;
   List<FoodEntry> _mealItems = [];
   OffProduct? _pending;
   Timer? _debounce;
@@ -706,6 +709,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     _manNameCtrl.dispose();
     _manKcalCtrl.dispose();
     _mealNameCtrl.dispose();
+    _barcodeCtrl.dispose();
     _debounce?.cancel();
     super.dispose();
   }
@@ -830,6 +834,20 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
       unit: kv.value.unit,
     )).toList();
     await widget.state.addFoodEntries(entries);
+  }
+
+  Future<void> _lookupBarcode() async {
+    final code = _barcodeCtrl.text.trim();
+    if (code.isEmpty) return;
+    setState(() { _barcodeSearching = true; });
+    final product = await lookupBarcode(code);
+    if (!mounted) return;
+    if (product != null) {
+      _selectProduct(product);
+      setState(() { _barcodeMode = false; _barcodeCtrl.clear(); _barcodeSearching = false; });
+    } else {
+      setState(() { _barcodeSearching = false; });
+    }
   }
 
   Future<void> _addManual() async {
@@ -1084,8 +1102,60 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     ),
                     child: const Text('Meal', style: TextStyle(fontSize: 12)),
                   ),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _barcodeMode = !_barcodeMode;
+                      _barcodeCtrl.clear();
+                    }),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      foregroundColor: _barcodeMode ? Palette.accent : Palette.muted,
+                    ),
+                    child: const Text('Barcode', style: TextStyle(fontSize: 12)),
+                  ),
                 ]),
               ),
+
+              // Barcode lookup panel
+              if (_barcodeMode) ...[
+                const Divider(height: 1, color: Palette.line),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                  child: Row(children: [
+                    const Icon(Icons.qr_code_scanner, size: 18, color: Palette.muted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _barcodeCtrl,
+                        decoration: const InputDecoration(
+                          hintText: 'Type barcode number (EAN/UPC)…',
+                          hintStyle: TextStyle(fontSize: 13, color: Palette.muted),
+                          isDense: true, border: InputBorder.none,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                        style: const TextStyle(fontSize: 13),
+                        keyboardType: TextInputType.number,
+                        autofocus: true,
+                        onSubmitted: (_) => _lookupBarcode(),
+                      ),
+                    ),
+                    if (_barcodeSearching)
+                      const SizedBox(width: 18, height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Palette.muted))
+                    else
+                      TextButton(
+                        onPressed: _lookupBarcode,
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 32),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          foregroundColor: Palette.accent,
+                        ),
+                        child: const Text('Look up', style: TextStyle(fontSize: 12)),
+                      ),
+                  ]),
+                ),
+              ],
 
               // Search results
               if (_results.isNotEmpty) ...[

@@ -616,6 +616,175 @@ const _commonFoods = <OffProduct>[
   OffProduct(name: 'Mass gainer shake (1 serving)',        kcalPer100g: 400, isLocal: true, perServing: true),
   OffProduct(name: 'Creatine (1 tsp, negligible kcal)',    kcalPer100g: 5,   isLocal: true, perServing: true),
   OffProduct(name: 'BCAA powder (1 scoop)',                kcalPer100g: 20,  isLocal: true, perServing: true),
+
+  // ── More vegetables ───────────────────────────────────────────
+  OffProduct(name: 'Brussels sprouts',                     kcalPer100g: 43,  isLocal: true),
+  OffProduct(name: 'Parsnip (roasted)',                    kcalPer100g: 100, isLocal: true),
+  OffProduct(name: 'Beetroot (cooked)',                    kcalPer100g: 44,  isLocal: true),
+  OffProduct(name: 'Artichoke (cooked)',                   kcalPer100g: 47,  isLocal: true),
+  OffProduct(name: 'Pak choi',                             kcalPer100g: 13,  isLocal: true),
+  OffProduct(name: 'Spring onion',                         kcalPer100g: 32,  isLocal: true),
+  OffProduct(name: 'Aubergine',                            kcalPer100g: 25,  isLocal: true),
+  OffProduct(name: 'Turnip',                               kcalPer100g: 28,  isLocal: true),
+  OffProduct(name: 'Radish',                               kcalPer100g: 16,  isLocal: true),
+  OffProduct(name: 'Rocket',                               kcalPer100g: 25,  isLocal: true),
+  OffProduct(name: 'Watercress',                           kcalPer100g: 22,  isLocal: true),
+  OffProduct(name: 'Iceberg lettuce',                      kcalPer100g: 14,  isLocal: true),
+  OffProduct(name: 'Red cabbage',                          kcalPer100g: 31,  isLocal: true),
+  OffProduct(name: 'White cabbage',                        kcalPer100g: 27,  isLocal: true),
+  OffProduct(name: 'Tenderstem broccoli',                  kcalPer100g: 35,  isLocal: true),
+  OffProduct(name: 'Baby spinach',                         kcalPer100g: 23,  isLocal: true),
+  OffProduct(name: 'Sugar snap peas',                      kcalPer100g: 42,  isLocal: true),
+  OffProduct(name: 'Mangetout',                            kcalPer100g: 32,  isLocal: true),
+  OffProduct(name: 'Broad beans',                          kcalPer100g: 48,  isLocal: true),
+  OffProduct(name: 'Swede (mashed)',                       kcalPer100g: 56,  isLocal: true),
+  OffProduct(name: 'Celeriac',                             kcalPer100g: 42,  isLocal: true),
+  OffProduct(name: 'Fennel',                               kcalPer100g: 31,  isLocal: true),
+  OffProduct(name: 'Butterhead lettuce',                   kcalPer100g: 15,  isLocal: true),
+
+  // ── More fruit ────────────────────────────────────────────────
+  OffProduct(name: 'Passion fruit (1)',                    kcalPer100g: 17,  isLocal: true, perServing: true),
+  OffProduct(name: 'Dragon fruit (100g)',                  kcalPer100g: 60,  isLocal: true),
+  OffProduct(name: 'Lychee',                               kcalPer100g: 66,  isLocal: true),
+  OffProduct(name: 'Papaya (100g)',                        kcalPer100g: 43,  isLocal: true),
+  OffProduct(name: 'Guava',                                kcalPer100g: 68,  isLocal: true),
+  OffProduct(name: 'Plum (1)',                             kcalPer100g: 46,  isLocal: true, perServing: true),
+  OffProduct(name: 'Nectarine (1)',                        kcalPer100g: 44,  isLocal: true, perServing: true),
+  OffProduct(name: 'Apricot (1)',                          kcalPer100g: 20,  isLocal: true, perServing: true),
+  OffProduct(name: 'Fig (1 fresh)',                        kcalPer100g: 37,  isLocal: true, perServing: true),
+  OffProduct(name: 'Dates (3)',                            kcalPer100g: 90,  isLocal: true, perServing: true),
+  OffProduct(name: 'Raisins (30g)',                        kcalPer100g: 90,  isLocal: true, perServing: true),
+  OffProduct(name: 'Dried mango (30g)',                    kcalPer100g: 100, isLocal: true, perServing: true),
+  OffProduct(name: 'Prunes (3)',                           kcalPer100g: 60,  isLocal: true, perServing: true),
+  OffProduct(name: 'Cranberries (dried, 30g)',             kcalPer100g: 93,  isLocal: true, perServing: true),
+  OffProduct(name: 'Raspberries',                          kcalPer100g: 52,  isLocal: true),
+  OffProduct(name: 'Blackberries',                         kcalPer100g: 43,  isLocal: true),
+  OffProduct(name: 'Blackcurrants',                        kcalPer100g: 28,  isLocal: true),
+  OffProduct(name: 'Melon (honeydew)',                     kcalPer100g: 36,  isLocal: true),
+  OffProduct(name: 'Cantaloupe melon',                     kcalPer100g: 34,  isLocal: true),
+  OffProduct(name: 'Pomelo',                               kcalPer100g: 38,  isLocal: true),
+  OffProduct(name: 'Tangerine / satsuma (1)',              kcalPer100g: 35,  isLocal: true, perServing: true),
+  OffProduct(name: 'Grapefruit (half)',                    kcalPer100g: 42,  isLocal: true, perServing: true),
+
+  // ── More grains / pulses ──────────────────────────────────────
+  OffProduct(name: 'Bulgur wheat (cooked)',                kcalPer100g: 83,  isLocal: true),
+  OffProduct(name: 'Barley (cooked)',                      kcalPer100g: 123, isLocal: true),
+  OffProduct(name: 'Polenta (cooked)',                     kcalPer100g: 71,  isLocal: true),
+  OffProduct(name: 'Noodles — egg (cooked)',               kcalPer100g: 138, isLocal: true),
+  OffProduct(name: 'Noodles — rice (cooked)',              kcalPer100g: 109, isLocal: true),
+  OffProduct(name: 'Basmati rice (cooked)',                kcalPer100g: 138, isLocal: true),
+  OffProduct(name: 'Jasmine rice (cooked)',                kcalPer100g: 130, isLocal: true),
+  OffProduct(name: 'Black beans (cooked)',                 kcalPer100g: 132, isLocal: true),
+  OffProduct(name: 'Butter beans (cooked)',                kcalPer100g: 103, isLocal: true),
+  OffProduct(name: 'Green lentils (cooked)',               kcalPer100g: 116, isLocal: true),
+  OffProduct(name: 'Red lentils (cooked)',                 kcalPer100g: 100, isLocal: true),
+  OffProduct(name: 'Split peas (cooked)',                  kcalPer100g: 118, isLocal: true),
+
+  // ── More nuts & seeds ─────────────────────────────────────────
+  OffProduct(name: 'Pistachios (30g)',                     kcalPer100g: 170, isLocal: true, perServing: true),
+  OffProduct(name: 'Macadamia nuts (30g)',                 kcalPer100g: 204, isLocal: true, perServing: true),
+  OffProduct(name: 'Hazelnuts (30g)',                      kcalPer100g: 188, isLocal: true, perServing: true),
+  OffProduct(name: 'Pumpkin seeds (30g)',                  kcalPer100g: 160, isLocal: true, perServing: true),
+  OffProduct(name: 'Sunflower seeds (30g)',                kcalPer100g: 174, isLocal: true, perServing: true),
+  OffProduct(name: 'Flaxseeds / linseeds (tbsp)',          kcalPer100g: 55,  isLocal: true, perServing: true),
+  OffProduct(name: 'Chia seeds (tbsp)',                    kcalPer100g: 69,  isLocal: true, perServing: true),
+  OffProduct(name: 'Hemp seeds (3 tbsp)',                  kcalPer100g: 170, isLocal: true, perServing: true),
+  OffProduct(name: 'Almond butter (tbsp)',                 kcalPer100g: 100, isLocal: true, perServing: true),
+  OffProduct(name: 'Cashew butter (tbsp)',                 kcalPer100g: 94,  isLocal: true, perServing: true),
+  OffProduct(name: 'Brazil nuts (30g)',                    kcalPer100g: 196, isLocal: true, perServing: true),
+  OffProduct(name: 'Pecan nuts (30g)',                     kcalPer100g: 207, isLocal: true, perServing: true),
+
+  // ── More seafood ──────────────────────────────────────────────
+  OffProduct(name: 'Crab meat (100g)',                     kcalPer100g: 97,  isLocal: true),
+  OffProduct(name: 'Mussels (cooked)',                     kcalPer100g: 86,  isLocal: true),
+  OffProduct(name: 'Clams (cooked)',                       kcalPer100g: 148, isLocal: true),
+  OffProduct(name: 'Squid / calamari (fried)',             kcalPer100g: 175, isLocal: true),
+  OffProduct(name: 'Lobster (cooked)',                     kcalPer100g: 89,  isLocal: true),
+  OffProduct(name: 'Trout (cooked)',                       kcalPer100g: 190, isLocal: true),
+  OffProduct(name: 'Tuna steak (grilled)',                 kcalPer100g: 184, isLocal: true),
+  OffProduct(name: 'Pollock (cooked)',                     kcalPer100g: 92,  isLocal: true),
+  OffProduct(name: 'Tilapia (cooked)',                     kcalPer100g: 128, isLocal: true),
+
+  // ── Indian breads & extras ────────────────────────────────────
+  OffProduct(name: 'Roti / chapati (1)',                   kcalPer100g: 120, isLocal: true, perServing: true),
+  OffProduct(name: 'Paratha (1)',                          kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Puri (1)',                             kcalPer100g: 100, isLocal: true, perServing: true),
+  OffProduct(name: 'Dosa (1 plain)',                       kcalPer100g: 160, isLocal: true, perServing: true),
+  OffProduct(name: 'Idli (2)',                             kcalPer100g: 100, isLocal: true, perServing: true),
+  OffProduct(name: 'Aloo Gobi (portion)',                  kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Saag Aloo (portion)',                  kcalPer100g: 260, isLocal: true, perServing: true),
+  OffProduct(name: 'Chana Masala (portion)',               kcalPer100g: 290, isLocal: true, perServing: true),
+  OffProduct(name: 'Lamb Vindaloo (restaurant)',           kcalPer100g: 540, isLocal: true, perServing: true),
+  OffProduct(name: 'Fish Curry (restaurant)',              kcalPer100g: 380, isLocal: true, perServing: true),
+  OffProduct(name: 'Bhindi Masala / Okra (portion)',       kcalPer100g: 180, isLocal: true, perServing: true),
+  OffProduct(name: 'Raita (full portion)',                 kcalPer100g: 90,  isLocal: true, perServing: true),
+
+  // ── Korean ────────────────────────────────────────────────────
+  OffProduct(name: 'Bibimbap (bowl)',                      kcalPer100g: 580, isLocal: true, perServing: true),
+  OffProduct(name: 'Korean Fried Chicken (portion)',       kcalPer100g: 520, isLocal: true, perServing: true),
+  OffProduct(name: 'Kimchi (portion)',                     kcalPer100g: 50,  isLocal: true, perServing: true),
+  OffProduct(name: 'Japchae noodles (portion)',            kcalPer100g: 420, isLocal: true, perServing: true),
+  OffProduct(name: 'Bao bun with pork belly (1)',          kcalPer100g: 280, isLocal: true, perServing: true),
+
+  // ── Greek / Mediterranean ─────────────────────────────────────
+  OffProduct(name: 'Moussaka (portion)',                   kcalPer100g: 480, isLocal: true, perServing: true),
+  OffProduct(name: 'Spanakopita (slice)',                  kcalPer100g: 260, isLocal: true, perServing: true),
+  OffProduct(name: 'Greek salad (restaurant)',             kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Souvlaki wrap',                        kcalPer100g: 490, isLocal: true, perServing: true),
+  OffProduct(name: 'Kleftiko — lamb (restaurant)',         kcalPer100g: 580, isLocal: true, perServing: true),
+
+  // ── West African / Caribbean ──────────────────────────────────
+  OffProduct(name: 'Jollof rice (portion)',                kcalPer100g: 380, isLocal: true, perServing: true),
+  OffProduct(name: 'Puff puff (3 pieces)',                 kcalPer100g: 260, isLocal: true, perServing: true),
+  OffProduct(name: 'Suya (skewer, 100g)',                  kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Egusi soup (portion)',                 kcalPer100g: 420, isLocal: true, perServing: true),
+  OffProduct(name: 'Pounded yam (portion)',                kcalPer100g: 330, isLocal: true, perServing: true),
+  OffProduct(name: 'Eba / garri (portion)',                kcalPer100g: 290, isLocal: true, perServing: true),
+  OffProduct(name: 'Jerk chicken (portion)',               kcalPer100g: 360, isLocal: true, perServing: true),
+  OffProduct(name: 'Rice & peas (portion)',                kcalPer100g: 380, isLocal: true, perServing: true),
+  OffProduct(name: 'Plantain (fried, 100g)',               kcalPer100g: 180, isLocal: true),
+  OffProduct(name: 'Scotch bonnet pepper (1)',             kcalPer100g: 5,   isLocal: true, perServing: true),
+
+  // ── Desserts ──────────────────────────────────────────────────
+  OffProduct(name: 'Tiramisu (portion)',                   kcalPer100g: 290, isLocal: true, perServing: true),
+  OffProduct(name: 'Cheesecake (slice)',                   kcalPer100g: 320, isLocal: true, perServing: true),
+  OffProduct(name: 'Chocolate brownie',                    kcalPer100g: 350, isLocal: true, perServing: true),
+  OffProduct(name: 'Sticky toffee pudding (portion)',      kcalPer100g: 380, isLocal: true, perServing: true),
+  OffProduct(name: 'Apple crumble (portion)',              kcalPer100g: 290, isLocal: true, perServing: true),
+  OffProduct(name: 'Chocolate lava cake (1)',              kcalPer100g: 340, isLocal: true, perServing: true),
+  OffProduct(name: 'Crème brûlée (portion)',               kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Panna cotta (portion)',                kcalPer100g: 200, isLocal: true, perServing: true),
+  OffProduct(name: 'Chocolate mousse (portion)',           kcalPer100g: 180, isLocal: true, perServing: true),
+  OffProduct(name: 'Eton mess (portion)',                  kcalPer100g: 260, isLocal: true, perServing: true),
+  OffProduct(name: 'Ice cream sundae (restaurant)',        kcalPer100g: 430, isLocal: true, perServing: true),
+  OffProduct(name: 'Sorbet (2 scoops)',                    kcalPer100g: 140, isLocal: true, perServing: true),
+  OffProduct(name: 'Custard (100ml)',                      kcalPer100g: 100, isLocal: true, perServing: true),
+  OffProduct(name: 'Profiteroles (3)',                     kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Baklava (1 piece)',                    kcalPer100g: 150, isLocal: true, perServing: true),
+  OffProduct(name: 'Churros (portion)',                    kcalPer100g: 290, isLocal: true, perServing: true),
+  OffProduct(name: 'Waffles (2, plain)',                   kcalPer100g: 290, isLocal: true, perServing: true),
+  OffProduct(name: 'Crepe (1, plain)',                     kcalPer100g: 140, isLocal: true, perServing: true),
+
+  // ── Soups ─────────────────────────────────────────────────────
+  OffProduct(name: 'Chicken soup (homemade, bowl)',        kcalPer100g: 180, isLocal: true, perServing: true),
+  OffProduct(name: 'Lentil soup (homemade, bowl)',         kcalPer100g: 210, isLocal: true, perServing: true),
+  OffProduct(name: 'Pho (Vietnamese, bowl)',               kcalPer100g: 420, isLocal: true, perServing: true),
+  OffProduct(name: 'French onion soup (bowl)',             kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Minestrone soup (bowl)',               kcalPer100g: 160, isLocal: true, perServing: true),
+  OffProduct(name: 'Cream of mushroom soup (bowl)',        kcalPer100g: 200, isLocal: true, perServing: true),
+  OffProduct(name: 'Pumpkin soup (bowl)',                  kcalPer100g: 160, isLocal: true, perServing: true),
+
+  // ── Salads ────────────────────────────────────────────────────
+  OffProduct(name: 'Caesar salad (restaurant)',            kcalPer100g: 320, isLocal: true, perServing: true),
+  OffProduct(name: 'Niçoise salad (restaurant)',           kcalPer100g: 280, isLocal: true, perServing: true),
+  OffProduct(name: 'Prawn & avocado salad',               kcalPer100g: 260, isLocal: true, perServing: true),
+  OffProduct(name: 'Chicken Caesar wrap',                  kcalPer100g: 420, isLocal: true, perServing: true),
+
+  // ── Meal prep staples ─────────────────────────────────────────
+  OffProduct(name: 'Turkey mince (cooked, 100g)',          kcalPer100g: 160, isLocal: true),
+  OffProduct(name: 'Chicken breast (batch cooked, 150g)', kcalPer100g: 248, isLocal: true, perServing: true),
+  OffProduct(name: 'Hard boiled egg (1)',                  kcalPer100g: 78,  isLocal: true, perServing: true),
+  OffProduct(name: 'Meal prep rice + chicken (400g box)',  kcalPer100g: 480, isLocal: true, perServing: true),
 ];
 
 class SavedMeal {
@@ -636,6 +805,38 @@ class SavedMeal {
     name: j['name'] as String,
     items: [for (final i in j['items'] as List) FoodEntry.fromJson(i as Map<String, dynamic>)],
   );
+}
+
+Future<OffProduct?> lookupBarcode(String barcode) async {
+  if (barcode.trim().isEmpty) return null;
+  final client = HttpClient();
+  client.connectionTimeout = const Duration(seconds: 8);
+  try {
+    final uri = Uri.https('world.openfoodfacts.org',
+        '/api/v2/product/${barcode.trim()}',
+        {'fields': 'product_name,nutriments,image_thumb_url'});
+    final req = await client.getUrl(uri);
+    req.headers.set('User-Agent', 'OrlinApp/1.0 - open source personal productivity app');
+    final res = await req.close();
+    final body = await res.transform(utf8.decoder).join();
+    final data = jsonDecode(body) as Map<String, dynamic>;
+    if (data['status'] != 1) return null;
+    final p = data['product'] as Map<String, dynamic>?;
+    if (p == null) return null;
+    final name = (p['product_name'] as String?)?.trim() ?? '';
+    if (name.isEmpty) return null;
+    final nut = p['nutriments'] as Map<String, dynamic>?;
+    if (nut == null) return null;
+    final k = (nut['energy-kcal_100g'] as num?)?.toDouble() ??
+              (nut['energy-kcal'] as num?)?.toDouble();
+    if (k == null || k <= 0) return null;
+    final img = p['image_thumb_url'] as String?;
+    return OffProduct(name: name, kcalPer100g: k, imageUrl: img);
+  } catch (_) {
+    return null;
+  } finally {
+    client.close();
+  }
 }
 
 List<OffProduct> searchLocal(String query) {
