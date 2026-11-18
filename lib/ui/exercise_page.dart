@@ -698,6 +698,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   bool _barcodeMode = false;
   bool _savingMeal = false;
   bool _barcodeSearching = false;
+  String? _brandFilter;  // null = all, else OFF brand tag
   List<FoodEntry> _mealItems = [];
   OffProduct? _pending;
   Timer? _debounce;
@@ -745,10 +746,12 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   }
 
   Future<void> _doSearch(String q, List<OffProduct> local) async {
-    final off = await searchFood(q);
+    final off = await searchFood(q, brand: _brandFilter);
     if (!mounted) return;
     final localNames = local.map((f) => f.name.toLowerCase()).toSet();
-    final merged = [...local, ...off.where((p) => !localNames.contains(p.name.toLowerCase()))];
+    // When brand filter is active, skip local results (they're generic, not branded)
+    final base = _brandFilter != null ? <OffProduct>[] : local;
+    final merged = [...base, ...off.where((p) => !localNames.contains(p.name.toLowerCase()))];
     setState(() { _results = merged; _searching = false; });
   }
 
@@ -1117,6 +1120,39 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                 ]),
               ),
 
+              // Brand filter chips
+              const Divider(height: 1, color: Palette.line),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                child: Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final b in const [
+                      ('Sainsbury\'s', 'sainsbury\'s'),
+                      ('Lidl',         'lidl'),
+                      ('Tesco',        'tesco'),
+                      ('Asda',         'asda'),
+                      ('Waitrose',     'waitrose'),
+                      ('M&S',          'marks-spencer'),
+                      ('Aldi',         'aldi'),
+                      ('Co-op',        'the-co-operative'),
+                    ])
+                      _BrandChip(
+                        label: b.$1,
+                        selected: _brandFilter == b.$2,
+                        onTap: () {
+                          setState(() {
+                            _brandFilter = _brandFilter == b.$2 ? null : b.$2;
+                            _results = [];
+                          });
+                          final q = _searchCtrl.text.trim();
+                          if (q.isNotEmpty) _onSearchChanged(q);
+                        },
+                      ),
+                  ],
+                ),
+              ),
+
               // Barcode lookup panel
               if (_barcodeMode) ...[
                 const Divider(height: 1, color: Palette.line),
@@ -1329,6 +1365,39 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _BrandChip extends StatelessWidget {
+  const _BrandChip({required this.label, required this.selected, required this.onTap});
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: selected ? Palette.accent.withValues(alpha: 0.15) : Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? Palette.accent : Palette.line,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            color: selected ? Palette.accent : Palette.muted,
+          ),
+        ),
+      ),
     );
   }
 }

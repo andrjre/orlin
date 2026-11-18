@@ -847,19 +847,21 @@ List<OffProduct> searchLocal(String query) {
       .toList();
 }
 
-Future<List<OffProduct>> searchFood(String query) async {
+Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
   if (query.trim().isEmpty) return [];
   final client = HttpClient();
   client.connectionTimeout = const Duration(seconds: 8);
   try {
-    final uri = Uri.https('world.openfoodfacts.org', '/cgi/search.pl', {
+    final params = <String, String>{
       'search_terms': query.trim(),
       'json': '1',
       'page_size': '50',
-      'fields': 'product_name,nutriments,image_thumb_url,languages_tags',
+      'fields': 'product_name,nutriments,image_thumb_url,languages_tags,brands',
       'sort_by': 'unique_scans_n',
       'lc': 'en',
-    });
+    };
+    if (brand != null) params['brands'] = brand;
+    final uri = Uri.https('world.openfoodfacts.org', '/cgi/search.pl', params);
     final req = await client.getUrl(uri);
     req.headers.set('User-Agent', 'OrlinApp/1.0 - open source personal productivity app');
     final res = await req.close();
@@ -868,9 +870,11 @@ Future<List<OffProduct>> searchFood(String query) async {
     final products = (data['products'] as List?) ?? [];
     final out = <OffProduct>[];
     for (final p in products) {
-      final langs = (p['languages_tags'] as List?)?.cast<String>() ?? [];
-      // Skip products with no English language tag if they have any language tag
-      if (langs.isNotEmpty && !langs.contains('en:english')) continue;
+      // When no brand filter: skip non-English products
+      if (brand == null) {
+        final langs = (p['languages_tags'] as List?)?.cast<String>() ?? [];
+        if (langs.isNotEmpty && !langs.contains('en:english')) continue;
+      }
       final name = (p['product_name'] as String?)?.trim() ?? '';
       if (name.isEmpty) continue;
       final nut = p['nutriments'] as Map<String, dynamic>?;
