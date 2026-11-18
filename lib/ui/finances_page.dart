@@ -62,7 +62,7 @@ class _FinancesPageState extends State<FinancesPage> {
   double _liyalsProfit(AppState s) {
     return s.tracker
         .where((r) =>
-            r.status == 'Delivered' &&
+            r.isSold &&
             r.sold != null &&
             r.sold!.year == _month.year &&
             r.sold!.month == _month.month)
