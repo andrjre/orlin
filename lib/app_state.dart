@@ -101,8 +101,24 @@ class AppState extends ChangeNotifier {
       studySessions.add(StudySession(start: start, minutes: mins));
       studySessions.sort((a, b) => b.start.compareTo(a.start));
       await store.saveStudySessions(studySessions);
+      await _addStudyMinutesToHabit(mins);
     }
     notifyListeners();
+  }
+
+  Future<void> _addStudyMinutesToHabit(int mins) async {
+    try {
+      final today = todayKey;
+      final h = habits.values.firstWhere(
+        (h) => h.name == 'Study',
+        orElse: () => habits.values.firstWhere(
+          (h) => h.unit.toLowerCase() == 'min',
+        ),
+      );
+      final existing = h.entries[today]?.value ?? 0.0;
+      h.entries[today] = HabitEntry(existing + mins);
+      await store.saveHabits(habits);
+    } catch (_) {}
   }
 
   void setStudyCountdownMinutes(int m) {
