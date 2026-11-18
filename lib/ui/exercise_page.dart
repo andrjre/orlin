@@ -801,7 +801,13 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     // Drop stale results if the user typed something different while we were fetching
     if (_searchCtrl.text.trim() != q.trim()) return;
     final localNames = local.map((f) => f.name.toLowerCase()).toSet();
-    final merged = [...local, ...off.where((p) => !localNames.contains(p.name.toLowerCase()))];
+    // Only add OFF results when local has few matches — avoids irrelevant
+    // generic results (e.g. "taco bell" → taco seasoning mix) drowning out
+    // the curated local list.
+    final offExtra = local.length < 4
+        ? off.where((p) => !localNames.contains(p.name.toLowerCase())).take(20).toList()
+        : <OffProduct>[];
+    final merged = [...local, ...offExtra];
     setState(() { _results = merged; _searching = false; });
   }
 
@@ -974,17 +980,6 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     foregroundColor: _manualMode ? Palette.accent : Palette.muted),
                 child: const Text('Manual', style: TextStyle(fontSize: 12)),
-              ),
-              TextButton(
-                onPressed: () => setState(() {
-                  _mealMode = !_mealMode;
-                  if (!_mealMode) { _mealItems = []; _savingMeal = false; _mealNameCtrl.clear(); }
-                  _results = []; _pending = null;
-                }),
-                style: TextButton.styleFrom(minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    foregroundColor: _mealMode ? Palette.accent : Palette.muted),
-                child: const Text('Meal', style: TextStyle(fontSize: 12)),
               ),
               TextButton(
                 onPressed: () => setState(() { _barcodeMode = !_barcodeMode; _barcodeCtrl.clear(); }),
@@ -1404,8 +1399,6 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
           const SizedBox(height: 10),
         ],
 
-        // ── Meal-mode builder search (not tied to a section) ──────
-        if (_mealMode || _manualMode) _searchBox(),
       ],
     );
   }
