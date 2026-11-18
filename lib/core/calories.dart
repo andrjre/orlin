@@ -1173,6 +1173,10 @@ const _commonFoods = <OffProduct>[
   OffProduct(name: 'Taco Bell Beef Quesadilla',              kcalPer100g: 530, isLocal: true, perServing: true),
   OffProduct(name: 'Taco Bell Chicken Loaded Griller',       kcalPer100g: 340, isLocal: true, perServing: true),
   OffProduct(name: 'Taco Bell Steak Quesadilla',             kcalPer100g: 540, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Fries (regular)',              kcalPer100g: 310, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Fries (large)',                kcalPer100g: 480, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Loaded Fries (nacho)',         kcalPer100g: 620, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Loaded Fries (spicy)',         kcalPer100g: 590, isLocal: true, perServing: true),
 
   // ── Full KFC UK menu ──────────────────────────────────────────
   OffProduct(name: 'KFC Bargain Bucket (8 pcs)',              kcalPer100g: 1840,isLocal: true, perServing: true),
