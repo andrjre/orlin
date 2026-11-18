@@ -993,28 +993,27 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
   @override
   Widget build(BuildContext context) {
     final accentOrMuted = _running ? Palette.accent : Palette.text;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        const SectionTitle('Study'),
-        const Spacer(),
-        // mode toggle
-        _ModeToggle(
-          countdown: _countdown,
-          onChanged: (v) => s.setStudyCountdownMode(v),
-        ),
-        const SizedBox(width: 8),
-        // stats button
-        MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            onTap: () => showDialog(context: context, builder: (_) => _StudyStatsDialog(state: s)),
-            child: const Tooltip(
-              message: 'All sessions',
-              child: Icon(Icons.bar_chart, size: 18, color: Palette.muted),
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SectionTitle('Study', trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ModeToggle(
+            countdown: _countdown,
+            onChanged: (v) => s.setStudyCountdownMode(v),
+          ),
+          const SizedBox(width: 8),
+          MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: () => showDialog(context: context, builder: (_) => _StudyStatsDialog(state: s)),
+              child: const Tooltip(
+                message: 'All sessions',
+                child: Icon(Icons.bar_chart, size: 18, color: Palette.muted),
+              ),
             ),
           ),
-        ),
-      ]),
+        ],
+      )),
       const SizedBox(height: 10),
       // countdown target picker (only when countdown mode and not running)
       if (_countdown && !_running) ...[
