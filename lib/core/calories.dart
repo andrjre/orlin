@@ -1177,6 +1177,18 @@ const _commonFoods = <OffProduct>[
   OffProduct(name: 'Taco Bell Fries (large)',                kcalPer100g: 480, isLocal: true, perServing: true),
   OffProduct(name: 'Taco Bell Loaded Fries (nacho)',         kcalPer100g: 620, isLocal: true, perServing: true),
   OffProduct(name: 'Taco Bell Loaded Fries (spicy)',         kcalPer100g: 590, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Slider Crunchwrap (beef)',     kcalPer100g: 290, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Slider Crunchwrap (chicken)',  kcalPer100g: 275, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Crunchwrap Supreme (beef)',    kcalPer100g: 530, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Crunchwrap Supreme (chicken)', kcalPer100g: 505, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Cheesy Double Beef Burrito',   kcalPer100g: 490, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Chips & Cheese Sauce',         kcalPer100g: 480, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Chips & Guac',                 kcalPer100g: 510, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Nacho Cheese Sauce (pot)',     kcalPer100g: 90,  isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Cinnabon Delights x2',         kcalPer100g: 160, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Cinnabon Delights x4',         kcalPer100g: 320, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Mexi Fries (regular)',         kcalPer100g: 290, isLocal: true, perServing: true),
+  OffProduct(name: 'Taco Bell Mexi Fries (large)',           kcalPer100g: 450, isLocal: true, perServing: true),
 
   // ── Full KFC UK menu ──────────────────────────────────────────
   OffProduct(name: 'KFC Bargain Bucket (8 pcs)',              kcalPer100g: 1840,isLocal: true, perServing: true),
