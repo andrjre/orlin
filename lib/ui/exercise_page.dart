@@ -912,6 +912,286 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     }
   }
 
+  Widget _searchBox() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Palette.panel,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Palette.accent.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Search row
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+            child: Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchCtrl,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    hintText: _mealMode
+                        ? 'Add item to meal…'
+                        : _activeMeal != null
+                            ? 'Add to ${_activeMeal == "snack" ? "snacks" : _activeMeal}…'
+                            : 'Search food…',
+                    hintStyle: const TextStyle(fontSize: 13, color: Palette.muted),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.zero,
+                    prefixIcon: _searching
+                        ? const Padding(
+                            padding: EdgeInsets.only(right: 10),
+                            child: SizedBox(width: 16, height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Palette.muted)),
+                          )
+                        : const Icon(Icons.search, size: 18, color: Palette.muted),
+                    prefixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 0),
+                  ),
+                  style: const TextStyle(fontSize: 13),
+                  onChanged: _onSearchChanged,
+                  onSubmitted: (q) { if (q.trim().isNotEmpty) _doSearch(q, searchLocal(q)); },
+                ),
+              ),
+              const SizedBox(width: 6),
+              TextButton(
+                onPressed: () => setState(() { _manualMode = !_manualMode; _results = []; _pending = null; }),
+                style: TextButton.styleFrom(minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    foregroundColor: _manualMode ? Palette.accent : Palette.muted),
+                child: const Text('Manual', style: TextStyle(fontSize: 12)),
+              ),
+              TextButton(
+                onPressed: () => setState(() {
+                  _mealMode = !_mealMode;
+                  if (!_mealMode) { _mealItems = []; _savingMeal = false; _mealNameCtrl.clear(); }
+                  _results = []; _pending = null;
+                }),
+                style: TextButton.styleFrom(minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    foregroundColor: _mealMode ? Palette.accent : Palette.muted),
+                child: const Text('Meal', style: TextStyle(fontSize: 12)),
+              ),
+              TextButton(
+                onPressed: () => setState(() { _barcodeMode = !_barcodeMode; _barcodeCtrl.clear(); }),
+                style: TextButton.styleFrom(minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    foregroundColor: _barcodeMode ? Palette.accent : Palette.muted),
+                child: const Text('Barcode', style: TextStyle(fontSize: 12)),
+              ),
+            ]),
+          ),
+
+          // Brand filter chips
+          const Divider(height: 1, color: Palette.line),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            child: Wrap(
+              spacing: 6,
+              children: [
+                for (final b in const [
+                  ('Sainsbury\'s', 'sainsbury\'s'), ('Lidl', 'lidl'),
+                  ('Tesco', 'tesco'), ('Asda', 'asda'),
+                  ('Waitrose', 'waitrose'), ('M&S', 'marks-spencer'),
+                  ('Aldi', 'aldi'), ('Co-op', 'the-co-operative'),
+                ])
+                  _BrandChip(
+                    label: b.$1,
+                    selected: _brandFilter == b.$2,
+                    onTap: () {
+                      setState(() { _brandFilter = _brandFilter == b.$2 ? null : b.$2; _results = []; });
+                      final q = _searchCtrl.text.trim();
+                      if (q.isNotEmpty) _onSearchChanged(q);
+                    },
+                  ),
+              ],
+            ),
+          ),
+
+          // Barcode lookup
+          if (_barcodeMode) ...[
+            const Divider(height: 1, color: Palette.line),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+              child: Row(children: [
+                const Icon(Icons.qr_code_scanner, size: 18, color: Palette.muted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _barcodeCtrl,
+                    decoration: const InputDecoration(
+                      hintText: 'Type barcode number (EAN/UPC)…',
+                      hintStyle: TextStyle(fontSize: 13, color: Palette.muted),
+                      isDense: true, border: InputBorder.none, contentPadding: EdgeInsets.zero,
+                    ),
+                    style: const TextStyle(fontSize: 13),
+                    keyboardType: TextInputType.number,
+                    onSubmitted: (_) => _lookupBarcode(),
+                  ),
+                ),
+                if (_barcodeSearching)
+                  const SizedBox(width: 18, height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Palette.muted))
+                else
+                  TextButton(
+                    onPressed: _lookupBarcode,
+                    style: TextButton.styleFrom(minimumSize: const Size(0, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        foregroundColor: Palette.accent),
+                    child: const Text('Look up', style: TextStyle(fontSize: 12)),
+                  ),
+              ]),
+            ),
+          ],
+
+          // Search results
+          if (_results.isNotEmpty) ...[
+            const Divider(height: 1, color: Palette.line),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 320),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: _results.length,
+                separatorBuilder: (_, __) => const Divider(height: 1, color: Palette.line),
+                itemBuilder: (_, i) {
+                  final p = _results[i];
+                  return InkWell(
+                    onTap: () => _selectProduct(p),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      child: Row(children: [
+                        p.imageUrl != null
+                            ? _FoodImage(url: p.imageUrl!, size: 44, placeholder: _foodIcon(p))
+                            : _foodIcon(p),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(p.name, style: const TextStyle(fontSize: 13),
+                            overflow: TextOverflow.ellipsis)),
+                        const SizedBox(width: 8),
+                        Text(
+                          p.perServing ? '${p.kcalPer100g.round()} kcal'
+                              : '${p.kcalPer100g.round()} kcal/100g',
+                          style: const TextStyle(fontSize: 11, color: Palette.muted),
+                        ),
+                      ]),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+
+          // Pending: quantity entry
+          if (_pending != null) ...[
+            const Divider(height: 1, color: Palette.line),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(_pending!.name,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                        overflow: TextOverflow.ellipsis),
+                    Text(
+                      _pending!.perServing
+                          ? '${_pending!.kcalPer100g.round()} kcal per serving'
+                          : '${_pending!.kcalPer100g.round()} kcal/100g',
+                      style: const TextStyle(fontSize: 11, color: Palette.muted),
+                    ),
+                  ]),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 70,
+                  child: TextField(
+                    controller: _qtyCtrl,
+                    decoration: InputDecoration(
+                      labelText: _pending!.perServing ? '× qty' : 'g',
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    autofocus: true,
+                    onSubmitted: (_) => _confirm(),
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                SizedBox(
+                  width: 56,
+                  child: Text(() {
+                    final q = double.tryParse(_qtyCtrl.text) ?? 0;
+                    final k = _pending!.perServing
+                        ? (_pending!.kcalPer100g * q).round()
+                        : (_pending!.kcalPer100g / 100 * q).round();
+                    return k > 0 ? '= $k' : '';
+                  }(), style: const TextStyle(fontSize: 12, color: Palette.accent, fontWeight: FontWeight.w600)),
+                ),
+                const SizedBox(width: 4),
+                FilledButton(
+                  onPressed: _confirm,
+                  style: FilledButton.styleFrom(minimumSize: const Size(60, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 14)),
+                  child: Text(_mealMode ? 'Add to meal' : 'Add'),
+                ),
+                const SizedBox(width: 4),
+                TextButton(
+                  onPressed: () => setState(() { _pending = null; }),
+                  style: TextButton.styleFrom(minimumSize: const Size(0, 36)),
+                  child: const Text('×'),
+                ),
+              ]),
+            ),
+          ],
+
+          // Manual entry
+          if (_manualMode) ...[
+            const Divider(height: 1, color: Palette.line),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+              child: Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _manNameCtrl,
+                    decoration: const InputDecoration(
+                      hintText: 'Food name', isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 0, vertical: 6),
+                      border: InputBorder.none,
+                    ),
+                    style: const TextStyle(fontSize: 13),
+                    autofocus: true,
+                    onSubmitted: (_) => _addManual(),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 80,
+                  child: TextField(
+                    controller: _manKcalCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'kcal', isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    onSubmitted: (_) => _addManual(),
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                FilledButton(
+                  onPressed: _addManual,
+                  style: FilledButton.styleFrom(minimumSize: const Size(60, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 14)),
+                  child: Text(_mealMode ? 'Add to meal' : 'Add'),
+                ),
+              ]),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final today = _ymd(DateTime.now());
@@ -973,7 +1253,12 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
             }),
             onDelete: widget.state.deleteFoodEntry,
           ),
-          const SizedBox(height: 8),
+          // Search box appears inline right below the section it belongs to
+          if (_activeMeal == mealKey) ...[
+            const SizedBox(height: 4),
+            _searchBox(),
+          ],
+          const SizedBox(height: 14),
         ],
 
         // Entries with no meal assigned (old data / quick-add)
@@ -1106,325 +1391,8 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
           const SizedBox(height: 10),
         ],
 
-        // ── Search / add (shown when a meal section is open or in special modes) ──
-        if (_activeMeal != null || _mealMode || _manualMode) Container(
-          decoration: BoxDecoration(
-            color: Palette.panel,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: Palette.line),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Search row
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-                child: Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _searchCtrl,
-                      decoration: InputDecoration(
-                        hintText: _mealMode
-                            ? 'Add item to meal…'
-                            : _activeMeal != null
-                                ? 'Add to ${_activeMeal == "snack" ? "snacks" : _activeMeal}…'
-                                : 'Search food…',
-                        hintStyle: const TextStyle(fontSize: 13, color: Palette.muted),
-                        border: InputBorder.none,
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
-                        prefixIcon: _searching
-                            ? const Padding(
-                                padding: EdgeInsets.only(right: 10),
-                                child: SizedBox(width: 16, height: 16,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: Palette.muted)),
-                              )
-                            : const Icon(Icons.search, size: 18, color: Palette.muted),
-                        prefixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 0),
-                      ),
-                      style: const TextStyle(fontSize: 13),
-                      onChanged: _onSearchChanged,
-                      onSubmitted: (q) { if (q.trim().isNotEmpty) _doSearch(q, searchLocal(q)); },
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  TextButton(
-                    onPressed: () => setState(() {
-                      _manualMode = !_manualMode;
-                      _results = []; _pending = null;
-                    }),
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      foregroundColor: _manualMode ? Palette.accent : Palette.muted,
-                    ),
-                    child: const Text('Manual', style: TextStyle(fontSize: 12)),
-                  ),
-                  TextButton(
-                    onPressed: () => setState(() {
-                      _mealMode = !_mealMode;
-                      if (!_mealMode) { _mealItems = []; _savingMeal = false; _mealNameCtrl.clear(); }
-                      _results = []; _pending = null;
-                    }),
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      foregroundColor: _mealMode ? Palette.accent : Palette.muted,
-                    ),
-                    child: const Text('Meal', style: TextStyle(fontSize: 12)),
-                  ),
-                  TextButton(
-                    onPressed: () => setState(() {
-                      _barcodeMode = !_barcodeMode;
-                      _barcodeCtrl.clear();
-                    }),
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      foregroundColor: _barcodeMode ? Palette.accent : Palette.muted,
-                    ),
-                    child: const Text('Barcode', style: TextStyle(fontSize: 12)),
-                  ),
-                ]),
-              ),
-
-              // Brand filter chips
-              const Divider(height: 1, color: Palette.line),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                child: Wrap(
-                  spacing: 6,
-                  children: [
-                    for (final b in const [
-                      ('Sainsbury\'s', 'sainsbury\'s'),
-                      ('Lidl',         'lidl'),
-                      ('Tesco',        'tesco'),
-                      ('Asda',         'asda'),
-                      ('Waitrose',     'waitrose'),
-                      ('M&S',          'marks-spencer'),
-                      ('Aldi',         'aldi'),
-                      ('Co-op',        'the-co-operative'),
-                    ])
-                      _BrandChip(
-                        label: b.$1,
-                        selected: _brandFilter == b.$2,
-                        onTap: () {
-                          setState(() {
-                            _brandFilter = _brandFilter == b.$2 ? null : b.$2;
-                            _results = [];
-                          });
-                          final q = _searchCtrl.text.trim();
-                          if (q.isNotEmpty) _onSearchChanged(q);
-                        },
-                      ),
-                  ],
-                ),
-              ),
-
-              // Barcode lookup panel
-              if (_barcodeMode) ...[
-                const Divider(height: 1, color: Palette.line),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                  child: Row(children: [
-                    const Icon(Icons.qr_code_scanner, size: 18, color: Palette.muted),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: _barcodeCtrl,
-                        decoration: const InputDecoration(
-                          hintText: 'Type barcode number (EAN/UPC)…',
-                          hintStyle: TextStyle(fontSize: 13, color: Palette.muted),
-                          isDense: true, border: InputBorder.none,
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                        style: const TextStyle(fontSize: 13),
-                        keyboardType: TextInputType.number,
-                        autofocus: true,
-                        onSubmitted: (_) => _lookupBarcode(),
-                      ),
-                    ),
-                    if (_barcodeSearching)
-                      const SizedBox(width: 18, height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Palette.muted))
-                    else
-                      TextButton(
-                        onPressed: _lookupBarcode,
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(0, 32),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          foregroundColor: Palette.accent,
-                        ),
-                        child: const Text('Look up', style: TextStyle(fontSize: 12)),
-                      ),
-                  ]),
-                ),
-              ],
-
-              // Search results
-              if (_results.isNotEmpty) ...[
-                const Divider(height: 1, color: Palette.line),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 400),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: _results.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1, color: Palette.line),
-                    itemBuilder: (_, i) {
-                      final p = _results[i];
-                      return InkWell(
-                        onTap: () => _selectProduct(p),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          child: Row(children: [
-                            p.imageUrl != null
-                                ? _FoodImage(
-                                    url: p.imageUrl!,
-                                    size: 44,
-                                    placeholder: _foodIcon(p),
-                                  )
-                                : _foodIcon(p),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(p.name, style: const TextStyle(fontSize: 13),
-                                  overflow: TextOverflow.ellipsis),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              p.perServing
-                                  ? '${p.kcalPer100g.round()} kcal'
-                                  : '${p.kcalPer100g.round()} kcal/100g',
-                              style: const TextStyle(fontSize: 11, color: Palette.muted),
-                            ),
-                          ]),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-
-              // Pending: selected product, enter quantity
-              if (_pending != null) ...[
-                const Divider(height: 1, color: Palette.line),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                  child: Row(children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(_pending!.name,
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                              overflow: TextOverflow.ellipsis),
-                          Text(
-                            _pending!.perServing
-                                ? '${_pending!.kcalPer100g.round()} kcal per serving'
-                                : '${_pending!.kcalPer100g.round()} kcal/100g',
-                            style: const TextStyle(fontSize: 11, color: Palette.muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    SizedBox(
-                      width: 70,
-                      child: TextField(
-                        controller: _qtyCtrl,
-                        decoration: InputDecoration(
-                          labelText: _pending!.perServing ? '× qty' : 'g',
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                        ),
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        autofocus: true,
-                        onSubmitted: (_) => _confirm(),
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    SizedBox(
-                      width: 56,
-                      child: Text(
-                        () {
-                          final q = double.tryParse(_qtyCtrl.text) ?? 0;
-                          final k = _pending!.perServing
-                              ? (_pending!.kcalPer100g * q).round()
-                              : (_pending!.kcalPer100g / 100 * q).round();
-                          return k > 0 ? '= $k' : '';
-                        }(),
-                        style: const TextStyle(fontSize: 12, color: Palette.accent, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    FilledButton(
-                      onPressed: _confirm,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(60, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                      ),
-                      child: Text(_mealMode ? 'Add to meal' : 'Add'),
-                    ),
-                    const SizedBox(width: 4),
-                    TextButton(
-                      onPressed: () => setState(() { _pending = null; }),
-                      style: TextButton.styleFrom(minimumSize: const Size(0, 36)),
-                      child: const Text('×'),
-                    ),
-                  ]),
-                ),
-              ],
-
-              // Manual entry panel
-              if (_manualMode) ...[
-                const Divider(height: 1, color: Palette.line),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                  child: Row(children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _manNameCtrl,
-                        decoration: const InputDecoration(
-                          hintText: 'Food name',
-                          isDense: true,
-                          contentPadding: EdgeInsets.symmetric(horizontal: 0, vertical: 6),
-                          border: InputBorder.none,
-                        ),
-                        style: const TextStyle(fontSize: 13),
-                        autofocus: true,
-                        onSubmitted: (_) => _addManual(),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    SizedBox(
-                      width: 80,
-                      child: TextField(
-                        controller: _manKcalCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'kcal',
-                          isDense: true,
-                          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                        ),
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        onSubmitted: (_) => _addManual(),
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    FilledButton(
-                      onPressed: _addManual,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(60, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                      ),
-                      child: Text(_mealMode ? 'Add to meal' : 'Add'),
-                    ),
-                  ]),
-                ),
-              ],
-            ],
-          ),
-        ),
+        // ── Meal-mode builder search (not tied to a section) ──────
+        if (_mealMode || _manualMode) _searchBox(),
       ],
     );
   }
