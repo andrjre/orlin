@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -787,10 +785,10 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   Future<void> _doSearch(String q, List<OffProduct> local) async {
     final off = await searchFood(q, brand: _brandFilter);
     if (!mounted) return;
+    // Drop stale results if the user typed something different while we were fetching
+    if (_searchCtrl.text.trim() != q.trim()) return;
     final localNames = local.map((f) => f.name.toLowerCase()).toSet();
-    // When brand filter is active, skip local results (they're generic, not branded)
-    final base = _brandFilter != null ? <OffProduct>[] : local;
-    final merged = [...base, ...off.where((p) => !localNames.contains(p.name.toLowerCase()))];
+    final merged = [...local, ...off.where((p) => !localNames.contains(p.name.toLowerCase()))];
     setState(() { _results = merged; _searching = false; });
   }
 
@@ -1401,85 +1399,29 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   }
 }
 
-// In-memory image cache — survives widget rebuilds, cleared on app restart
-final _imgCache = <String, Uint8List>{};
-final _imgFetching = <String, Future<Uint8List?>>{};
-
-Future<Uint8List?> _fetchImageBytes(String url) {
-  if (_imgCache.containsKey(url)) return Future.value(_imgCache[url]);
-  return _imgFetching.putIfAbsent(url, () async {
-    try {
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
-      final req = await client.getUrl(Uri.parse(url));
-      req.headers.set('User-Agent', 'OrlinApp/1.0');
-      final res = await req.close();
-      if (res.statusCode != 200) return null;
-      final chunks = <List<int>>[];
-      await for (final c in res) { chunks.add(c); }
-      final bytes = Uint8List.fromList(chunks.expand((c) => c).toList());
-      _imgCache[url] = bytes;
-      return bytes;
-    } catch (_) {
-      return null;
-    } finally {
-      _imgFetching.remove(url);
-    }
-  });
-}
-
-class _FoodImage extends StatefulWidget {
+class _FoodImage extends StatelessWidget {
   const _FoodImage({required this.url, required this.size, required this.placeholder});
   final String url;
   final double size;
   final Widget placeholder;
-  @override
-  State<_FoodImage> createState() => _FoodImageState();
-}
-
-class _FoodImageState extends State<_FoodImage> {
-  Uint8List? _bytes;
-  bool _loading = true;
-  bool _failed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final cached = _imgCache[widget.url];
-    if (cached != null) {
-      _bytes = cached;
-      _loading = false;
-      return;
-    }
-    _fetchImageBytes(widget.url).then((b) {
-      if (!mounted) return;
-      if (b != null) {
-        setState(() { _bytes = b; _loading = false; });
-      } else {
-        setState(() { _loading = false; _failed = true; });
-      }
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
-    if (_bytes != null) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(6),
-        child: Image.memory(_bytes!, width: widget.size, height: widget.size,
-            fit: BoxFit.cover, gaplessPlayback: true),
-      );
-    }
-    if (_loading) {
-      // Subtle shimmer while fetching
-      return Container(
-        width: widget.size, height: widget.size,
-        decoration: BoxDecoration(
-          color: Palette.line,
-          borderRadius: BorderRadius.circular(6),
-        ),
-      );
-    }
-    return widget.placeholder;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: Image.network(
+        url,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        headers: const {'User-Agent': 'OrlinApp/1.0'},
+        errorBuilder: (_, __, ___) => placeholder,
+        loadingBuilder: (_, child, event) {
+          if (event == null) return child;
+          return Container(width: size, height: size, color: Palette.line);
+        },
+      ),
+    );
   }
 }
 
