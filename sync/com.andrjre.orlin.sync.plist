@@ -9,7 +9,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
-    <string>/Users/andre/Documents/dashboard/sync/mac_to_pi.sh</string>
+    <string>/Users/andre/Documents/orlin/sync/mac_to_pi.sh</string>
   </array>
 
   <!-- Run every 30 seconds -->

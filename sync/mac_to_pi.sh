@@ -6,7 +6,7 @@
 PI_USER="andrjre"                        # change if different
 PI_HOST="raspberrypi.local"         # or IP address e.g. 192.168.1.42
 PI_PATH="/home/andrjre/orlin/data"
-LOCAL="$HOME/Documents/dashboard/data"
+LOCAL="$HOME/Documents/orlin/data"
 
 # Safety: never run --delete against a missing or empty source dir
 if [ ! -d "$LOCAL" ]; then
