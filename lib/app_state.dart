@@ -477,6 +477,20 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setTaskDueDate(Task t, String? dueDate) async {
+    t.dueDate = dueDate;
+    await store.saveTasks(tasks);
+    notifyListeners();
+  }
+
+  Future<void> setHabitMemo(Habit h, String dateKey, String memo) async {
+    final e = h.entries[dateKey];
+    if (e == null) return;
+    h.entries[dateKey] = HabitEntry(e.value, memo);
+    await store.saveHabits(habits);
+    notifyListeners();
+  }
+
   /// Tasks completed on a previous day (not today). Sorted newest first.
   List<Task> get archivedTasks => tasks
       .where((t) => t.done && t.doneOn != todayKey)

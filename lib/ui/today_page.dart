@@ -536,7 +536,7 @@ class _HabitTile extends StatelessWidget {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: editing ? null : () => _primary(context),
-        onLongPress: editing ? null : () => _editMemo(context),
+        onLongPress: (editing || e == null) ? null : () => _editMemo(context),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 260),
           curve: Curves.easeOut,
@@ -657,13 +657,7 @@ class _HabitTile extends StatelessWidget {
     );
     ctl.dispose();
     if (saved == null) return;
-    final current = state.entryOn(habit, dateKey);
-    final newMemo = saved.trim();
-    if (current != null) {
-      habit.entries[dateKey] = HabitEntry(current.value, newMemo);
-      await state.store.saveHabits(state.habits);
-      state.notifyListeners();
-    }
+    await state.setHabitMemo(habit, dateKey, saved.trim());
   }
 }
 
@@ -796,9 +790,7 @@ class _TaskTile extends StatelessWidget {
       lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
     );
     if (d == null) return;
-    task.dueDate = ymd(d);
-    await state.store.saveTasks(state.tasks);
-    state.notifyListeners();
+    await state.setTaskDueDate(task, ymd(d));
   }
 
   static String _fmtDue(String yyyymmdd) {

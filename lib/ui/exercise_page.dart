@@ -1254,9 +1254,9 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
           Wrap(
             spacing: 16,
             children: [
-              if (totalProtein != null) _MacroChip(label: 'P', value: totalProtein!, color: const Color(0xFF4CAF8A)),
-              if (totalFat != null)     _MacroChip(label: 'F', value: totalFat!,     color: const Color(0xFFE08A4A)),
-              if (totalCarbs != null)   _MacroChip(label: 'C', value: totalCarbs!,   color: const Color(0xFF5B8FD4)),
+              if (totalProtein != null) _MacroChip(label: 'P', value: totalProtein, color: const Color(0xFF4CAF8A)),
+              if (totalFat != null)     _MacroChip(label: 'F', value: totalFat,     color: const Color(0xFFE08A4A)),
+              if (totalCarbs != null)   _MacroChip(label: 'C', value: totalCarbs,   color: const Color(0xFF5B8FD4)),
             ],
           ),
         ],

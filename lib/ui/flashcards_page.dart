@@ -694,22 +694,6 @@ class _ForecastRow extends StatelessWidget {
   }
 }
 
-class _StatsRow extends StatelessWidget {
-  const _StatsRow(this.label, this.value, this.color);
-  final String label;
-  final int value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-    child: Row(children: [
-      Text(label, style: const TextStyle(fontSize: 13, color: Palette.text)),
-      const Spacer(),
-      Text('$value', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color)),
-    ]),
-  );
-}
 
 // ── study view ───────────────────────────────────────────────────────────────
 
@@ -1380,7 +1364,7 @@ class _CardDialogState extends State<_CardDialog> {
         if (widget.decks.isNotEmpty) ...[
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
-            value: widget.decks.contains(_deck) ? _deck : '',
+            initialValue: widget.decks.contains(_deck) ? _deck : '',
             decoration: const InputDecoration(labelText: 'Deck', isDense: true),
             items: [
               const DropdownMenuItem(value: '', child: Text('— No deck —')),

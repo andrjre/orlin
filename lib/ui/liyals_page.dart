@@ -806,7 +806,7 @@ class _ListingEditorState extends State<_ListingEditor> {
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: DropdownButtonFormField<String>(
-                value: itemTypes.containsKey(fields['type']) ? fields['type'] : 'other',
+                initialValue: itemTypes.containsKey(fields['type']) ? fields['type'] : 'other',
                 isDense: true,
                 decoration: const InputDecoration(labelText: 'Type', isDense: true),
                 items: [for (final e in itemTypes.entries) DropdownMenuItem(value: e.key, child: Text(e.value.label))],
@@ -816,7 +816,7 @@ class _ListingEditorState extends State<_ListingEditor> {
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: DropdownButtonFormField<String>(
-                value: fields['gender'] == 'women' ? 'women' : 'men',
+                initialValue: fields['gender'] == 'women' ? 'women' : 'men',
                 isDense: true,
                 decoration: const InputDecoration(labelText: 'Gender', isDense: true),
                 items: const [
