@@ -859,10 +859,10 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               if (_results.isNotEmpty) ...[
                 const Divider(height: 1, color: Palette.line),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 220),
+                  constraints: const BoxConstraints(maxHeight: 400),
                   child: ListView.separated(
                     shrinkWrap: true,
-                    itemCount: min(_results.length, 10),
+                    itemCount: _results.length,
                     separatorBuilder: (_, __) => const Divider(height: 1, color: Palette.line),
                     itemBuilder: (_, i) {
                       final p = _results[i];

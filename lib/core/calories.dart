@@ -54,7 +54,7 @@ Future<List<OffProduct>> searchFood(String query) async {
     final uri = Uri.https('world.openfoodfacts.org', '/cgi/search.pl', {
       'search_terms': query.trim(),
       'json': '1',
-      'page_size': '12',
+      'page_size': '50',
       'fields': 'product_name,nutriments',
       'sort_by': 'unique_scans_n',
     });
