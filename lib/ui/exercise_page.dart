@@ -705,6 +705,23 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     super.dispose();
   }
 
+  Widget _foodIcon(OffProduct p) {
+    final icon = p.name.toLowerCase().contains('chicken') || p.name.toLowerCase().contains('kfc') || p.name.toLowerCase().contains("nando")
+        ? Icons.set_meal
+        : p.name.toLowerCase().contains('mcdonald') || p.name.toLowerCase().contains('burger') || p.name.toLowerCase().contains('subway') || p.name.toLowerCase().contains('greggs') || p.name.toLowerCase().contains('domino') || p.name.toLowerCase().contains('pizza')
+            ? Icons.fastfood
+            : p.name.toLowerCase().contains('coffee') || p.name.toLowerCase().contains('latte') || p.name.toLowerCase().contains('starbucks') || p.name.toLowerCase().contains('costa')
+                ? Icons.local_cafe
+                : p.isLocal
+                    ? Icons.eco
+                    : Icons.inventory_2;
+    return Container(
+      width: 36, height: 36,
+      decoration: BoxDecoration(color: Palette.line, borderRadius: BorderRadius.circular(6)),
+      child: Icon(icon, size: 18, color: Palette.muted),
+    );
+  }
+
   void _onSearchChanged(String q) {
     _debounce?.cancel();
     if (q.trim().isEmpty) {
@@ -730,7 +747,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   void _selectProduct(OffProduct p) {
     setState(() {
       _pending = p;
-      _qtyCtrl.text = '100';
+      _qtyCtrl.text = p.perServing ? '1' : '100';
       _results = [];
     });
   }
@@ -740,14 +757,26 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     if (p == null) return;
     final qty = double.tryParse(_qtyCtrl.text.trim());
     if (qty == null || qty <= 0) return;
-    final entry = FoodEntry(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      date: _ymd(DateTime.now()),
-      name: p.name,
-      kcal: p.kcalPer100g / 100.0,
-      quantity: qty,
-      unit: 'g',
-    );
+    final FoodEntry entry;
+    if (p.perServing) {
+      entry = FoodEntry(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        date: _ymd(DateTime.now()),
+        name: p.name,
+        kcal: p.kcalPer100g,  // total kcal per serving
+        quantity: qty,
+        unit: 'serving',
+      );
+    } else {
+      entry = FoodEntry(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        date: _ymd(DateTime.now()),
+        name: p.name,
+        kcal: p.kcalPer100g / 100.0,
+        quantity: qty,
+        unit: 'g',
+      );
+    }
     await widget.state.addFoodEntry(entry);
     setState(() { _pending = null; _searchCtrl.clear(); _results = []; });
   }
@@ -889,14 +918,29 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       return InkWell(
                         onTap: () => _selectProduct(p),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           child: Row(children: [
+                            // Thumbnail
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: p.imageUrl != null
+                                  ? Image.network(p.imageUrl!, width: 36, height: 36,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => _foodIcon(p))
+                                  : _foodIcon(p),
+                            ),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Text(p.name, style: const TextStyle(fontSize: 13),
                                   overflow: TextOverflow.ellipsis),
                             ),
-                            Text('${p.kcalPer100g.round()} kcal/100g',
-                                style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                            const SizedBox(width: 8),
+                            Text(
+                              p.perServing
+                                  ? '${p.kcalPer100g.round()} kcal'
+                                  : '${p.kcalPer100g.round()} kcal/100g',
+                              style: const TextStyle(fontSize: 11, color: Palette.muted),
+                            ),
                           ]),
                         ),
                       );
@@ -918,8 +962,12 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                           Text(_pending!.name,
                               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                               overflow: TextOverflow.ellipsis),
-                          Text('${_pending!.kcalPer100g.round()} kcal/100g',
-                              style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                          Text(
+                            _pending!.perServing
+                                ? '${_pending!.kcalPer100g.round()} kcal per serving'
+                                : '${_pending!.kcalPer100g.round()} kcal/100g',
+                            style: const TextStyle(fontSize: 11, color: Palette.muted),
+                          ),
                         ],
                       ),
                     ),
@@ -928,10 +976,10 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       width: 70,
                       child: TextField(
                         controller: _qtyCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'g',
+                        decoration: InputDecoration(
+                          labelText: _pending!.perServing ? '× qty' : 'g',
                           isDense: true,
-                          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                         ),
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         autofocus: true,
@@ -946,7 +994,9 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       child: Text(
                         () {
                           final q = double.tryParse(_qtyCtrl.text) ?? 0;
-                          final k = (_pending!.kcalPer100g / 100 * q).round();
+                          final k = _pending!.perServing
+                              ? (_pending!.kcalPer100g * q).round()
+                              : (_pending!.kcalPer100g / 100 * q).round();
                           return k > 0 ? '= $k' : '';
                         }(),
                         style: const TextStyle(fontSize: 12, color: Palette.accent, fontWeight: FontWeight.w600),
