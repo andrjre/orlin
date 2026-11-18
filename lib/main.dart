@@ -228,7 +228,7 @@ class _ShellState extends State<Shell> {
   static const _mainDests = [
     (Icons.check_circle_outline, 'Today'),
     (Icons.grid_view_rounded, 'Habits'),
-    (Icons.fitness_center, 'Exercise'),
+    (Icons.fitness_center, 'Health'),
     (Icons.notes_outlined, 'Notes'),
     (Icons.style_outlined, 'Cards'),
     (Icons.calendar_today_outlined, 'Calendar'),

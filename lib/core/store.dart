@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'calories.dart';
 import 'finance.dart';
 import 'flashcard.dart';
 import 'gym.dart';
@@ -58,6 +59,7 @@ class DataStore {
   File get _weight => File('$root/data/weight.json');
   File get _study     => File('$root/data/study_sessions.json');
   File get _paychecks => File('$root/data/paychecks.json');
+  File get _calories  => File('$root/data/calories.json');
 
   bool get hasHabits => _habits.existsSync();
 
@@ -226,6 +228,15 @@ class DataStore {
 
   Future<void> savePaychecks(List<Paycheck> paychecks) =>
       _write(_paychecks, [for (final p in paychecks) p.toJson()]);
+
+  Future<List<FoodEntry>> loadCalories() async {
+    if (!await _calories.exists()) return [];
+    final list = jsonDecode(await _calories.readAsString()) as List;
+    return [for (final j in list) FoodEntry.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveCalories(List<FoodEntry> entries) =>
+      _write(_calories, [for (final e in entries) e.toJson()]);
 
   Future<void> saveCalendarCache(String feedId, String ics) async {
     final f = _calendarCache(feedId);

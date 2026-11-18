@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import 'core/calendar.dart';
+import 'core/calories.dart';
 import 'core/finance.dart';
 import 'core/flashcard.dart';
 import 'core/gym.dart';
@@ -135,6 +136,18 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> addFoodEntry(FoodEntry e) async {
+    foodLog.add(e);
+    await store.saveCalories(foodLog);
+    notifyListeners();
+  }
+
+  Future<void> deleteFoodEntry(String id) async {
+    foodLog.removeWhere((e) => e.id == id);
+    await store.saveCalories(foodLog);
+    notifyListeners();
+  }
+
   // Notes & keywords
   List<Note> notes = [];
   List<Keyword> keywords = [];
@@ -144,6 +157,7 @@ class AppState extends ChangeNotifier {
   List<String> flashcardDecks = [];
   List<WeightEntry> weightEntries = [];
   List<Paycheck> paychecks = [];
+  List<FoodEntry> foodLog = [];
 
   // Habit ordering (names in display order; habits not in list keep auto-sort)
   List<String> _habitOrder = [];
@@ -174,6 +188,7 @@ class AppState extends ChangeNotifier {
       weightEntries = await store.loadWeight();
       studySessions = await store.loadStudySessions();
       paychecks = await store.loadPaychecks();
+      foodLog = await store.loadCalories();
       if (habits.isEmpty) await importLatest();
       await _loadCalendarCache();
       await refreshLiyals();
@@ -204,6 +219,7 @@ class AppState extends ChangeNotifier {
       weightEntries = await store.loadWeight();
       studySessions = await store.loadStudySessions();
       paychecks = await store.loadPaychecks();
+      foodLog = await store.loadCalories();
       await refreshCalendar();
     } catch (_) {}
     notifyListeners();
