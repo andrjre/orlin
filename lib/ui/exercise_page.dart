@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -252,10 +251,25 @@ class _SessionTile extends StatelessWidget {
   final GymSession session;
   final AppState state;
 
+  /// All-time best weight per exercise key across all sessions (inc. this one).
+  Map<String, double> _allTimeBest() {
+    final best = <String, double>{};
+    for (final s in state.gym) {
+      for (final e in s.exercises) {
+        if (e.weight != null) {
+          final prev = best[e.key];
+          if (prev == null || e.weight! > prev) best[e.key] = e.weight!;
+        }
+      }
+    }
+    return best;
+  }
+
   @override
   Widget build(BuildContext context) {
     final g = session;
     final n = g.exercises.length;
+    final best = _allTimeBest();
     return Container(
       decoration: BoxDecoration(
         color: Palette.panel,
@@ -284,6 +298,16 @@ class _SessionTile extends StatelessWidget {
                 child: Row(
                   children: [
                     Expanded(child: Text(e.name, style: const TextStyle(fontSize: 13))),
+                    if (e.weight != null && best[e.key] != null && e.weight! >= best[e.key]!)
+                      Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: Palette.bright.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text('PR', style: TextStyle(fontSize: 10, color: Palette.bright, fontWeight: FontWeight.w700)),
+                      ),
                     Text(e.summary, style: const TextStyle(fontSize: 13, color: Palette.muted)),
                   ],
                 ),
@@ -492,7 +516,8 @@ class _WeightSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final entries = state.weightEntries;
-    final recent = entries.length > 10 ? entries.sublist(entries.length - 10) : entries;
+    final recent = entries.length > 30 ? entries.sublist(entries.length - 30) : entries;
+    final tableEntries = entries.length > 10 ? entries.sublist(entries.length - 10) : entries;
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SectionTitle(
@@ -507,19 +532,18 @@ class _WeightSection extends StatelessWidget {
       if (entries.isEmpty)
         const Text('No weight logged yet.', style: TextStyle(color: Palette.muted, fontSize: 13))
       else ...[
-        // mini sparkline row
+        // 30-day trend chart
         if (recent.length >= 2)
           Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: SizedBox(
-              height: 48,
-              child: CustomPaint(
-                painter: _WeightSparkline(recent),
-                size: Size.infinite,
-              ),
+            padding: const EdgeInsets.only(bottom: 16),
+            child: TimeChart(
+              points: [for (final e in recent) ChartPoint(DateTime.parse(e.date), e.kg)],
+              color: Palette.accent,
+              unit: 'kg',
+              height: 150,
             ),
           ),
-        // table of recent entries
+        // table of last 10 entries
         Container(
           decoration: BoxDecoration(
             color: Palette.panel,
@@ -527,12 +551,12 @@ class _WeightSection extends StatelessWidget {
             border: Border.all(color: Palette.line),
           ),
           child: Column(children: [
-            for (var i = recent.length - 1; i >= 0; i--) ...[
-              if (i < recent.length - 1)
+            for (var i = tableEntries.length - 1; i >= 0; i--) ...[
+              if (i < tableEntries.length - 1)
                 const Divider(height: 1, color: Palette.line),
               _WeightRow(
-                entry: recent[i],
-                onDelete: () => state.deleteWeightEntry(recent[i].date),
+                entry: tableEntries[i],
+                onDelete: () => state.deleteWeightEntry(tableEntries[i].date),
               ),
             ],
           ]),
@@ -628,53 +652,32 @@ class _WeightRow extends StatelessWidget {
   }
 }
 
-class _WeightSparkline extends CustomPainter {
-  const _WeightSparkline(this.entries);
-  final List<WeightEntry> entries;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (entries.length < 2) return;
-    final min = entries.map((e) => e.kg).reduce((a, b) => a < b ? a : b);
-    final max = entries.map((e) => e.kg).reduce((a, b) => a > b ? a : b);
-    final range = (max - min).abs();
-    final span = range < 0.5 ? 1.0 : range * 1.3;
-    final mid = (min + max) / 2;
-
-    double x(int i) => i / (entries.length - 1) * size.width;
-    double y(double kg) => size.height - ((kg - (mid - span / 2)) / span * size.height).clamp(4.0, size.height - 4);
-
-    final path = Path()..moveTo(x(0), y(entries[0].kg));
-    for (var i = 1; i < entries.length; i++) path.lineTo(x(i), y(entries[i].kg));
-
-    canvas.drawPath(path, Paint()
-      ..color = Palette.accent.withValues(alpha: 0.7)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round);
-
-    // dots
-    for (var i = 0; i < entries.length; i++) {
-      canvas.drawCircle(Offset(x(i), y(entries[i].kg)), 3, Paint()..color = Palette.accent);
-    }
-
-    // latest value label
-    final last = entries.last;
-    final tp = TextPainter(
-      text: TextSpan(text: '${last.kg.toStringAsFixed(1)} kg',
-          style: const TextStyle(fontSize: 10, color: Palette.accent, fontWeight: FontWeight.w600)),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, Offset(size.width - tp.width - 2, 0));
-  }
-
-  @override
-  bool shouldRepaint(_WeightSparkline old) => old.entries != entries;
-}
 
 
 // ═══════════════════════════════════════════════════════════ Calories panel
+
+class _MacroChip extends StatelessWidget {
+  const _MacroChip({required this.label, required this.value, required this.color});
+  final String label;
+  final double value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 18, height: 18,
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(4)),
+          child: Center(child: Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color))),
+        ),
+        const SizedBox(width: 4),
+        Text('${value.round()}g', style: const TextStyle(fontSize: 12, color: Palette.muted)),
+      ],
+    );
+  }
+}
 
 String _ymd(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -1211,6 +1214,10 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     final goal = calHabit?.goal ?? 0;
     final meals = widget.state.savedMeals;
 
+    final totalProtein = entries.fold<double?>(null, (s, e) => e.totalProtein != null ? (s ?? 0) + e.totalProtein! : s);
+    final totalFat = entries.fold<double?>(null, (s, e) => e.totalFat != null ? (s ?? 0) + e.totalFat! : s);
+    final totalCarbs = entries.fold<double?>(null, (s, e) => e.totalCarbs != null ? (s ?? 0) + e.totalCarbs! : s);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1240,6 +1247,17 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                 total > goal ? Colors.redAccent : Palette.accent,
               ),
             ),
+          ),
+        ],
+        if (totalProtein != null || totalFat != null || totalCarbs != null) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 16,
+            children: [
+              if (totalProtein != null) _MacroChip(label: 'P', value: totalProtein!, color: const Color(0xFF4CAF8A)),
+              if (totalFat != null)     _MacroChip(label: 'F', value: totalFat!,     color: const Color(0xFFE08A4A)),
+              if (totalCarbs != null)   _MacroChip(label: 'C', value: totalCarbs!,   color: const Color(0xFF5B8FD4)),
+            ],
           ),
         ],
         const SizedBox(height: 20),

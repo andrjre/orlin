@@ -7,6 +7,7 @@ import '../app_state.dart';
 import '../core/listing.dart';
 import '../core/liyals_files.dart';
 import '../core/tracker.dart';
+import 'charts.dart';
 import 'theme.dart';
 import 'tracker_table.dart';
 
@@ -536,6 +537,21 @@ class SalesPage extends StatelessWidget {
                   ],
                 ),
               ),
+              if (monthKeys.length >= 2) ...[
+                const SizedBox(height: 24),
+                const SectionTitle('Profit by month'),
+                TimeChart(
+                  points: [
+                    for (final m in monthKeys.reversed)
+                      ChartPoint(m, byMonth[m]!.fold(0.0, (a, r) => a + (r.profit ?? 0)))
+                  ],
+                  color: Palette.bright,
+                  style: ChartStyle.bars,
+                  unit: '£',
+                  height: 160,
+                  zeroBased: true,
+                ),
+              ],
               const SizedBox(height: 24),
               const SectionTitle('By month'),
               _SummaryTable(
