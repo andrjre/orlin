@@ -719,20 +719,57 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
 
   Widget _foodIcon(OffProduct p) {
     final n = p.name.toLowerCase();
-    final icon = n.contains('jollibee') || n.contains('chickenjoy') || n.contains('jolly')
-        ? Icons.rice_bowl
-        : n.contains('chicken') || n.contains('kfc') || n.contains('nando')
-            ? Icons.set_meal
-            : n.contains('mcdonald') || n.contains('burger') || n.contains('subway') ||
-              n.contains('greggs') || n.contains('domino') || n.contains('pizza')
-                ? Icons.fastfood
-                : n.contains('coffee') || n.contains('latte') || n.contains('starbucks') || n.contains('costa')
-                    ? Icons.local_cafe
-                    : p.isLocal ? Icons.eco : Icons.inventory_2;
+    final IconData icon;
+    final Color bg;
+    if (n.contains('jollibee') || n.contains('chickenjoy') || n.contains('jolly')) {
+      icon = Icons.rice_bowl; bg = const Color(0xFF6B2D2D);
+    } else if (n.contains('beer') || n.contains('wine') || n.contains('vodka') ||
+               n.contains('gin') || n.contains('whisky') || n.contains('cider') ||
+               n.contains('lager') || n.contains('prosecco') || n.contains('guinness') ||
+               n.contains('mojito') || n.contains('aperol') || n.contains('baileys')) {
+      icon = Icons.local_bar; bg = const Color(0xFF3D2B1F);
+    } else if (n.contains('coffee') || n.contains('latte') || n.contains('starbucks') ||
+               n.contains('costa') || n.contains('cappuccino') || n.contains('espresso') ||
+               n.contains('americano') || n.contains('matcha') || n.contains('tim hortons')) {
+      icon = Icons.local_cafe; bg = const Color(0xFF3D2B1F);
+    } else if (n.contains('coca') || n.contains('pepsi') || n.contains('fanta') ||
+               n.contains('sprite') || n.contains('red bull') || n.contains('monster') ||
+               n.contains('lucozade') || n.contains('ribena') || n.contains('juice') ||
+               n.contains('smoothie')) {
+      icon = Icons.local_drink; bg = const Color(0xFF1A3A4A);
+    } else if (n.contains('mcdonald') || n.contains('burger') || n.contains('subway') ||
+               n.contains('greggs') || n.contains('domino') || n.contains('pizza') ||
+               n.contains('five guys') || n.contains('tim hortons') || n.contains('taco') ||
+               n.contains('popeyes') || n.contains('krispy') || n.contains('pret')) {
+      icon = Icons.fastfood; bg = const Color(0xFF3D2800);
+    } else if (n.contains('chicken') || n.contains('kfc') || n.contains('nando') ||
+               n.contains('wagamama') || n.contains('katsu')) {
+      icon = Icons.set_meal; bg = const Color(0xFF2D3A1F);
+    } else if (n.contains('cake') || n.contains('biscuit') || n.contains('chocolate') ||
+               n.contains('sweet') || n.contains('brownie') || n.contains('cookie') ||
+               n.contains('donut') || n.contains('ice cream') || n.contains('dessert') ||
+               n.contains('tiramisu') || n.contains('cheesecake') || n.contains('mars') ||
+               n.contains('kitkat') || n.contains('cadbury') || n.contains('haribo')) {
+      icon = Icons.cake; bg = const Color(0xFF3D1A3D);
+    } else if (n.contains('salad') || n.contains('broccoli') || n.contains('spinach') ||
+               n.contains('kale') || n.contains('lettuce') || n.contains('veg') ||
+               n.contains('carrot') || n.contains('cucumber') || n.contains('tomato') ||
+               n.contains('banana') || n.contains('apple') || n.contains('fruit') ||
+               n.contains('berry') || n.contains('mango')) {
+      icon = Icons.eco; bg = const Color(0xFF1A3A1A);
+    } else if (n.contains('curry') || n.contains('rice') || n.contains('naan') ||
+               n.contains('tikka') || n.contains('biryani') || n.contains('korma') ||
+               n.contains('jollof') || n.contains('ramen') || n.contains('noodle') ||
+               n.contains('sushi') || n.contains('thai') || n.contains('pad')) {
+      icon = Icons.rice_bowl; bg = const Color(0xFF2D2200);
+    } else {
+      icon = p.isLocal ? Icons.eco : Icons.inventory_2;
+      bg = Palette.line;
+    }
     return Container(
-      width: 36, height: 36,
-      decoration: BoxDecoration(color: Palette.line, borderRadius: BorderRadius.circular(6)),
-      child: Icon(icon, size: 18, color: Palette.muted),
+      width: 44, height: 44,
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
+      child: Icon(icon, size: 20, color: Colors.white.withValues(alpha: 0.7)),
     );
   }
 
@@ -1214,7 +1251,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                             p.imageUrl != null
                                 ? _FoodImage(
                                     url: p.imageUrl!,
-                                    size: 36,
+                                    size: 44,
                                     placeholder: _foodIcon(p),
                                   )
                                 : _foodIcon(p),
@@ -1401,15 +1438,25 @@ class _FoodImage extends StatefulWidget {
 
 class _FoodImageState extends State<_FoodImage> {
   Uint8List? _bytes;
-  bool _done = false;
+  bool _loading = true;
+  bool _failed = false;
 
   @override
   void initState() {
     super.initState();
     final cached = _imgCache[widget.url];
-    if (cached != null) { _bytes = cached; _done = true; return; }
+    if (cached != null) {
+      _bytes = cached;
+      _loading = false;
+      return;
+    }
     _fetchImageBytes(widget.url).then((b) {
-      if (mounted) setState(() { _bytes = b; _done = true; });
+      if (!mounted) return;
+      if (b != null) {
+        setState(() { _bytes = b; _loading = false; });
+      } else {
+        setState(() { _loading = false; _failed = true; });
+      }
     });
   }
 
@@ -1418,10 +1465,20 @@ class _FoodImageState extends State<_FoodImage> {
     if (_bytes != null) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(6),
-        child: Image.memory(_bytes!, width: widget.size, height: widget.size, fit: BoxFit.cover),
+        child: Image.memory(_bytes!, width: widget.size, height: widget.size,
+            fit: BoxFit.cover, gaplessPlayback: true),
       );
     }
-    // Show placeholder while loading or on failure
+    if (_loading) {
+      // Subtle shimmer while fetching
+      return Container(
+        width: widget.size, height: widget.size,
+        decoration: BoxDecoration(
+          color: Palette.line,
+          borderRadius: BorderRadius.circular(6),
+        ),
+      );
+    }
     return widget.placeholder;
   }
 }
