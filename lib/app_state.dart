@@ -255,6 +255,8 @@ class AppState extends ChangeNotifier {
       _tasksMtime = await store.tasksFile.exists() ? await store.tasksFile.lastModified() : null;
       _habitsMtime = await store.habitsFile.exists() ? await store.habitsFile.lastModified() : null;
       _watchDataFiles();
+      _startPiSync();
+      unawaited(_pullFromPi());
     } catch (e) {
       error = '$e';
     }
@@ -636,6 +638,51 @@ class AppState extends ChangeNotifier {
         if (changed) notifyListeners();
       } catch (_) {}
     });
+  }
+
+  Timer? _piSyncTimer;
+  static const _piUrl = 'http://raspberrypi.local:8080';
+
+  /// Every 30s: pull tasks (and habits) from the Pi web server and merge
+  /// them locally so tasks added on mobile appear without SSH write-back.
+  void _startPiSync() {
+    _piSyncTimer?.cancel();
+    _piSyncTimer = Timer.periodic(const Duration(seconds: 30), (_) => _pullFromPi());
+  }
+
+  Future<void> _pullFromPi() async {
+    try {
+      final client = HttpClient();
+      client.connectionTimeout = const Duration(seconds: 5);
+      final req = await client.getUrl(Uri.parse('$_piUrl/api/all'));
+      final res = await req.close();
+      if (res.statusCode != 200) { client.close(); return; }
+      final body = await res.transform(const Utf8Decoder()).join();
+      client.close();
+      final data = jsonDecode(body) as Map<String, dynamic>;
+
+      var changed = false;
+
+      // Merge tasks: union by id; Pi adds new ones, Mac keeps doneOn state
+      final piTasks = (data['tasks'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+      if (piTasks.isNotEmpty) {
+        final macById = { for (final t in tasks) t.id: t };
+        // Add Pi tasks not on Mac
+        for (final pt in piTasks) {
+          final id = pt['id']?.toString() ?? '';
+          if (!macById.containsKey(id)) {
+            tasks.insert(0, Task.fromJson(pt));
+            changed = true;
+          }
+        }
+      }
+
+      if (changed) {
+        await store.saveTasks(tasks);
+        _tasksMtime = await store.tasksFile.lastModified();
+        notifyListeners();
+      }
+    } catch (_) {}
   }
 
   /// Every 15s: pick up folder changes (new photos, finished edits) and
@@ -1194,6 +1241,7 @@ class AppState extends ChangeNotifier {
     _calendarTimer?.cancel();
     _studyTimerTick?.cancel();
     _dataWatcher?.cancel();
+    _piSyncTimer?.cancel();
     super.dispose();
   }
 
