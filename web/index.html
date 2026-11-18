@@ -307,6 +307,37 @@ body.modal-open { overflow: hidden; }
 .modal-btn.primary { background: var(--accent); color: var(--bg); }
 .modal-btn.secondary { background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
 
+/* ── study timer ── */
+#sec-study .timer-display {
+  font-size: 48px; font-weight: 200; letter-spacing: -1px;
+  font-variant-numeric: tabular-nums; color: var(--text); line-height: 1;
+  margin: 8px 0;
+}
+#sec-study .timer-display.running { color: var(--accent); }
+.timer-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.timer-btn {
+  background: none; border: 1px solid var(--line); border-radius: 8px;
+  color: var(--muted); font-size: 13px; padding: 7px 16px; cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.timer-btn.primary { border-color: var(--accent); color: var(--accent); }
+.timer-btn:active { opacity: 0.7; }
+.timer-mode-row { display: flex; gap: 6px; margin-bottom: 10px; align-items: center; }
+.mode-pill {
+  background: none; border: 1px solid var(--line); border-radius: 20px;
+  color: var(--muted); font-size: 11px; padding: 3px 10px; cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.mode-pill.active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.countdown-target { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.cd-btn {
+  background: none; border: 1px solid var(--line); border-radius: 4px;
+  color: var(--muted); font-size: 16px; padding: 1px 8px; cursor: pointer; line-height: 1.4;
+}
+.cd-btn:active { border-color: var(--accent); color: var(--accent); }
+.timer-stat { font-size: 11px; color: var(--muted); margin-top: 8px; }
+
 /* ── night overlay ── */
 #night-overlay {
   position: fixed; inset: 0; z-index: 100; background: #000; display: none;
@@ -431,6 +462,25 @@ body.modal-open { overflow: hidden; }
     <div id="tasks-list"></div>
   </section>
 
+  <section class="section" id="sec-study">
+    <div class="section-title">Study</div>
+    <div class="timer-mode-row">
+      <button class="mode-pill active" id="mode-timer"   onclick="setTimerMode('timer')">Timer</button>
+      <button class="mode-pill"        id="mode-countdown" onclick="setTimerMode('countdown')">Countdown</button>
+    </div>
+    <div class="countdown-target" id="cd-target" style="display:none">
+      <button class="cd-btn" onclick="adjTarget(-5)">−</button>
+      <span id="cd-label" style="font-size:13px;min-width:44px;text-align:center"></span>
+      <button class="cd-btn" onclick="adjTarget(5)">+</button>
+    </div>
+    <div class="timer-display" id="timer-display">00:00</div>
+    <div class="timer-controls">
+      <button class="timer-btn primary" id="timer-start-btn" onclick="timerStartPause()">Start</button>
+      <button class="timer-btn" id="timer-stop-btn" onclick="timerStop()" style="display:none">Stop & save</button>
+    </div>
+    <div class="timer-stat" id="timer-stat"></div>
+  </section>
+
   <section class="section" id="sec-calendar">
     <div class="cal-nav-row">
       <span class="section-title">Calendar</span>
@@ -458,7 +508,17 @@ body.modal-open { overflow: hidden; }
 // ── config ────────────────────────────────────────────────────────────────────
 const REFRESH_MS  = 30_000;
 const SYNC_MS     = 300_000; // pull from Mac every 5 min
-const CAL_PALETTE = ['#6B8DF5','#E87070','#72B584','#E5A84A','#B06EC8','#4ECACE','#E87A50','#90A4AE'];
+const CAL_PALETTE_NAMED = [
+  { label: 'Wisteria', hex: '#9681CE' },
+  { label: 'Cobalt',   hex: '#2563EB' },
+  { label: 'Sage',     hex: '#72B584' },
+  { label: 'Pumpkin',  hex: '#E8862A' },
+  { label: 'Teal',     hex: '#00D4FF' },
+  { label: 'Red',      hex: '#E25C5C' },
+  { label: 'Yellow',   hex: '#E2C85C' },
+  { label: 'Grey',     hex: '#BDBDBD' },
+];
+const CAL_PALETTE = CAL_PALETTE_NAMED.map(c => c.hex);
 
 // ── state ─────────────────────────────────────────────────────────────────────
 let habits   = [];
@@ -790,16 +850,24 @@ function renderMonth() {
 function buildColorSwatches() {
   const container = document.getElementById('ev-colors');
   if (!container || container.children.length) return;
-  CAL_PALETTE.forEach((c, i) => {
-    const el = document.createElement('div');
-    el.className = 'color-swatch' + (i === 0 ? ' sel' : '');
-    el.style.background = c;
-    el.onclick = () => {
-      selectedEventColor = c;
+  CAL_PALETTE_NAMED.forEach((entry, i) => {
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer';
+    wrap.title = entry.label;
+    const dot = document.createElement('div');
+    dot.className = 'color-swatch' + (i === 0 ? ' sel' : '');
+    dot.style.background = entry.hex;
+    const lbl = document.createElement('span');
+    lbl.style.cssText = 'font-size:9px;color:var(--muted)';
+    lbl.textContent = entry.label;
+    wrap.onclick = () => {
+      selectedEventColor = entry.hex;
       container.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('sel'));
-      el.classList.add('sel');
+      dot.classList.add('sel');
     };
-    container.appendChild(el);
+    wrap.appendChild(dot);
+    wrap.appendChild(lbl);
+    container.appendChild(wrap);
   });
 }
 
@@ -809,7 +877,7 @@ function showAddEvent() {
   document.getElementById('ev-date').value = todayLocal();
   document.getElementById('ev-start').value = '09:00';
   document.getElementById('ev-end').value = '';
-  selectedEventColor = CAL_PALETTE[0];
+  selectedEventColor = CAL_PALETTE_NAMED[0].hex;
   document.querySelectorAll('.color-swatch').forEach((s, i) => s.classList.toggle('sel', i === 0));
   document.getElementById('modal-overlay').classList.add('open');
   document.body.classList.add('modal-open');
@@ -1151,10 +1219,150 @@ function esc(s) {
     .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
+// ── study timer ───────────────────────────────────────────────────────────────
+let timerMode       = 'timer';    // 'timer' | 'countdown'
+let timerRunning    = false;
+let timerStartedAt  = null;       // Date when timer last started
+let timerAccum      = 0;          // seconds accumulated before this run
+let timerSessionStart = null;     // start of this session (Date)
+let countdownMins   = 25;
+let timerTick       = null;
+
+function _loadTimerState() {
+  try {
+    const s = JSON.parse(localStorage.getItem('orlin_timer') || '{}');
+    timerMode       = s.mode || 'timer';
+    timerAccum      = s.accum || 0;
+    countdownMins   = s.cdMins || 25;
+    if (s.startedAt) {
+      timerStartedAt  = new Date(s.startedAt);
+      timerSessionStart = s.sessionStart ? new Date(s.sessionStart) : timerStartedAt;
+      timerRunning    = true;
+    }
+  } catch {}
+}
+function _saveTimerState() {
+  try {
+    localStorage.setItem('orlin_timer', JSON.stringify({
+      mode: timerMode, accum: timerAccum, cdMins: countdownMins,
+      startedAt: timerRunning && timerStartedAt ? timerStartedAt.toISOString() : null,
+      sessionStart: timerRunning && timerSessionStart ? timerSessionStart.toISOString() : null,
+    }));
+  } catch {}
+}
+function _timerElapsed() {
+  if (!timerRunning || !timerStartedAt) return timerAccum;
+  return timerAccum + Math.floor((Date.now() - timerStartedAt.getTime()) / 1000);
+}
+function _timerDisplay() {
+  const elapsed = _timerElapsed();
+  if (timerMode === 'countdown') {
+    const rem = Math.max(0, countdownMins * 60 - elapsed);
+    const m = String(Math.floor(rem / 60)).padStart(2,'0');
+    const s = String(rem % 60).padStart(2,'0');
+    return `${m}:${s}`;
+  }
+  const h = Math.floor(elapsed / 3600);
+  const m = String(Math.floor((elapsed % 3600) / 60)).padStart(2,'0');
+  const s = String(elapsed % 60).padStart(2,'0');
+  return h > 0 ? `${h}:${m}:${s}` : `${m}:${s}`;
+}
+function renderTimer() {
+  const disp = document.getElementById('timer-display');
+  const startBtn = document.getElementById('timer-start-btn');
+  const stopBtn  = document.getElementById('timer-stop-btn');
+  const statEl   = document.getElementById('timer-stat');
+  const cdTarget = document.getElementById('cd-target');
+  const cdLabel  = document.getElementById('cd-label');
+  if (!disp) return;
+  const elapsed = _timerElapsed();
+  disp.textContent = _timerDisplay();
+  disp.classList.toggle('running', timerRunning);
+  startBtn.textContent = timerRunning ? 'Pause' : (elapsed > 0 ? 'Resume' : 'Start');
+  startBtn.classList.toggle('primary', !timerRunning || elapsed === 0);
+  stopBtn.style.display = elapsed > 0 ? '' : 'none';
+  if (cdLabel) cdLabel.textContent = `${countdownMins} min`;
+  const showTarget = timerMode === 'countdown' && !timerRunning;
+  if (cdTarget) cdTarget.style.display = showTarget ? '' : 'none';
+  // auto-complete countdown
+  if (timerRunning && timerMode === 'countdown' && elapsed >= countdownMins * 60) {
+    _doSave();
+    return;
+  }
+  const mins = Math.floor(elapsed / 60);
+  statEl.textContent = elapsed > 0 ? `${mins} min elapsed` : '';
+}
+function setTimerMode(m) {
+  timerMode = m;
+  document.getElementById('mode-timer').classList.toggle('active', m === 'timer');
+  document.getElementById('mode-countdown').classList.toggle('active', m === 'countdown');
+  _saveTimerState();
+  renderTimer();
+}
+function adjTarget(d) {
+  countdownMins = Math.max(1, Math.min(480, countdownMins + d));
+  _saveTimerState(); renderTimer();
+}
+function timerStartPause() {
+  if (timerRunning) {
+    timerAccum = _timerElapsed();
+    timerStartedAt = null;
+    timerRunning = false;
+    clearInterval(timerTick); timerTick = null;
+  } else {
+    timerStartedAt = new Date();
+    if (!timerSessionStart) timerSessionStart = timerStartedAt;
+    timerRunning = true;
+    timerTick = setInterval(renderTimer, 1000);
+  }
+  _saveTimerState(); renderTimer();
+}
+async function timerStop() {
+  const mins = Math.floor(_timerElapsed() / 60);
+  const sessionStart = timerSessionStart || new Date();
+  _resetTimer();
+  if (mins > 0) {
+    try {
+      await fetch('/api/study/session', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ start: sessionStart.toISOString(), minutes: mins }),
+      });
+    } catch (e) { console.error('study session save error:', e); }
+    document.getElementById('timer-stat').textContent = `Saved ${mins} min session`;
+    setTimeout(() => renderTimer(), 3000);
+  }
+}
+async function _doSave() {
+  clearInterval(timerTick); timerTick = null;
+  timerRunning = false;
+  const mins = countdownMins;
+  const sessionStart = timerSessionStart || new Date();
+  _resetTimer();
+  try {
+    await fetch('/api/study/session', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ start: sessionStart.toISOString(), minutes: mins }),
+    });
+  } catch {}
+  document.getElementById('timer-stat').textContent = `✓ ${mins} min complete — session saved`;
+  setTimeout(() => renderTimer(), 4000);
+}
+function _resetTimer() {
+  clearInterval(timerTick); timerTick = null;
+  timerRunning = false; timerAccum = 0;
+  timerStartedAt = null; timerSessionStart = null;
+  _saveTimerState(); renderTimer();
+}
+
 // ── init ──────────────────────────────────────────────────────────────────────
 loadNight();
+_loadTimerState();
 tickClock();
 renderCalendar();
+renderTimer();
+if (timerRunning) timerTick = setInterval(renderTimer, 1000);
+document.getElementById('mode-timer').classList.toggle('active', timerMode === 'timer');
+document.getElementById('mode-countdown').classList.toggle('active', timerMode === 'countdown');
 setInterval(tickClock, 1000);
 setInterval(checkNight, 60_000);
 checkNight();

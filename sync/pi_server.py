@@ -261,6 +261,15 @@ def _add_habit(name: str, emoji: str, goal: float, unit: str) -> None:
     _sync_file_to_mac('habits.json')
 
 
+def _add_study_session(start: str, minutes: int) -> None:
+    p = DATA_DIR / 'study_sessions.json'
+    sessions: list = json.loads(p.read_text()) if p.exists() else []
+    sessions.append({'start': start, 'minutes': minutes})
+    sessions.sort(key=lambda s: s.get('start', ''), reverse=True)
+    _atomic_write(p, json.dumps(sessions, indent=1, ensure_ascii=False))
+    _sync_file_to_mac('study_sessions.json')
+
+
 def _add_event(title: str, start: str, end: str = '', color: str = '') -> None:
     event_id = str(int(_time.time() * 1000))
     events_path = DATA_DIR / 'events.json'
@@ -457,6 +466,18 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 _add_event(title, start, end, color)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+
+        elif path == '/api/study/session':
+            start2   = body.get('start', '').strip()
+            minutes = body.get('minutes')
+            if not start2 or minutes is None:
+                self._err(400, 'start and minutes required')
+                return
+            try:
+                _add_study_session(start2, int(minutes))
                 self._json({'ok': True})
             except Exception as e:
                 self._err(500, str(e))
