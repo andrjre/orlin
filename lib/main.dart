@@ -232,7 +232,7 @@ class _ShellState extends State<Shell> {
     (Icons.notes_outlined, 'Notes'),
     (Icons.style_outlined, 'Cards'),
     (Icons.calendar_today_outlined, 'Calendar'),
-    (Icons.checkroom, 'Liyals'),
+    (Icons.checkroom, 'Reselling'),
     (Icons.account_balance_wallet_outlined, 'Finances'),
   ];
 

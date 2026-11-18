@@ -262,31 +262,34 @@ class _CalendarPageState extends State<CalendarPage> {
               ],
             ),
           ),
+          actionsAlignment: MainAxisAlignment.spaceBetween,
           actions: [
             TextButton(
               onPressed: () { widget.state.deleteLocalEvent(local.id); Navigator.pop(ctx); },
               child: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
             ),
-            const Spacer(),
-            TextButton(onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
-            OutlinedButton(
-              onPressed: () {
-                final title = titleCtrl.text.trim();
-                if (title.isEmpty) return;
-                final d = DateTime(s0.year, s0.month, s0.day);
-                final ns = d.add(Duration(hours: startTime.hour, minutes: startTime.minute));
-                var ne = d.add(Duration(hours: endTime.hour, minutes: endTime.minute));
-                if (!ne.isAfter(ns)) ne = ns.add(const Duration(hours: 1));
-                local.title = title;
-                local.start = ns;
-                local.end = ne;
-                local.color = pickedColor.toARGB32();
-                widget.state.updateLocalEvent(local);
-                Navigator.pop(ctx);
-              },
-              child: const Text('Save'),
-            ),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              TextButton(onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: () {
+                  final title = titleCtrl.text.trim();
+                  if (title.isEmpty) return;
+                  final d = DateTime(s0.year, s0.month, s0.day);
+                  final ns = d.add(Duration(hours: startTime.hour, minutes: startTime.minute));
+                  var ne = d.add(Duration(hours: endTime.hour, minutes: endTime.minute));
+                  if (!ne.isAfter(ns)) ne = ns.add(const Duration(hours: 1));
+                  local.title = title;
+                  local.start = ns;
+                  local.end = ne;
+                  local.color = pickedColor.toARGB32();
+                  widget.state.updateLocalEvent(local);
+                  Navigator.pop(ctx);
+                },
+                child: const Text('Save'),
+              ),
+            ]),
           ],
         ),
       ),
