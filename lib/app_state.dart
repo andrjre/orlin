@@ -247,6 +247,7 @@ class AppState extends ChangeNotifier {
       customFoods = await store.loadCustomFoods();
       reviewLog = await store.loadReviewLog();
       if (habits.isEmpty) await importLatest();
+      await _syncCaloriesHabit();
       await _loadCalendarCache();
       await refreshLiyals();
       _watchLiyals();
@@ -280,6 +281,7 @@ class AppState extends ChangeNotifier {
       savedMeals = await store.loadMeals();
       customFoods = await store.loadCustomFoods();
       reviewLog = await store.loadReviewLog();
+      await _syncCaloriesHabit();
       await refreshCalendar();
     } catch (_) {}
     notifyListeners();
