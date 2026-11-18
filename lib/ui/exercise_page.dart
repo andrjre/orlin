@@ -859,7 +859,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       ),
                       style: const TextStyle(fontSize: 13),
                       onChanged: _onSearchChanged,
-                      onSubmitted: (q) { if (q.trim().isNotEmpty) _doSearch(q); },
+                      onSubmitted: (q) { if (q.trim().isNotEmpty) _doSearch(q, searchLocal(q)); },
                     ),
                   ),
                   const SizedBox(width: 6),
