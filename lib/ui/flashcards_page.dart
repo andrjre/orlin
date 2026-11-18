@@ -652,23 +652,25 @@ class _StudyViewState extends State<_StudyView> {
     super.dispose();
   }
 
-  void _handleKey(KeyEvent e) {
-    if (e is! KeyDownEvent) return;
+  KeyEventResult _handleKey(FocusNode _, KeyEvent e) {
+    if (e is! KeyDownEvent) return KeyEventResult.ignored;
     final key = e.logicalKey;
     if (key == LogicalKeyboardKey.space) {
       if (!_flipped && _idx < _queue.length) setState(() => _flipped = true);
-      return;
+      return KeyEventResult.handled;
     }
     if (_flipped && _idx < _queue.length) {
-      if (key == LogicalKeyboardKey.digit1) _rate(0);
-      else if (key == LogicalKeyboardKey.digit2) _rate(1);
-      else if (key == LogicalKeyboardKey.digit3) _rate(2);
-      else if (key == LogicalKeyboardKey.digit4) _rate(3);
+      if (key == LogicalKeyboardKey.digit1) { _rate(0); return KeyEventResult.handled; }
+      if (key == LogicalKeyboardKey.digit2) { _rate(1); return KeyEventResult.handled; }
+      if (key == LogicalKeyboardKey.digit3) { _rate(2); return KeyEventResult.handled; }
+      if (key == LogicalKeyboardKey.digit4) { _rate(3); return KeyEventResult.handled; }
     }
-    if ((e.logicalKey == LogicalKeyboardKey.keyZ) &&
+    if (key == LogicalKeyboardKey.keyZ &&
         (HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed)) {
       _undoLast();
+      return KeyEventResult.handled;
     }
+    return KeyEventResult.ignored;
   }
 
   void _undoLast() {
@@ -714,7 +716,7 @@ class _StudyViewState extends State<_StudyView> {
     final card = _queue[_idx];
     final remaining = _queue.length - _idx;
 
-    return KeyboardListener(
+    return Focus(
       focusNode: _focus,
       autofocus: true,
       onKeyEvent: _handleKey,
