@@ -24,7 +24,7 @@ class LocalEvent {
         end: end,
         description: note.isEmpty ? null : note,
         allDay: false,
-        calendarName: 'Orlin',
+        calendarName: '',
         calendarId: 'local',
       );
 
