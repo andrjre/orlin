@@ -11,6 +11,16 @@ import '../app_state.dart';
 import '../core/notes.dart';
 import 'theme.dart';
 
+String _fmtNoteDate(DateTime d) {
+  final now = DateTime.now();
+  if (d.year == now.year && d.month == now.month && d.day == now.day) {
+    final h = d.hour.toString().padLeft(2, '0');
+    final m = d.minute.toString().padLeft(2, '0');
+    return 'Today $h:$m';
+  }
+  return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+}
+
 class _TabEntry {
   _TabEntry({required this.noteId, required this.title, required this.body, this.preview = false});
   final String noteId;
@@ -2104,8 +2114,13 @@ class _NoteRow extends StatelessWidget {
                         color: note.title.isEmpty ? Palette.muted : (selected ? Palette.accent : Palette.text),
                       ),
                     ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _fmtNoteDate(note.created.toLocal()),
+                      style: const TextStyle(fontSize: 10, color: Palette.muted),
+                    ),
                     if (note.body.trim().isNotEmpty) ...[
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 1),
                       Text(
                         note.body.trim().split('\n').first
                             .replaceAll(RegExp(r'^#+\s*'), '')              // heading markers
