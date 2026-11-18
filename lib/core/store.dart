@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'finance.dart';
 import 'flashcard.dart';
 import 'gym.dart';
 import 'local_event.dart';
 import 'models.dart';
 import 'notes.dart';
+import 'study.dart';
 import 'tasks.dart';
 import 'weight.dart';
 
@@ -54,6 +56,8 @@ class DataStore {
   File get _flashcardDecks => File('$root/data/flashcard_decks.json');
   File get _habitOrder => File('$root/data/habit_order.json');
   File get _weight => File('$root/data/weight.json');
+  File get _study     => File('$root/data/study_sessions.json');
+  File get _paychecks => File('$root/data/paychecks.json');
 
   bool get hasHabits => _habits.existsSync();
 
@@ -204,6 +208,24 @@ class DataStore {
 
   Future<void> saveWeight(List<WeightEntry> entries) =>
       _write(_weight, [for (final e in entries) e.toJson()]);
+
+  Future<List<StudySession>> loadStudySessions() async {
+    if (!await _study.exists()) return [];
+    final list = jsonDecode(await _study.readAsString()) as List;
+    return [for (final j in list) StudySession.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveStudySessions(List<StudySession> sessions) =>
+      _write(_study, [for (final s in sessions) s.toJson()]);
+
+  Future<List<Paycheck>> loadPaychecks() async {
+    if (!await _paychecks.exists()) return [];
+    final list = jsonDecode(await _paychecks.readAsString()) as List;
+    return [for (final j in list) Paycheck.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> savePaychecks(List<Paycheck> paychecks) =>
+      _write(_paychecks, [for (final p in paychecks) p.toJson()]);
 
   Future<void> saveCalendarCache(String feedId, String ics) async {
     final f = _calendarCache(feedId);

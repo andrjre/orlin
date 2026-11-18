@@ -59,6 +59,7 @@ class Settings {
     Set<String>? redo,
     Set<String>? pinnedNotes,
     this.cursorGlow = true,
+    this.cexHourlyRate = 0.0,
     List<CalendarFeed>? calendars,
     List<String>? extraFolders,
   })  : archived = archived ?? {'Ordering in'},
@@ -75,6 +76,7 @@ class Settings {
   final Set<String> redo;
   final Set<String> pinnedNotes;
   bool cursorGlow;
+  double cexHourlyRate; // 0 = not set
   List<CalendarFeed> calendars;
   /// Folder names that exist independently of any note (persist even when empty).
   List<String> extraFolders;
@@ -86,6 +88,7 @@ class Settings {
         'redo': redo.toList()..sort(),
         'pinnedNotes': pinnedNotes.toList()..sort(),
         'cursorGlow': cursorGlow,
+        if (cexHourlyRate > 0) 'cexHourlyRate': cexHourlyRate,
         'calendars': [for (final c in calendars) c.toJson()],
         'extraFolders': extraFolders..sort(),
       };
@@ -109,6 +112,7 @@ class Settings {
       redo: {for (final s in (j['redo'] as List? ?? const [])) s as String},
       pinnedNotes: {for (final s in (j['pinnedNotes'] as List? ?? const [])) s as String},
       cursorGlow: (j['cursorGlow'] as bool?) ?? true,
+      cexHourlyRate: (j['cexHourlyRate'] as num?)?.toDouble() ?? 0.0,
       calendars: calendars,
       extraFolders: [for (final s in (j['extraFolders'] as List? ?? const [])) s as String],
     );

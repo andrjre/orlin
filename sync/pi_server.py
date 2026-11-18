@@ -8,6 +8,7 @@ Edit CONFIG below, then:
   python3 pi_server.py 80       # port 80 (needs sudo)
 """
 
+import gzip
 import json
 import os
 import subprocess
@@ -17,6 +18,7 @@ import threading
 import time as _time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from socketserver import ThreadingMixIn
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -101,6 +103,75 @@ def _sync_file_to_mac(rel: str) -> None:
     threading.Thread(target=_run, daemon=True).start()
 
 
+def _merge_habits(pi_habits: list, mac_habits: list) -> list:
+    """Merge habits: Mac is authoritative for metadata; keep any entry from either side."""
+    mac_map = {h.get('name'): h for h in mac_habits}
+    pi_map  = {h.get('name'): h for h in pi_habits}
+    result = []
+    seen = set()
+    for h in mac_habits:
+        name = h.get('name')
+        seen.add(name)
+        pi_h = pi_map.get(name)
+        if pi_h is None:
+            result.append(h)
+            continue
+        mac_entries = h.get('entries', {})
+        pi_entries  = pi_h.get('entries', {})
+        merged = dict(mac_entries)
+        for date, entry in pi_entries.items():
+            if date not in merged:
+                merged[date] = entry
+            else:
+                # Both have this date — keep higher value (safe for check and measure)
+                mac_v = merged[date].get('v', 0)
+                pi_v  = entry.get('v', 0)
+                if pi_v > mac_v:
+                    merged[date] = entry
+        combined = dict(h)
+        combined['entries'] = merged
+        result.append(combined)
+    # Habits that exist only on Pi (created from phone, not yet on Mac)
+    for h in pi_habits:
+        if h.get('name') not in seen:
+            result.append(h)
+    return result
+
+
+def _pull_from_mac() -> str:
+    """Rsync Mac data → Pi data, then merge habits so no phone ticks are lost."""
+    if not MAC_HOST or not MAC_USER or not MAC_DATA:
+        return 'sync disabled (MAC_HOST not set)'
+    # Save Pi's current habits before rsync overwrites them
+    habits_path = DATA_DIR / 'habits.json'
+    pi_habits_before: list = []
+    if habits_path.exists():
+        try:
+            pi_habits_before = json.loads(habits_path.read_text())
+        except Exception:
+            pass
+    src = f'{MAC_USER}@{MAC_HOST}:{MAC_DATA}/'
+    dst = str(DATA_DIR) + '/'
+    try:
+        r = subprocess.run(
+            ['rsync', '-az', '--timeout=15', '--exclude=cache/', src, dst],
+            timeout=20, capture_output=True, text=True,
+        )
+        if r.returncode != 0:
+            return r.stderr.strip() or 'rsync error'
+    except Exception as e:
+        return str(e)
+    # Merge Pi's pre-sync habits back so phone ticks survive
+    if pi_habits_before and habits_path.exists():
+        try:
+            mac_habits = json.loads(habits_path.read_text())
+            merged = _merge_habits(pi_habits_before, mac_habits)
+            _atomic_write(habits_path, json.dumps(merged, indent=1, ensure_ascii=False))
+        except Exception:
+            pass  # merge failed — rsync result still on disk, no data lost
+    return 'ok'
+
+
 def _load_habits() -> list:
     p = DATA_DIR / 'habits.json'
     if not p.exists():
@@ -181,6 +252,15 @@ def _add_task(title: str) -> None:
     _sync_file_to_mac('tasks.json')
 
 
+def _add_habit(name: str, emoji: str, goal: float, unit: str) -> None:
+    habits = _load_habits()
+    if any(h.get('name') == name for h in habits):
+        raise ValueError(f'habit "{name}" already exists')
+    habits.append({'name': name, 'quit': False, 'unit': unit, 'goal': goal, 'emoji': emoji, 'entries': {}})
+    _save_habits(habits)
+    _sync_file_to_mac('habits.json')
+
+
 def _add_event(title: str, start: str, end: str = '', color: str = '') -> None:
     event_id = str(int(_time.time() * 1000))
     events_path = DATA_DIR / 'events.json'
@@ -198,6 +278,10 @@ def _add_event(title: str, start: str, end: str = '', color: str = '') -> None:
     events.append(ev)
     _atomic_write(events_path, json.dumps(events, indent=1, ensure_ascii=False))
     _sync_file_to_mac('events.json')
+
+
+class _ThreadingServer(ThreadingMixIn, HTTPServer):
+    daemon_threads = True
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -229,6 +313,47 @@ class Handler(BaseHTTPRequestHandler):
             self._file(DATA_DIR / rel, _mime(rel))
         elif path == '/api/ping':
             self._json({'ok': True})
+        elif path == '/api/sync':
+            result = _pull_from_mac()
+            self._json({'ok': result == 'ok', 'result': result})
+        elif path == '/api/all':
+            try:
+                def _read(name):
+                    p = DATA_DIR / name
+                    return json.loads(p.read_text()) if p.exists() else None
+                today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+                # Strip habit history — only send today's entry
+                raw_habits = _read('habits.json') or []
+                slim_habits = []
+                for h in raw_habits:
+                    sh = {k: v for k, v in h.items() if k != 'entries'}
+                    entries = h.get('entries', {})
+                    slim_entries = {}
+                    if today in entries:
+                        slim_entries[today] = entries[today]
+                    if entries:
+                        last_key = max(entries.keys())
+                        if last_key != today:
+                            slim_entries[last_key] = entries[last_key]
+                    sh['entries'] = slim_entries
+                    slim_habits.append(sh)
+                # Read iCal cache files
+                cache_dir = DATA_DIR / 'cache'
+                ical_cache = {}
+                if cache_dir.exists():
+                    for f in cache_dir.iterdir():
+                        if f.name.startswith('calendar_') and f.name.endswith('.ics'):
+                            feed_id = f.name[len('calendar_'):-len('.ics')]
+                            ical_cache[feed_id] = f.read_text()
+                self._json({
+                    'habits':   slim_habits,
+                    'tasks':    _read('tasks.json') or [],
+                    'settings': _read('settings.json') or {},
+                    'events':   _read('events.json') or [],
+                    'ical':     ical_cache,
+                })
+            except Exception as e:
+                self._err(500, str(e))
         elif path == '/api/notes':
             notes_dir = DATA_DIR / 'notes'
             if not notes_dir.exists():
@@ -281,6 +406,20 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._err(500, str(e))
 
+        elif path == '/api/task/delete':
+            task_id = body.get('id', '').strip()
+            if not task_id:
+                self._err(400, 'id required')
+                return
+            try:
+                tasks = _load_tasks()
+                tasks = [t for t in tasks if t.get('id') != task_id]
+                _save_tasks(tasks)
+                _sync_file_to_mac('tasks.json')
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+
         elif path == '/api/task/add':
             title = body.get('title', '').strip()
             if not title:
@@ -289,6 +428,22 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 _add_task(title)
                 self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+
+        elif path == '/api/habit/add':
+            name  = body.get('name', '').strip()
+            emoji = body.get('emoji', '').strip()
+            goal  = body.get('goal', 1)
+            unit  = body.get('unit', '').strip()
+            if not name:
+                self._err(400, 'name required')
+                return
+            try:
+                _add_habit(name, emoji, float(goal), unit)
+                self._json({'ok': True})
+            except ValueError as e:
+                self._err(400, str(e))
             except Exception as e:
                 self._err(500, str(e))
 
@@ -318,11 +473,20 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
+    def _accepts_gzip(self) -> bool:
+        return 'gzip' in self.headers.get('Accept-Encoding', '')
+
     def _file(self, p: Path, ct: str) -> None:
         try:
             data = p.read_bytes()
-            self._cors(200)
-            self.send_header('Content-Type', ct)
+            if self._accepts_gzip():
+                data = gzip.compress(data, compresslevel=6)
+                self._cors(200)
+                self.send_header('Content-Type', ct)
+                self.send_header('Content-Encoding', 'gzip')
+            else:
+                self._cors(200)
+                self.send_header('Content-Type', ct)
             self.send_header('Content-Length', str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -331,8 +495,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self, obj: dict, code: int = 200) -> None:
         data = json.dumps(obj).encode()
-        self._cors(code)
-        self.send_header('Content-Type', 'application/json')
+        if self._accepts_gzip():
+            data = gzip.compress(data, compresslevel=6)
+            self._cors(code)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Encoding', 'gzip')
+        else:
+            self._cors(code)
+            self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -359,6 +529,6 @@ if __name__ == '__main__':
     else:
         print(f'  sync  → {MAC_USER}@{MAC_HOST}:{MAC_DATA}')
     try:
-        HTTPServer(('', port), Handler).serve_forever()
+        _ThreadingServer(('', port), Handler).serve_forever()
     except KeyboardInterrupt:
         print('\nstopped')

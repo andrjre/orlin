@@ -9,6 +9,7 @@ import 'core/liyals_files.dart';
 import 'core/store.dart';
 import 'ui/calendar_page.dart';
 import 'ui/exercise_page.dart';
+import 'ui/finances_page.dart';
 import 'ui/flashcards_page.dart';
 import 'ui/habits_page.dart';
 import 'ui/liyals_page.dart';
@@ -232,13 +233,14 @@ class _ShellState extends State<Shell> {
     (Icons.style_outlined, 'Cards'),
     (Icons.calendar_today_outlined, 'Calendar'),
     (Icons.checkroom, 'Liyals'),
+    (Icons.account_balance_wallet_outlined, 'Finances'),
   ];
 
   @override
   Widget build(BuildContext context) {
     final s = widget.state;
     final title = index < _mainDests.length ? _mainDests[index].$2 : 'Settings';
-    final settingsIndex = _mainDests.length;
+    final settingsIndex = _mainDests.length; // 8
 
     return ListenableBuilder(
       listenable: s,
@@ -290,7 +292,8 @@ class _ShellState extends State<Shell> {
       4 => FlashcardsPage(state: s),
       5 => CalendarPage(state: s),
       6 => LiyalsPage(state: s),
-      7 => SettingsPage(state: s),
+      7 => FinancesPage(state: s),
+      8 => SettingsPage(state: s),
       _ => TodayPage(state: s),
     };
   }

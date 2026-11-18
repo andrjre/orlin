@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../core/habit_stats.dart';
 import '../core/models.dart';
+import '../core/study.dart';
 import '../core/suggest.dart';
 import '../core/tasks.dart';
 import 'theme.dart';
@@ -29,8 +30,15 @@ class TodayPage extends StatefulWidget {
 
 class _TodayPageState extends State<TodayPage> {
   bool editing = false;
+  late DateTime _viewDate;
   final _taskCtl = TextEditingController();
   final _taskFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _viewDate = widget.state.today;
+  }
 
   @override
   void dispose() {
@@ -39,12 +47,28 @@ class _TodayPageState extends State<TodayPage> {
     super.dispose();
   }
 
+  String get _viewKey => ymd(_viewDate);
+  bool get _isToday => _viewDate == widget.state.today;
+  DateTime get _tomorrow => widget.state.today.add(const Duration(days: 1));
+
+  String _relativeLabel() {
+    final diff = _viewDate.difference(widget.state.today).inDays;
+    return switch (diff) {
+      0 => '',
+      1 => 'Tomorrow',
+      -1 => 'Yesterday',
+      _ when diff < 0 => '${-diff} days ago',
+      _ => 'In $diff days',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.state;
-    final (done, total) = s.todayProgress;
+    final habits = s.todayHabits;
+    final done = habits.where((h) => isDone(h, s.entryOn(h, _viewKey))).length;
+    final total = habits.length;
     final complete = total > 0 && done == total;
-    final today = s.today;
 
     return LayoutBuilder(builder: (context, constraints) {
       final wide = constraints.maxWidth >= 820;
@@ -62,15 +86,50 @@ class _TodayPageState extends State<TodayPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(_days[today.weekday - 1],
-                            style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w700, color: Palette.text)),
-                        Text('${today.day} ${_fullMonths[today.month - 1]}',
-                            style: const TextStyle(fontSize: 16, color: Palette.muted, letterSpacing: 0.5)),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            _NavArrow(
+                              icon: Icons.chevron_left,
+                              onTap: () => setState(() => _viewDate = _viewDate.subtract(const Duration(days: 1))),
+                            ),
+                            const SizedBox(width: 2),
+                            Text(
+                              _days[_viewDate.weekday - 1],
+                              style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w700, color: Palette.text),
+                            ),
+                            const SizedBox(width: 2),
+                            _NavArrow(
+                              icon: Icons.chevron_right,
+                              onTap: _viewDate.isBefore(_tomorrow)
+                                  ? () => setState(() => _viewDate = _viewDate.add(const Duration(days: 1)))
+                                  : null,
+                            ),
+                          ],
+                        ),
+                        Row(
+                          children: [
+                            Text('${_viewDate.day} ${_fullMonths[_viewDate.month - 1]}',
+                                style: const TextStyle(fontSize: 16, color: Palette.muted, letterSpacing: 0.5)),
+                            if (!_isToday) ...[
+                              const SizedBox(width: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(8),
+                                  color: Palette.accent.withValues(alpha: 0.12),
+                                ),
+                                child: Text(_relativeLabel(),
+                                    style: const TextStyle(fontSize: 11, color: Palette.accent, fontWeight: FontWeight.w600)),
+                              ),
+                            ],
+                          ],
+                        ),
                         const SizedBox(height: 10),
                         Text(
                           complete
                               ? 'Everything done. Enjoy it.'
-                              : '${total - done} left to tick today',
+                              : '${total - done} left to tick${_isToday ? ' today' : ''}',
                           style: TextStyle(fontSize: 13, color: complete ? _gold : Palette.accent, letterSpacing: 0.4),
                         ),
                       ],
@@ -102,11 +161,13 @@ class _TodayPageState extends State<TodayPage> {
               const SizedBox(height: 28),
               SectionTitle(
                 'Habits',
-                trailing: TextButton.icon(
-                  onPressed: () => setState(() => editing = !editing),
-                  icon: Icon(editing ? Icons.check : Icons.tune, size: 16),
-                  label: Text(editing ? 'Done' : 'Manage'),
-                ),
+                trailing: _isToday
+                    ? TextButton.icon(
+                        onPressed: () => setState(() => editing = !editing),
+                        icon: Icon(editing ? Icons.check : Icons.tune, size: 16),
+                        label: Text(editing ? 'Done' : 'Manage'),
+                      )
+                    : null,
               ),
               if (editing)
                 ReorderableListView(
@@ -115,9 +176,9 @@ class _TodayPageState extends State<TodayPage> {
                   buildDefaultDragHandles: false,
                   onReorder: (o, n) => s.reorderHabits(o, n),
                   children: [
-                    for (var i = 0; i < s.todayHabits.length; i++)
+                    for (var i = 0; i < habits.length; i++)
                       Padding(
-                        key: ValueKey(s.todayHabits[i].name),
+                        key: ValueKey(habits[i].name),
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Row(
                           children: [
@@ -131,7 +192,7 @@ class _TodayPageState extends State<TodayPage> {
                                 ),
                               ),
                             ),
-                            Expanded(child: _HabitTile(habit: s.todayHabits[i], state: s, editing: true)),
+                            Expanded(child: _HabitTile(habit: habits[i], state: s, editing: true, dateKey: _viewKey)),
                           ],
                         ),
                       ),
@@ -141,18 +202,18 @@ class _TodayPageState extends State<TodayPage> {
                 LayoutBuilder(builder: (ctx, bc) {
                   final cols = bc.maxWidth >= 440 ? 2 : 1;
                   return Column(children: [
-                    for (var i = 0; i < s.todayHabits.length; i += cols)
+                    for (var i = 0; i < habits.length; i += cols)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(child: _HabitTile(key: ValueKey(s.todayHabits[i].name), habit: s.todayHabits[i], state: s, editing: false)),
+                            Expanded(child: _HabitTile(key: ValueKey(habits[i].name), habit: habits[i], state: s, editing: false, dateKey: _viewKey)),
                             if (cols > 1) ...[
                               const SizedBox(width: 8),
                               Expanded(
-                                child: i + 1 < s.todayHabits.length
-                                    ? _HabitTile(key: ValueKey(s.todayHabits[i + 1].name), habit: s.todayHabits[i + 1], state: s, editing: false)
+                                child: i + 1 < habits.length
+                                    ? _HabitTile(key: ValueKey(habits[i + 1].name), habit: habits[i + 1], state: s, editing: false, dateKey: _viewKey)
                                     : const SizedBox.shrink(),
                               ),
                             ],
@@ -161,7 +222,7 @@ class _TodayPageState extends State<TodayPage> {
                       ),
                   ]);
                 }),
-              if (s.todayHabits.isEmpty)
+              if (habits.isEmpty)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 10),
                   child: Text('No active habits. Add one below.', style: TextStyle(color: Palette.muted)),
@@ -205,7 +266,7 @@ class _TodayPageState extends State<TodayPage> {
               _TaskArchive(state: s),
               if (!wide) ...[
                 const SizedBox(height: 28),
-                _WeekStrip(state: s),
+                _WeekStrip(state: s, viewDate: _viewDate),
                 const SizedBox(height: 20),
                 _GymCard(state: s),
                 const SizedBox(height: 20),
@@ -219,7 +280,7 @@ class _TodayPageState extends State<TodayPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(8, 28, 28, 40),
             children: [
-              _WeekStrip(state: s),
+              _WeekStrip(state: s, viewDate: _viewDate),
               const SizedBox(height: 20),
               _GymCard(state: s),
               const SizedBox(height: 20),
@@ -230,6 +291,29 @@ class _TodayPageState extends State<TodayPage> {
       ],
     );
     });
+  }
+}
+
+// ------------------------------------------------------------------ nav arrow
+
+class _NavArrow extends StatelessWidget {
+  const _NavArrow({required this.icon, this.onTap});
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+          child: Icon(icon, size: 22, color: enabled ? Palette.muted : Palette.muted.withValues(alpha: 0.25)),
+        ),
+      ),
+    );
   }
 }
 
@@ -409,11 +493,12 @@ class _CheckOrbState extends State<CheckOrb> with SingleTickerProviderStateMixin
 // ------------------------------------------------------------------ habit tile
 
 class _HabitTile extends StatelessWidget {
-  const _HabitTile({super.key, required this.habit, required this.state, required this.editing});
+  const _HabitTile({super.key, required this.habit, required this.state, required this.editing, required this.dateKey});
 
   final Habit habit;
   final AppState state;
   final bool editing;
+  final String dateKey;
 
   double get _step {
     if (habit.kind == HabitKind.time) return 15;
@@ -425,7 +510,7 @@ class _HabitTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final h = habit;
     final color = habitTone(h);
-    final e = state.entryToday(h);
+    final e = state.entryOn(h, dateKey);
     final done = isDone(h, e);
     final value = e?.value ?? 0;
     final streak = currentStreak(h, state.today);
@@ -509,8 +594,8 @@ class _HabitTile extends StatelessWidget {
                   child: Text('${streak}d', style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w700)),
                 ),
               if (!editing && hasGoal) ...[
-                _StepButton(icon: Icons.remove, onTap: () => state.stepToday(h, -_step)),
-                _StepButton(icon: Icons.add, onTap: () => state.stepToday(h, _step)),
+                _StepButton(icon: Icons.remove, onTap: () => state.stepOn(h, -_step, dateKey)),
+                _StepButton(icon: Icons.add, onTap: () => state.stepOn(h, _step, dateKey)),
               ],
               if (editing)
                 TextButton.icon(
@@ -530,11 +615,11 @@ class _HabitTile extends StatelessWidget {
 
   Future<void> _primary(BuildContext context) async {
     if (habit.kind == HabitKind.measure) {
-      final v = await _askValue(context, habit, state.entryToday(habit)?.value);
-      if (v != null) await state.setToday(habit, v);
+      final v = await _askValue(context, habit, state.entryOn(habit, dateKey)?.value);
+      if (v != null) await state.setOn(habit, v, dateKey);
       return;
     }
-    await state.toggleToday(habit);
+    await state.toggleOn(habit, dateKey);
   }
 }
 
@@ -714,9 +799,10 @@ class _TaskArchive extends StatelessWidget {
 // ------------------------------------------------------------------ right column
 
 class _WeekStrip extends StatelessWidget {
-  const _WeekStrip({required this.state});
+  const _WeekStrip({required this.state, required this.viewDate});
 
   final AppState state;
+  final DateTime viewDate;
 
   @override
   Widget build(BuildContext context) {
@@ -736,6 +822,7 @@ class _WeekStrip extends StatelessWidget {
                   day: day,
                   score: day.isAfter(today) ? 0.0 : state.dayScore(day),
                   isToday: day == today,
+                  isSelected: day == viewDate,
                 );
               }),
             ],
@@ -747,11 +834,12 @@ class _WeekStrip extends StatelessWidget {
 }
 
 class _DayBar extends StatelessWidget {
-  const _DayBar({required this.day, required this.score, required this.isToday});
+  const _DayBar({required this.day, required this.score, required this.isToday, required this.isSelected});
 
   final DateTime day;
   final double score;
   final bool isToday;
+  final bool isSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -780,8 +868,10 @@ class _DayBar extends StatelessWidget {
           Text(_days[day.weekday - 1].substring(0, 1),
               style: TextStyle(
                   fontSize: 11,
-                  fontWeight: isToday ? FontWeight.w800 : FontWeight.w400,
-                  color: isToday ? Palette.accent : Palette.muted)),
+                  fontWeight: (isToday || isSelected) ? FontWeight.w800 : FontWeight.w400,
+                  color: isSelected && !isToday ? Palette.accent.withValues(alpha: 0.6)
+                       : isToday ? Palette.accent
+                       : Palette.muted)),
         ],
       ),
     );
@@ -833,85 +923,234 @@ class _GymCard extends StatelessWidget {
   }
 }
 
-class _StudyTimerCard extends StatefulWidget {
+class _StudyTimerCard extends StatelessWidget {
   const _StudyTimerCard({required this.state});
   final AppState state;
 
   @override
-  State<_StudyTimerCard> createState() => _StudyTimerCardState();
+  Widget build(BuildContext context) {
+    return GlowPanel(
+      child: _StudyTimerBody(state: state),
+    );
+  }
 }
 
-class _StudyTimerCardState extends State<_StudyTimerCard> {
-  bool get _running => widget.state.studyTimerRunning;
-  int  get _seconds => widget.state.studyTimerSeconds;
+class _StudyTimerBody extends StatefulWidget {
+  const _StudyTimerBody({required this.state});
+  final AppState state;
+  @override
+  State<_StudyTimerBody> createState() => _StudyTimerBodyState();
+}
 
-  void _start() => widget.state.startStudyTimer();
-  void _pause() => widget.state.pauseStudyTimer();
+class _StudyTimerBodyState extends State<_StudyTimerBody> {
+  AppState get s => widget.state;
 
-  Future<void> _stop() async {
-    widget.state.pauseStudyTimer();
-    if (_seconds < 60) { widget.state.resetStudyTimer(); return; }
-    final minutes = _seconds ~/ 60;
-    final habits = widget.state.activeHabits
-        .where((h) => h.kind == HabitKind.time || h.kind == HabitKind.count)
-        .toList()..sort((a, b) => a.name.compareTo(b.name));
+  bool get _running  => s.studyTimerRunning;
+  int  get _seconds  => s.studyTimerSeconds;
+  bool get _countdown => s.studyTimerCountdown;
+  int  get _target    => s.studyCountdownMinutes;
 
-    if (!mounted) return;
-    String? chosen = habits.isNotEmpty ? habits.first.name : null;
-    for (final h in habits) {
-      final l = h.name.toLowerCase();
-      if (l.contains('study') || l.contains('learn') || l.contains('read')) { chosen = h.name; break; }
-    }
-
-    final result = await showDialog<String>(
-      context: context,
-      builder: (_) => _LogTimeDialog(minutes: minutes, habits: habits.map((h) => h.name).toList(), initial: chosen),
-    );
-    if (result != null && result.isNotEmpty) {
-      await widget.state.logStudyTime(result, minutes);
-      if (mounted) ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Logged $minutes min to "$result"')));
-    }
-    widget.state.resetStudyTimer();
+  int get _displaySeconds {
+    if (!_countdown) return _seconds;
+    final remaining = _target * 60 - _seconds;
+    return remaining.clamp(0, _target * 60);
   }
 
   String get _fmt {
-    final m = _seconds ~/ 60;
-    final s = _seconds % 60;
-    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+    final total = _displaySeconds;
+    final h = total ~/ 3600;
+    final m = (total % 3600) ~/ 60;
+    final sec = total % 60;
+    if (h > 0) return '${h.toString().padLeft(2,'0')}:${m.toString().padLeft(2,'0')}:${sec.toString().padLeft(2,'0')}';
+    return '${m.toString().padLeft(2,'0')}:${sec.toString().padLeft(2,'0')}';
+  }
+
+  double get _progress {
+    if (!_countdown || _target == 0) return 0;
+    return (_seconds / (_target * 60)).clamp(0.0, 1.0);
+  }
+
+  Future<void> _stopAndSave() async {
+    await s.saveStudySession();
+    if (mounted && _seconds ~/ 60 > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saved ${_seconds ~/ 60} min study session')),
+      );
+    }
+  }
+
+  // ---- quick stats from sessions list ----
+  String _weekTotal() {
+    final cutoff = DateTime.now().toUtc().subtract(const Duration(days: 7));
+    final mins = s.studySessions
+        .where((e) => e.start.isAfter(cutoff))
+        .fold(0, (sum, e) => sum + e.minutes);
+    if (mins == 0) return '0 min';
+    if (mins < 60) return '$mins min';
+    return '${mins ~/ 60}h ${mins % 60}m';
   }
 
   @override
   Widget build(BuildContext context) {
-    return GlowPanel(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const SectionTitle('Study timer'),
-        const SizedBox(height: 10),
+    final accentOrMuted = _running ? Palette.accent : Palette.text;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        const SectionTitle('Study'),
+        const Spacer(),
+        // mode toggle
+        _ModeToggle(
+          countdown: _countdown,
+          onChanged: (v) => s.setStudyCountdownMode(v),
+        ),
+        const SizedBox(width: 8),
+        // stats button
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: () => showDialog(context: context, builder: (_) => _StudyStatsDialog(state: s)),
+            child: const Tooltip(
+              message: 'All sessions',
+              child: Icon(Icons.bar_chart, size: 18, color: Palette.muted),
+            ),
+          ),
+        ),
+      ]),
+      const SizedBox(height: 10),
+      // countdown target picker (only when countdown mode and not running)
+      if (_countdown && !_running) ...[
+        Row(children: [
+          const Text('Target', style: TextStyle(fontSize: 12, color: Palette.muted)),
+          const SizedBox(width: 8),
+          _CountBtn(icon: Icons.remove, onTap: () { s.setStudyCountdownMinutes(_target - 5); }),
+          const SizedBox(width: 6),
+          SizedBox(
+            width: 42,
+            child: Text('${_target}m', textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          ),
+          _CountBtn(icon: Icons.add, onTap: () { s.setStudyCountdownMinutes(_target + 5); }),
+        ]),
+        const SizedBox(height: 8),
+      ],
+      // time display
+      Stack(children: [
+        if (_countdown && _seconds > 0)
+          Positioned.fill(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: _progress,
+                child: Container(
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: Palette.accent.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                ),
+              ),
+            ),
+          ),
         Row(children: [
           Text(_fmt, style: TextStyle(
             fontSize: 36,
             fontWeight: FontWeight.w700,
             fontFamily: 'monospace',
-            color: _running ? Palette.accent : Palette.text,
+            color: accentOrMuted,
+            letterSpacing: 1,
           )),
           const Spacer(),
           if (!_running)
-            _TimerBtn(Icons.play_arrow, 'Start', Palette.accent, _start)
+            _TimerBtn(Icons.play_arrow, _seconds > 0 ? 'Resume' : 'Start', Palette.accent, s.startStudyTimer)
           else
-            _TimerBtn(Icons.pause, 'Pause', Palette.muted, _pause),
+            _TimerBtn(Icons.pause, 'Pause', Palette.muted, s.pauseStudyTimer),
           if (_seconds > 0) ...[
             const SizedBox(width: 8),
-            _TimerBtn(Icons.stop, 'Stop & log', Palette.muted, _stop),
+            _TimerBtn(Icons.stop, 'Stop & save', Palette.muted, _stopAndSave),
           ],
         ]),
-        if (_seconds > 0) ...[
-          const SizedBox(height: 8),
-          Text('${_seconds ~/ 60} min logged — press stop to save to a habit',
-              style: const TextStyle(fontSize: 11, color: Palette.muted)),
-        ],
+      ]),
+      const SizedBox(height: 6),
+      // quick stat row
+      Row(children: [
+        Text(
+          '${s.studySessions.length} session${s.studySessions.length == 1 ? '' : 's'} · ${_weekTotal()} this week',
+          style: const TextStyle(fontSize: 11, color: Palette.muted),
+        ),
+      ]),
+    ]);
+  }
+}
+
+class _ModeToggle extends StatelessWidget {
+  const _ModeToggle({required this.countdown, required this.onChanged});
+  final bool countdown;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Palette.panel,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: Palette.line),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        _Pill('Timer', !countdown, () => onChanged(false)),
+        _Pill('Countdown', countdown, () => onChanged(true)),
       ]),
     );
   }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill(this.label, this.active, this.onTap);
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.click,
+    child: GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: active ? Palette.accent.withValues(alpha: 0.15) : Colors.transparent,
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Text(label, style: TextStyle(
+          fontSize: 11,
+          fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+          color: active ? Palette.accent : Palette.muted,
+        )),
+      ),
+    ),
+  );
+}
+
+class _CountBtn extends StatelessWidget {
+  const _CountBtn({required this.icon, required this.onTap});
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.click,
+    child: GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 24, height: 24,
+        decoration: BoxDecoration(
+          color: Palette.panel,
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: Palette.line),
+        ),
+        child: Icon(icon, size: 14, color: Palette.muted),
+      ),
+    ),
+  );
 }
 
 class _TimerBtn extends StatelessWidget {
@@ -929,57 +1168,135 @@ class _TimerBtn extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          width: 40, height: 40,
+          width: 36, height: 36,
           decoration: BoxDecoration(
             color: color.withValues(alpha: 0.12),
             shape: BoxShape.circle,
             border: Border.all(color: color.withValues(alpha: 0.3)),
           ),
-          child: Icon(icon, color: color, size: 20),
+          child: Icon(icon, color: color, size: 18),
         ),
       ),
     ),
   );
 }
 
-class _LogTimeDialog extends StatefulWidget {
-  const _LogTimeDialog({required this.minutes, required this.habits, this.initial});
-  final int minutes;
-  final List<String> habits;
-  final String? initial;
+// ---------------------------------------------------------------- study stats dialog
+
+class _StudyStatsDialog extends StatelessWidget {
+  const _StudyStatsDialog({required this.state});
+  final AppState state;
+
+  String _fmtDuration(int mins) {
+    if (mins == 0) return '0 min';
+    if (mins < 60) return '$mins min';
+    final h = mins ~/ 60;
+    final m = mins % 60;
+    return m == 0 ? '${h}h' : '${h}h ${m}m';
+  }
+
+  int _sumMins(Iterable<StudySession> sessions) =>
+      sessions.fold(0, (s, e) => s + e.minutes);
 
   @override
-  State<_LogTimeDialog> createState() => _LogTimeDialogState();
+  Widget build(BuildContext context) {
+    final now = DateTime.now().toUtc();
+    final todayStr = ymd(now);
+    final weekAgo  = now.subtract(const Duration(days: 7));
+    final monthAgo = now.subtract(const Duration(days: 30));
+
+    final todayMins  = _sumMins(state.studySessions.where((e) => ymd(e.start) == todayStr));
+    final weekMins   = _sumMins(state.studySessions.where((e) => e.start.isAfter(weekAgo)));
+    final monthMins  = _sumMins(state.studySessions.where((e) => e.start.isAfter(monthAgo)));
+    final totalMins  = _sumMins(state.studySessions);
+
+    return Dialog(
+      backgroundColor: Palette.panelHi,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: SizedBox(
+        width: 480,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // header
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 16, 0),
+            child: Row(children: [
+              const Text('Study sessions', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              const Spacer(),
+              IconButton(
+                icon: const Icon(Icons.close, size: 18, color: Palette.muted),
+                onPressed: () => Navigator.pop(context),
+              ),
+            ]),
+          ),
+          // summary row
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+            child: Row(children: [
+              _StatTile('Today',    _fmtDuration(todayMins)),
+              _StatTile('7 days',   _fmtDuration(weekMins)),
+              _StatTile('30 days',  _fmtDuration(monthMins)),
+              _StatTile('All time', _fmtDuration(totalMins)),
+            ]),
+          ),
+          const SizedBox(height: 14),
+          const Divider(height: 1, color: Palette.line),
+          // session list
+          if (state.studySessions.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('No sessions yet. Start the timer and stop it to save one.',
+                  style: TextStyle(color: Palette.muted, fontSize: 13)),
+            )
+          else
+            SizedBox(
+              height: 320,
+              child: ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                itemCount: state.studySessions.length,
+                itemBuilder: (context, i) {
+                  final session = state.studySessions[i];
+                  final local   = session.start.toLocal();
+                  final dateStr = ymd(session.start);
+                  final diff    = DateTime(now.year, now.month, now.day)
+                      .difference(DateTime(local.year, local.month, local.day)).inDays;
+                  final dayLabel = diff == 0 ? 'Today' : diff == 1 ? 'Yesterday' : dateStr;
+                  final timeStr  = '${local.hour.toString().padLeft(2,'0')}:${local.minute.toString().padLeft(2,'0')}';
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(children: [
+                      SizedBox(
+                        width: 90,
+                        child: Text(dayLabel, style: const TextStyle(fontSize: 13, color: Palette.muted)),
+                      ),
+                      SizedBox(
+                        width: 50,
+                        child: Text(timeStr, style: const TextStyle(fontSize: 13, fontFamily: 'monospace')),
+                      ),
+                      Text(_fmtDuration(session.minutes),
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    ]),
+                  );
+                },
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
 }
 
-class _LogTimeDialogState extends State<_LogTimeDialog> {
-  late String? _selected;
+class _StatTile extends StatelessWidget {
+  const _StatTile(this.label, this.value);
+  final String label;
+  final String value;
 
   @override
-  void initState() { super.initState(); _selected = widget.initial ?? (widget.habits.isNotEmpty ? widget.habits.first : null); }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Log ${widget.minutes} min'),
-    content: SizedBox(
-      width: 300,
-      child: widget.habits.isEmpty
-          ? const Text('No time-based habits found. Add one on the Habits tab.')
-          : Column(mainAxisSize: MainAxisSize.min, children: [
-              for (final h in widget.habits)
-                RadioListTile<String>(
-                  dense: true, contentPadding: EdgeInsets.zero,
-                  title: Text(h, style: const TextStyle(fontSize: 13)),
-                  value: h, groupValue: _selected,
-                  onChanged: (v) => setState(() => _selected = v),
-                ),
-            ]),
-    ),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Skip')),
-      if (widget.habits.isNotEmpty)
-        TextButton(onPressed: () => Navigator.pop(context, _selected), child: const Text('Log')),
-    ],
+  Widget build(BuildContext context) => Expanded(
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, style: const TextStyle(fontSize: 11, color: Palette.muted)),
+      const SizedBox(height: 2),
+      Text(value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+    ]),
   );
 }
 

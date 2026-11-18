@@ -28,16 +28,20 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
 
 /* ── layout ── */
-#app { max-width: 700px; margin: 0 auto; padding: 16px 16px 32px; }
+#app { max-width: 700px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px 32px; }
 
-/* ── clock ── */
-#clock-section { text-align: center; padding: 28px 0 20px; }
-#clock { font-size: 72px; font-weight: 300; letter-spacing: -2px; line-height: 1; }
-#date-line { margin-top: 6px; font-size: 16px; color: var(--muted); letter-spacing: 0.3px; }
-#sync-line { margin-top: 4px; font-size: 11px; color: var(--line); }
+/* ── sync line ── */
+#sync-line { font-size: 11px; color: var(--muted); }
+#reload-btn {
+  background: none; border: 1px solid var(--line); border-radius: 6px;
+  color: var(--muted); font-size: 13px; padding: 2px 10px; cursor: pointer;
+  transition: border-color 0.15s, color 0.15s; -webkit-tap-highlight-color: transparent;
+}
+#reload-btn:active { border-color: var(--accent); color: var(--accent); }
 
 /* ── sections ── */
 .section { margin-top: 24px; }
+#sec-habits { margin-top: 16px; }
 .section-title {
   font-size: 11px; font-weight: 600; letter-spacing: 2.5px;
   color: var(--muted); text-transform: uppercase; margin-bottom: 12px;
@@ -45,24 +49,25 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
 
 /* ── habits ── */
 #habits-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .habit-card {
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-  padding: 14px 12px 12px; user-select: none; -webkit-tap-highlight-color: transparent;
+  padding: 12px 14px; user-select: none; -webkit-tap-highlight-color: transparent;
   transition: border-color 0.15s, background 0.15s;
-  min-height: 80px; display: flex; flex-direction: column; justify-content: space-between;
+  display: flex; flex-direction: row; align-items: flex-start; gap: 12px;
 }
 .habit-card.tappable { cursor: pointer; }
 .habit-card.done {
   border-color: var(--done);
   background: color-mix(in srgb, var(--done) 10%, var(--panel));
 }
-.habit-emoji { font-size: 22px; line-height: 1; margin-bottom: 6px; }
-.habit-name { font-size: 12px; font-weight: 500; line-height: 1.3; }
-.habit-status { margin-top: 4px; font-size: 11px; color: var(--muted); }
+.habit-emoji { font-size: 24px; line-height: 1; flex-shrink: 0; padding-top: 2px; }
+.habit-body  { flex: 1; min-width: 0; }
+.habit-name { font-size: 13px; font-weight: 500; line-height: 1.3; }
+.habit-status { margin-top: 2px; font-size: 12px; color: var(--muted); }
 .habit-card.done .habit-status { color: var(--done); }
 .habit-stepper { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
 .habit-stepper .habit-status { margin-top: 0; flex: 1; text-align: center; white-space: nowrap; }
@@ -74,6 +79,46 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
 }
 .step-btn:active { border-color: var(--accent); color: var(--accent); }
 .habit-card.done .step-btn { border-color: var(--done); color: var(--done); }
+
+/* ── habit progress bar ── */
+.habit-progress { position: relative; height: 4px; background: var(--line); border-radius: 4px; margin: 6px 0 2px; }
+.habit-progress-fill { height: 100%; border-radius: 4px; background: var(--accent); transition: width 0.3s; }
+.habit-card.done .habit-progress-fill { background: var(--done); }
+.habit-progress-ball {
+  position: absolute; top: 50%; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--accent); border: 2px solid var(--panel);
+  transform: translate(-50%, -50%); transition: left 0.3s;
+}
+.habit-card.done .habit-progress-ball { background: var(--done); }
+
+/* ── measure habit (calories etc) ── */
+.measure-row { display: flex; flex-direction: row; gap: 6px; margin-top: 6px; }
+.measure-input {
+  flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+  color: var(--text); font-size: 14px; padding: 6px 8px; font-family: var(--font);
+  outline: none; text-align: center; -moz-appearance: textfield;
+}
+.measure-input::-webkit-outer-spin-button,
+.measure-input::-webkit-inner-spin-button { -webkit-appearance: none; }
+.measure-input:focus { border-color: var(--accent); }
+.measure-btn {
+  background: none; border: 1px solid var(--line); border-radius: 6px;
+  color: var(--muted); font-size: 13px; padding: 6px 14px; cursor: pointer;
+  white-space: nowrap; transition: border-color 0.15s, color 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.measure-btn:active { border-color: var(--accent); color: var(--accent); }
+.habit-card.done .measure-input { border-color: var(--done); }
+.habit-card.done .measure-btn { border-color: var(--done); color: var(--done); }
+
+/* ── add habit button ── */
+.add-habit-btn {
+  margin-top: 12px; width: 100%; background: none; border: 1px dashed var(--line);
+  border-radius: 10px; color: var(--muted); font-size: 13px; padding: 10px;
+  cursor: pointer; transition: border-color 0.15s, color 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.add-habit-btn:active { border-color: var(--accent); color: var(--accent); }
 
 /* ── tasks ── */
 .task-add-row { display: flex; gap: 8px; margin-bottom: 10px; }
@@ -109,8 +154,20 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
   display: block; border-right: 2px solid #fff; border-bottom: 2px solid #fff;
   transform: rotate(45deg) translate(-1px, -2px);
 }
-.task-title { font-size: 14px; }
+.task-title { font-size: 14px; flex: 1; }
 .task-row.done .task-title { text-decoration: line-through; color: var(--muted); }
+/* ── context menu ── */
+#ctx-menu {
+  position: fixed; z-index: 200; background: #1A1D22; border: 1px solid var(--line);
+  border-radius: 10px; padding: 4px; min-width: 140px; box-shadow: 0 4px 20px #000c;
+  display: none;
+}
+#ctx-menu.open { display: block; }
+.ctx-item {
+  padding: 10px 14px; font-size: 14px; cursor: pointer; border-radius: 7px;
+  color: var(--warn); transition: background 0.1s;
+}
+.ctx-item:hover, .ctx-item:active { background: rgba(255,255,255,0.06); }
 
 /* ── calendar nav ── */
 .cal-nav-row {
@@ -205,67 +262,45 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
 }
 .note-row.open .note-body { display: block; }
 
-/* ── settings gear ── */
-#gear-btn {
-  position: fixed; top: 14px; right: 16px; background: none; border: none; cursor: pointer;
-  color: var(--line); font-size: 22px; padding: 4px; line-height: 1;
-  transition: color 0.2s; z-index: 50;
-}
-#gear-btn:hover { color: var(--muted); }
+/* ── top bar ── */
+#top-bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 0 2px; }
+#top-title { font-size: 18px; font-weight: 600; color: var(--text); letter-spacing: 0.3px; }
 
-/* ── settings panel ── */
-#settings-panel {
-  position: fixed; top: 48px; right: 12px; z-index: 60;
-  background: #1A1D22; border: 1px solid var(--line);
-  border-radius: 12px; padding: 20px; width: 240px; display: none;
-  box-shadow: 0 4px 32px #000a;
-}
-#settings-panel.open { display: block; }
-#settings-panel h3 { font-size: 12px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; margin-bottom: 14px; }
-.setting-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.setting-label { font-size: 13px; }
-.time-input {
-  background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
-  color: var(--text); font-size: 14px; padding: 4px 8px; width: 72px; text-align: center; font-family: var(--font);
-}
-.time-input:focus { outline: none; border-color: var(--accent); }
-.settings-save {
-  margin-top: 4px; width: 100%; background: var(--accent); color: var(--bg); border: none;
-  border-radius: 6px; font-size: 13px; font-weight: 600; padding: 8px; cursor: pointer;
-}
-.settings-save:active { opacity: 0.8; }
 
 /* ── color swatches ── */
-.color-swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+.color-swatches { display: flex; gap: 10px; flex-wrap: wrap; }
 .color-swatch {
-  width: 22px; height: 22px; border-radius: 50%; cursor: pointer;
+  width: 30px; height: 30px; border-radius: 50%; cursor: pointer;
   border: 2px solid transparent; flex-shrink: 0;
   transition: border-color 0.15s, transform 0.1s;
 }
-.color-swatch.sel { border-color: var(--text); transform: scale(1.2); }
+.color-swatch.sel { border-color: var(--text); transform: scale(1.15); }
 
 /* ── modal ── */
-#modal-overlay {
+body.modal-open { overflow: hidden; }
+#modal-overlay, #habit-modal-overlay {
   position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,0.7);
-  display: none; align-items: center; justify-content: center; padding: 20px;
+  display: none; align-items: flex-end; justify-content: center;
+  padding: 0 0 env(safe-area-inset-bottom, 0px);
 }
-#modal-overlay.open { display: flex; }
+#modal-overlay.open, #habit-modal-overlay.open { display: flex; }
 .modal-box {
-  background: #1A1D22; border: 1px solid var(--line); border-radius: 14px;
-  padding: 24px; width: 100%; max-width: 380px; box-shadow: 0 8px 48px #000c;
+  background: #1A1D22; border: 1px solid var(--line); border-radius: 14px 14px 0 0;
+  padding: 24px 20px 28px; width: 100%; max-width: 480px;
+  max-height: 90vh; overflow-y: auto; box-shadow: 0 -4px 32px #000c;
 }
 .modal-box h3 { font-size: 13px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; margin-bottom: 18px; }
 .modal-field { margin-bottom: 14px; }
 .modal-label { font-size: 11px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 5px; display: block; }
 .modal-input {
   width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 7px;
-  color: var(--text); font-size: 14px; padding: 9px 12px; font-family: var(--font); outline: none;
+  color: var(--text); font-size: 16px; padding: 11px 12px; font-family: var(--font); outline: none;
 }
 .modal-input:focus { border-color: var(--accent); }
 .modal-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .modal-actions { display: flex; gap: 10px; margin-top: 20px; }
 .modal-btn {
-  flex: 1; padding: 10px; border-radius: 8px; font-size: 13px; font-weight: 600;
+  flex: 1; padding: 13px; border-radius: 8px; font-size: 14px; font-weight: 600;
   cursor: pointer; border: none; transition: opacity 0.15s;
 }
 .modal-btn:active { opacity: 0.75; }
@@ -291,20 +326,7 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
 </head>
 <body>
 
-<button id="gear-btn" onclick="toggleSettings()">⚙</button>
-
-<div id="settings-panel">
-  <h3>Night Mode</h3>
-  <div class="setting-row">
-    <span class="setting-label">Lock screen</span>
-    <input class="time-input" id="s-lock" type="time" value="22:00">
-  </div>
-  <div class="setting-row">
-    <span class="setting-label">Wake screen</span>
-    <input class="time-input" id="s-wake" type="time" value="06:00">
-  </div>
-  <button class="settings-save" onclick="saveSettings()">Save</button>
-</div>
+<div id="ctx-menu"><div class="ctx-item" id="ctx-delete" onclick="ctxDeleteTask()">Delete task</div></div>
 
 <!-- New event modal -->
 <div id="modal-overlay" onclick="if(event.target===this)closeModal()">
@@ -340,21 +362,63 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
   </div>
 </div>
 
+<div id="habit-modal-overlay" onclick="if(event.target===this)closeHabitModal()">
+  <div class="modal-box">
+    <h3>New Habit</h3>
+    <div style="display:flex;gap:10px">
+      <div class="modal-field" style="width:60px">
+        <label class="modal-label" for="hb-emoji">Emoji</label>
+        <input class="modal-input" id="hb-emoji" type="text" maxlength="2" placeholder="●" autocomplete="off">
+      </div>
+      <div class="modal-field" style="flex:1">
+        <label class="modal-label" for="hb-name">Name</label>
+        <input class="modal-input" id="hb-name" type="text" placeholder="Habit name" autocomplete="off"
+               onkeydown="if(event.key==='Enter')submitAddHabit()">
+      </div>
+    </div>
+    <div class="modal-field">
+      <label class="modal-label" for="hb-type">Type</label>
+      <select class="modal-input" id="hb-type" onchange="updateHabitTypeFields()">
+        <option value="check">Tick (done / not done)</option>
+        <option value="count">Count (reps, pages…)</option>
+        <option value="time">Time (minutes)</option>
+        <option value="measure">Measure (calories…)</option>
+      </select>
+    </div>
+    <div id="hb-goal-row" class="modal-row" style="display:none">
+      <div class="modal-field">
+        <label class="modal-label" for="hb-goal">Goal</label>
+        <input class="modal-input" id="hb-goal" type="number" min="1" placeholder="e.g. 30">
+      </div>
+      <div class="modal-field" id="hb-unit-wrap">
+        <label class="modal-label" for="hb-unit">Unit</label>
+        <input class="modal-input" id="hb-unit" type="text" placeholder="e.g. pages" autocomplete="off">
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="modal-btn secondary" onclick="closeHabitModal()">Cancel</button>
+      <button class="modal-btn primary" onclick="submitAddHabit()">Add</button>
+    </div>
+  </div>
+</div>
+
 <div id="night-overlay" onclick="wake()">
   <div id="night-clock"></div>
   <div id="night-hint">tap to wake early</div>
 </div>
 
 <div id="app">
-  <section id="clock-section">
-    <div id="clock">00:00</div>
-    <div id="date-line"></div>
-    <div id="sync-line"></div>
-  </section>
+  <div id="top-bar">
+    <span id="top-title">Orlin</span>
+    <div style="display:flex;align-items:center;gap:8px">
+      <span id="sync-line"></span>
+      <button id="reload-btn" onclick="manualReload()">↻ Reload</button>
+    </div>
+  </div>
 
   <section class="section" id="sec-habits">
-    <div class="section-title">Habits</div>
     <div id="habits-grid"><div style="color:var(--muted);font-size:13px">Loading…</div></div>
+    <button class="add-habit-btn" onclick="showAddHabit()">+ Add habit</button>
   </section>
 
   <section class="section" id="sec-tasks">
@@ -393,6 +457,7 @@ body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
 
 // ── config ────────────────────────────────────────────────────────────────────
 const REFRESH_MS  = 30_000;
+const SYNC_MS     = 300_000; // pull from Mac every 5 min
 const CAL_PALETTE = ['#6B8DF5','#E87070','#72B584','#E5A84A','#B06EC8','#4ECACE','#E87A50','#90A4AE'];
 
 // ── state ─────────────────────────────────────────────────────────────────────
@@ -468,14 +533,24 @@ function feedColor(calendarName) {
 // ── render clock ──────────────────────────────────────────────────────────────
 function tickClock() {
   const now = new Date();
-  document.getElementById('clock').textContent = fmtTime(now);
   document.getElementById('night-clock').textContent = fmtTime(now);
-  document.getElementById('date-line').textContent = fmtDate(now);
   if (lastSync) {
     const ago = Math.round((Date.now() - lastSync) / 60_000);
     document.getElementById('sync-line').textContent =
-      ago < 2 ? 'synced just now' : `synced ${ago} min ago`;
+      ago < 2 ? 'synced just now' : `synced ${ago}m ago`;
   }
+}
+
+async function manualReload() {
+  const btn = document.getElementById('reload-btn');
+  btn.textContent = '↻ …';
+  btn.disabled = true;
+  try {
+    await fetch('/api/sync', { method: 'GET' });
+  } catch (_) {}
+  await loadData();
+  btn.textContent = '↻ Reload';
+  btn.disabled = false;
 }
 
 // ── render habits ─────────────────────────────────────────────────────────────
@@ -506,16 +581,42 @@ function renderHabits() {
         onclick="tickHabit(${esc(JSON.stringify(h.name))})"
         role="button" aria-label="${esc(h.name)}">
         <div class="habit-emoji">${h.emoji || '●'}</div>
-        <div>
+        <div class="habit-body">
           <div class="habit-name">${esc(h.name)}</div>
           <div class="habit-status">${statusText}</div>
+        </div>
+      </div>`;
+    }
+    if (kind === 'measure') {
+      const cur = entry ? entry.v : 0;
+      const unit = h.unit || '';
+      const goal = h.goal ?? 1;
+      const pct  = Math.min(100, goal > 0 ? (cur / goal) * 100 : 0);
+      const ballLeft = Math.max(5, Math.min(95, pct));
+      return `<div class="habit-card${done?' done':''}" role="article" aria-label="${esc(h.name)}">
+        <div class="habit-emoji">${h.emoji || '●'}</div>
+        <div class="habit-body">
+          <div class="habit-name">${esc(h.name)}</div>
+          <div class="habit-status">${cur} / ${goal}${unit ? ' '+unit : ''}</div>
+          <div class="habit-progress">
+            <div class="habit-progress-fill" style="width:${pct}%"></div>
+            <div class="habit-progress-ball" style="left:${ballLeft}%"></div>
+          </div>
+          <div class="measure-row">
+            <input class="measure-input" type="number" min="0" inputmode="numeric"
+              placeholder="${cur || 0}"
+              id="mi-${esc(h.name)}"
+              onkeydown="if(event.key==='Enter'){event.preventDefault();logMeasure(${esc(JSON.stringify(h.name))})}"
+            >
+            <button class="measure-btn" onclick="logMeasure(${esc(JSON.stringify(h.name))})">Log</button>
+          </div>
         </div>
       </div>`;
     }
     const step = habitStep(h);
     return `<div class="habit-card${done?' done':''}" role="article" aria-label="${esc(h.name)}">
       <div class="habit-emoji">${h.emoji || '●'}</div>
-      <div>
+      <div class="habit-body">
         <div class="habit-name">${esc(h.name)}</div>
         <div class="habit-stepper">
           <button class="step-btn" onclick="stepHabit(${esc(JSON.stringify(h.name))}, ${-step})">−</button>
@@ -537,7 +638,11 @@ function renderTasks() {
     return;
   }
   el.innerHTML = visible.map(t => `
-    <div class="task-row${t.doneOn?' done':''}" onclick="tickTask(${esc(JSON.stringify(t.id))})"
+    <div class="task-row${t.doneOn?' done':''}"
+         onclick="tickTask(${esc(JSON.stringify(t.id))})"
+         oncontextmenu="openCtxMenu(event,${esc(JSON.stringify(t.id))})"
+         ontouchstart="ctxTouchStart(event,${esc(JSON.stringify(t.id))})"
+         ontouchend="ctxTouchEnd()" ontouchmove="ctxTouchEnd()"
          role="button" aria-label="${esc(t.title)}">
       <div class="task-check"><div class="task-check-mark"></div></div>
       <div class="task-title">${esc(t.title)}</div>
@@ -601,7 +706,8 @@ function renderCalendar() { if (calView === 'week') renderWeek(); else renderMon
 function weekMon(offset) {
   const t = new Date(); t.setHours(0,0,0,0);
   const dow = t.getDay();
-  const toMon = dow === 0 ? -6 : 1 - dow;
+  // Sunday (dow=0) belongs to the upcoming Mon-Sun week, not the one just ending
+  const toMon = dow === 0 ? 1 : 1 - dow;
   t.setDate(t.getDate() + toMon + offset * 7);
   return t;
 }
@@ -706,9 +812,13 @@ function showAddEvent() {
   selectedEventColor = CAL_PALETTE[0];
   document.querySelectorAll('.color-swatch').forEach((s, i) => s.classList.toggle('sel', i === 0));
   document.getElementById('modal-overlay').classList.add('open');
-  setTimeout(() => document.getElementById('ev-title').focus(), 50);
+  document.body.classList.add('modal-open');
+  setTimeout(() => document.getElementById('ev-title').focus(), 100);
 }
-function closeModal() { document.getElementById('modal-overlay').classList.remove('open'); }
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('open');
+  document.body.classList.remove('modal-open');
+}
 
 async function submitAddEvent() {
   const title = document.getElementById('ev-title').value.trim();
@@ -746,34 +856,24 @@ async function fetchText(url) {
 
 async function loadData() {
   try {
-    [habits, settings, tasks] = await Promise.all([
-      fetchJSON('/data/habits.json'),
-      fetchJSON('/data/settings.json'),
-      fetchJSON('/data/tasks.json').catch(() => []),
-    ]);
-  } catch(e) { console.error('data fetch error:', e); }
+    const all = await fetchJSON('/api/all');
+    habits   = all.habits   || [];
+    settings = all.settings || {};
+    tasks    = all.tasks    || [];
 
-  events = [];
-  // Local events (data/events.json)
-  try {
-    const localEvs = await fetchJSON('/data/events.json');
-    for (const e of localEvs) {
+    events = [];
+    for (const e of (all.events || [])) {
       events.push({ uid: e.id, title: e.title, start: new Date(e.start),
         end: e.end ? new Date(e.end) : null, allDay: false, calendarName: 'Orlin',
         color: e.color || null });
     }
-  } catch {}
-
-  // iCal feeds
-  if (settings.calendars && settings.calendars.length) {
-    const icalTexts = await Promise.all(
-      settings.calendars.map(feed =>
-        fetchText(`/data/cache/calendar_${feed.id}.ics`)
-          .then(txt => ({ txt, name: feed.name })).catch(() => null)
-      )
-    );
-    for (const c of icalTexts) if (c) events.push(...parseIcal(c.txt, c.name));
-  }
+    if (settings.calendars && settings.calendars.length) {
+      for (const feed of settings.calendars) {
+        const txt = all.ical && all.ical[feed.id];
+        if (txt) events.push(...parseIcal(txt, feed.name));
+      }
+    }
+  } catch(e) { console.error('loadData error:', e); }
 
   lastSync = Date.now();
   renderHabits();
@@ -820,6 +920,29 @@ async function stepHabit(name, delta) {
   } catch (e) { console.error('step error:', e); await loadData(); }
 }
 
+async function logMeasure(name) {
+  const input = document.getElementById('mi-' + name);
+  if (!input) return;
+  const val = parseFloat(input.value);
+  if (isNaN(val) || val < 0) return;
+  input.value = '';
+  const today = todayUTC();
+  const h = habits.find(x => x.name === name);
+  if (!h) return;
+  const cur = ((h.entries || {})[today] || {}).v || 0;
+  const delta = val - cur;
+  if (h.entries) h.entries[today] = { v: val }; else h.entries = { [today]: { v: val } };
+  renderHabits();
+  try {
+    const r = await fetch('/api/habit/step', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, date: today, delta }),
+    });
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error);
+  } catch (e) { console.error('log measure error:', e); await loadData(); }
+}
+
 async function tickTask(id) {
   const today = todayUTC();
   const t = tasks.find(x => x.id === id);
@@ -835,6 +958,95 @@ async function tickTask(id) {
     if (!data.ok) throw new Error(data.error);
   } catch (e) { console.error('task error:', e); await loadData(); }
 }
+
+async function deleteTask(id) {
+  tasks = tasks.filter(t => t.id !== id);
+  renderTasks();
+  try {
+    await fetch('/api/task/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+  } catch (e) { console.error('delete task error:', e); await loadData(); }
+}
+
+// ── add habit modal ───────────────────────────────────────────────────────────
+function showAddHabit() {
+  document.getElementById('hb-name').value = '';
+  document.getElementById('hb-emoji').value = '';
+  document.getElementById('hb-goal').value = '';
+  document.getElementById('hb-unit').value = '';
+  document.getElementById('hb-type').value = 'check';
+  updateHabitTypeFields();
+  document.getElementById('habit-modal-overlay').classList.add('open');
+  document.body.classList.add('modal-open');
+  setTimeout(() => document.getElementById('hb-name').focus(), 50);
+}
+function closeHabitModal() {
+  document.getElementById('habit-modal-overlay').classList.remove('open');
+  document.body.classList.remove('modal-open');
+}
+function updateHabitTypeFields() {
+  const type = document.getElementById('hb-type').value;
+  const goalRow = document.getElementById('hb-goal-row');
+  const unitWrap = document.getElementById('hb-unit-wrap');
+  goalRow.style.display = type === 'check' ? 'none' : '';
+  unitWrap.style.display = (type === 'time' || type === 'measure') ? 'none' : '';
+  if (type === 'time') { document.getElementById('hb-goal').placeholder = 'e.g. 30'; }
+  if (type === 'measure') { document.getElementById('hb-goal').placeholder = 'e.g. 2000'; }
+  if (type === 'count') { document.getElementById('hb-goal').placeholder = 'e.g. 10'; }
+}
+async function submitAddHabit() {
+  const name  = document.getElementById('hb-name').value.trim();
+  const emoji = document.getElementById('hb-emoji').value.trim() || '●';
+  const type  = document.getElementById('hb-type').value;
+  if (!name) { document.getElementById('hb-name').focus(); return; }
+  let goal = 1, unit = '';
+  if (type !== 'check') {
+    goal = parseFloat(document.getElementById('hb-goal').value) || 1;
+    if (type === 'time') unit = 'min';
+    else if (type === 'measure') unit = 'cal';
+    else unit = document.getElementById('hb-unit').value.trim();
+  }
+  closeHabitModal();
+  try {
+    const r = await fetch('/api/habit/add', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, emoji, goal, unit }),
+    });
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error || 'failed');
+    await loadData();
+  } catch (e) { alert('Could not add habit: ' + e.message); }
+}
+
+// ── context menu ─────────────────────────────────────────────────────────────
+let _ctxTaskId = null, _ctxTimer = null;
+function openCtxMenu(e, id) {
+  e.preventDefault(); e.stopPropagation();
+  _ctxTaskId = id;
+  const menu = document.getElementById('ctx-menu');
+  const x = Math.min(e.clientX, window.innerWidth - 160);
+  const y = Math.min(e.clientY, window.innerHeight - 60);
+  menu.style.left = x + 'px'; menu.style.top = y + 'px';
+  menu.classList.add('open');
+}
+function ctxTouchStart(e, id) {
+  _ctxTimer = setTimeout(() => {
+    const t = e.touches[0];
+    openCtxMenu({ preventDefault(){}, stopPropagation(){}, clientX: t.clientX, clientY: t.clientY }, id);
+  }, 500);
+}
+function ctxTouchEnd() { clearTimeout(_ctxTimer); _ctxTimer = null; }
+function ctxDeleteTask() {
+  if (_ctxTaskId != null) deleteTask(_ctxTaskId);
+  document.getElementById('ctx-menu').classList.remove('open');
+  _ctxTaskId = null;
+}
+document.addEventListener('click', e => {
+  const menu = document.getElementById('ctx-menu');
+  if (menu && !menu.contains(e.target)) menu.classList.remove('open');
+});
 
 async function addTask() {
   const input = document.getElementById('task-input');
@@ -904,17 +1116,11 @@ function icUnescape(s) {
 // ── night mode ────────────────────────────────────────────────────────────────
 function loadNight() {
   try { Object.assign(night, JSON.parse(localStorage.getItem('orlin_night') || '{}')); } catch{}
-  document.getElementById('s-lock').value = night.lock;
-  document.getElementById('s-wake').value = night.wake;
 }
 function saveSettings() {
-  night.lock = document.getElementById('s-lock').value || '22:00';
-  night.wake = document.getElementById('s-wake').value || '06:00';
   localStorage.setItem('orlin_night', JSON.stringify(night));
-  document.getElementById('settings-panel').classList.remove('open');
   checkNight();
 }
-function toggleSettings() { document.getElementById('settings-panel').classList.toggle('open'); }
 function checkNight() {
   const now = new Date();
   const nowM = now.getHours() * 60 + now.getMinutes();
@@ -952,15 +1158,15 @@ renderCalendar();
 setInterval(tickClock, 1000);
 setInterval(checkNight, 60_000);
 checkNight();
+async function syncAndLoad() {
+  try { await fetch('/api/sync'); } catch (_) {}
+  await loadData();
+}
+
 loadData();
 setInterval(loadData, REFRESH_MS);
+setInterval(syncAndLoad, SYNC_MS);
 
-document.addEventListener('click', e => {
-  const panel = document.getElementById('settings-panel');
-  const btn   = document.getElementById('gear-btn');
-  if (panel.classList.contains('open') && !panel.contains(e.target) && e.target !== btn)
-    panel.classList.remove('open');
-});
 </script>
 </body>
 </html>

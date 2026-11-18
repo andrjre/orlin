@@ -5,15 +5,26 @@ import '../core/calendar.dart';
 import '../core/local_event.dart';
 import 'theme.dart';
 
+// Named presets — Wisteria/Cobalt/Sage/Pumpkin match the user's Google Calendar
+const _namedColors = [
+  ('Wisteria', Color(0xFF9681CE)), // work
+  ('Cobalt',   Color(0xFF2563EB)), // university
+  ('Sage',     Color(0xFF72B584)), // health
+  ('Pumpkin',  Color(0xFFE8862A)), // Nicole
+  ('Teal',     Color(0xFF00D4FF)), // default accent
+  ('Red',      Color(0xFFE25C5C)),
+  ('Yellow',   Color(0xFFE2C85C)),
+  ('Grey',     Color(0xFFBDBDBD)),
+];
 const _eventColors = [
-  Color(0xFF00D4FF), // accent (default)
-  Color(0xFF4A90E2), // blue
-  Color(0xFF7B68EE), // purple
-  Color(0xFFE25C5C), // red
-  Color(0xFFE2965C), // orange
-  Color(0xFFE2C85C), // yellow
-  Color(0xFF72B584), // green
-  Color(0xFFBDBDBD), // grey
+  Color(0xFF9681CE),
+  Color(0xFF2563EB),
+  Color(0xFF72B584),
+  Color(0xFFE8862A),
+  Color(0xFF00D4FF),
+  Color(0xFFE25C5C),
+  Color(0xFFE2C85C),
+  Color(0xFFBDBDBD),
 ];
 
 class CalendarPage extends StatefulWidget {
@@ -1061,26 +1072,39 @@ class _ColorRow extends StatelessWidget {
   final void Function(Color) onSelect;
 
   @override
-  Widget build(BuildContext context) => Row(
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
     children: [
-      const Text('Colour', style: TextStyle(fontSize: 11, color: Palette.muted)),
-      const SizedBox(width: 10),
-      for (final c in _eventColors)
-        GestureDetector(
-          onTap: () => onSelect(c),
-          child: Container(
-            margin: const EdgeInsets.only(right: 6),
-            width: 18, height: 18,
-            decoration: BoxDecoration(
-              color: c,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: selected == c ? Colors.white : Colors.transparent,
-                width: 2,
-              ),
-              boxShadow: selected == c
-                  ? [BoxShadow(color: c.withValues(alpha: 0.5), blurRadius: 4)]
-                  : null,
+      for (final (label, c) in _namedColors)
+        Tooltip(
+          message: label,
+          child: GestureDetector(
+            onTap: () => onSelect(c),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 22, height: 22,
+                  decoration: BoxDecoration(
+                    color: c,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: selected == c ? Colors.white : Colors.transparent,
+                      width: 2,
+                    ),
+                    boxShadow: selected == c
+                        ? [BoxShadow(color: c.withValues(alpha: 0.6), blurRadius: 5)]
+                        : null,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(label, style: TextStyle(
+                  fontSize: 8,
+                  color: selected == c ? Palette.text : Palette.muted,
+                  fontWeight: selected == c ? FontWeight.w600 : FontWeight.w400,
+                )),
+              ],
             ),
           ),
         ),

@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import 'core/calendar.dart';
+import 'core/finance.dart';
 import 'core/flashcard.dart';
 import 'core/gym.dart';
 import 'core/local_event.dart';
@@ -16,6 +17,7 @@ import 'core/liyals_files.dart';
 import 'core/models.dart';
 import 'core/notes.dart';
 import 'core/store.dart';
+import 'core/study.dart';
 import 'core/tasks.dart';
 import 'core/tracker.dart';
 import 'core/weight.dart';
@@ -44,13 +46,23 @@ class AppState extends ChangeNotifier {
   // Study timer — lives here so it survives tab navigation
   int studyTimerSeconds = 0;
   bool studyTimerRunning = false;
+  bool studyTimerCountdown = false; // false = count up, true = count down
+  int studyCountdownMinutes = 25;   // target for countdown mode
+  DateTime? _studySessionStart;
   Timer? _studyTimerTick;
+
+  List<StudySession> studySessions = [];
 
   void startStudyTimer() {
     _studyTimerTick?.cancel();
+    _studySessionStart ??= DateTime.now().toUtc();
     _studyTimerTick = Timer.periodic(const Duration(seconds: 1), (_) {
       studyTimerSeconds++;
-      notifyListeners();
+      if (studyTimerCountdown && studyTimerSeconds >= studyCountdownMinutes * 60) {
+        _finishStudySession();
+      } else {
+        notifyListeners();
+      }
     });
     studyTimerRunning = true;
     notifyListeners();
@@ -66,6 +78,60 @@ class AppState extends ChangeNotifier {
     _studyTimerTick?.cancel();
     studyTimerRunning = false;
     studyTimerSeconds = 0;
+    _studySessionStart = null;
+    notifyListeners();
+  }
+
+  /// Save the current session and reset the timer.
+  Future<void> saveStudySession() async {
+    final mins = studyTimerSeconds ~/ 60;
+    if (mins > 0) await _finishStudySession();
+    else resetStudyTimer();
+  }
+
+  Future<void> _finishStudySession() async {
+    _studyTimerTick?.cancel();
+    studyTimerRunning = false;
+    final mins = studyTimerSeconds ~/ 60;
+    final start = _studySessionStart ?? DateTime.now().toUtc();
+    studyTimerSeconds = 0;
+    _studySessionStart = null;
+    if (mins > 0) {
+      studySessions.add(StudySession(start: start, minutes: mins));
+      studySessions.sort((a, b) => b.start.compareTo(a.start));
+      await store.saveStudySessions(studySessions);
+    }
+    notifyListeners();
+  }
+
+  void setStudyCountdownMinutes(int m) {
+    studyCountdownMinutes = m.clamp(1, 480);
+    notifyListeners();
+  }
+
+  void setStudyCountdownMode(bool countdown) {
+    studyTimerCountdown = countdown;
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- finances
+
+  Future<void> setCexHourlyRate(double rate) async {
+    settings.cexHourlyRate = rate;
+    await store.saveSettings(settings);
+    notifyListeners();
+  }
+
+  Future<void> addPaycheck(Paycheck p) async {
+    paychecks.add(p);
+    paychecks.sort((a, b) => b.date.compareTo(a.date));
+    await store.savePaychecks(paychecks);
+    notifyListeners();
+  }
+
+  Future<void> deletePaycheck(String id) async {
+    paychecks.removeWhere((p) => p.id == id);
+    await store.savePaychecks(paychecks);
     notifyListeners();
   }
 
@@ -77,6 +143,7 @@ class AppState extends ChangeNotifier {
   List<Flashcard> ankiCards = [];
   List<String> flashcardDecks = [];
   List<WeightEntry> weightEntries = [];
+  List<Paycheck> paychecks = [];
 
   // Habit ordering (names in display order; habits not in list keep auto-sort)
   List<String> _habitOrder = [];
@@ -105,6 +172,8 @@ class AppState extends ChangeNotifier {
       ankiCards = await store.loadFlashcards();
       flashcardDecks = await store.loadFlashcardDecks();
       weightEntries = await store.loadWeight();
+      studySessions = await store.loadStudySessions();
+      paychecks = await store.loadPaychecks();
       if (habits.isEmpty) await importLatest();
       await _loadCalendarCache();
       await refreshLiyals();
@@ -133,6 +202,8 @@ class AppState extends ChangeNotifier {
       ankiCards = await store.loadFlashcards();
       flashcardDecks = await store.loadFlashcardDecks();
       weightEntries = await store.loadWeight();
+      studySessions = await store.loadStudySessions();
+      paychecks = await store.loadPaychecks();
       await refreshCalendar();
     } catch (_) {}
     notifyListeners();
@@ -210,28 +281,35 @@ class AppState extends ChangeNotifier {
     });
 
   HabitEntry? entryToday(Habit h) => h.entries[todayKey];
+  HabitEntry? entryOn(Habit h, String dk) => h.entries[dk];
 
-  /// Sets today's value (0 clears the day). Keeps any memo.
-  Future<void> setToday(Habit h, double value) async {
-    final old = h.entries[todayKey];
+  Future<void> setOn(Habit h, double value, String dk) async {
+    final old = h.entries[dk];
     if (value <= 0 && (old == null || old.memo.isEmpty)) {
-      h.entries.remove(todayKey);
+      h.entries.remove(dk);
     } else {
-      h.entries[todayKey] = HabitEntry(value < 0 ? 0 : value, old?.memo ?? '');
+      h.entries[dk] = HabitEntry(value < 0 ? 0 : value, old?.memo ?? '');
     }
     await store.saveHabits(habits);
     notifyListeners();
   }
 
-  /// Check habits flip between done and not done; goal habits jump to the goal or back to 0.
-  Future<void> toggleToday(Habit h) {
-    final done = isDone(h, entryToday(h));
+  /// Sets today's value (0 clears the day). Keeps any memo.
+  Future<void> setToday(Habit h, double value) => setOn(h, value, todayKey);
+
+  Future<void> toggleOn(Habit h, String dk) {
+    final done = isDone(h, entryOn(h, dk));
     final target = (h.kind == HabitKind.check) ? 1.0 : (h.goal ?? 1);
-    return setToday(h, done ? 0 : target);
+    return setOn(h, done ? 0 : target, dk);
   }
 
-  Future<void> stepToday(Habit h, double delta) =>
-      setToday(h, ((entryToday(h)?.value ?? 0) + delta).clamp(0, double.infinity).toDouble());
+  /// Check habits flip between done and not done; goal habits jump to the goal or back to 0.
+  Future<void> toggleToday(Habit h) => toggleOn(h, todayKey);
+
+  Future<void> stepOn(Habit h, double delta, String dk) =>
+      setOn(h, ((entryOn(h, dk)?.value ?? 0) + delta).clamp(0, double.infinity).toDouble(), dk);
+
+  Future<void> stepToday(Habit h, double delta) => stepOn(h, delta, todayKey);
 
   Future<void> createHabit({
     required String name,
