@@ -800,8 +800,8 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     if (!mounted) return;
     // Drop stale results if the user typed something different while we were fetching
     if (_searchCtrl.text.trim() != q.trim()) return;
-    final offNames = off.map((f) => f.name.toLowerCase()).toSet();
-    final merged = [...off, ...local.where((p) => !offNames.contains(p.name.toLowerCase()))];
+    final localNames = local.map((f) => f.name.toLowerCase()).toSet();
+    final merged = [...local, ...off.where((p) => !localNames.contains(p.name.toLowerCase()))];
     setState(() { _results = merged; _searching = false; });
   }
 
