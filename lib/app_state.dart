@@ -121,6 +121,26 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Recalculates today's total study minutes from all logged sessions
+  /// and writes the result to the Study habit. Called on startup/refresh.
+  Future<void> _syncStudyHabit() async {
+    try {
+      final today = todayKey;
+      final total = studySessions
+          .where((s) => ymd(s.start.toLocal()) == today)
+          .fold(0, (sum, s) => sum + s.minutes);
+      if (total == 0) return;
+      final h = habits.values.firstWhere(
+        (h) => h.name == 'Study',
+        orElse: () => habits.values.firstWhere(
+          (h) => h.unit.toLowerCase() == 'min',
+        ),
+      );
+      h.entries[today] = HabitEntry(total.toDouble());
+      await store.saveHabits(habits);
+    } catch (_) {}
+  }
+
   void setStudyCountdownMinutes(int m) {
     studyCountdownMinutes = m.clamp(1, 480);
     notifyListeners();
@@ -264,6 +284,7 @@ class AppState extends ChangeNotifier {
       reviewLog = await store.loadReviewLog();
       if (habits.isEmpty) await importLatest();
       await _syncCaloriesHabit();
+      await _syncStudyHabit();
       await _loadCalendarCache();
       await refreshLiyals();
       _watchLiyals();
@@ -303,6 +324,7 @@ class AppState extends ChangeNotifier {
       customFoods = await store.loadCustomFoods();
       reviewLog = await store.loadReviewLog();
       await _syncCaloriesHabit();
+      await _syncStudyHabit();
       await refreshCalendar();
     } catch (_) {}
     notifyListeners();
