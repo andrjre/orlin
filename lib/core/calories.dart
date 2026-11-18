@@ -10,9 +10,6 @@ class FoodEntry {
     this.quantity = 1.0,
     this.unit = 'serving',
     this.meal,
-    this.protein,
-    this.fat,
-    this.carbs,
   });
 
   final String id;
@@ -22,14 +19,8 @@ class FoodEntry {
   double quantity;
   String unit;
   String? meal;    // 'breakfast' | 'lunch' | 'dinner' | 'snack'
-  double? protein; // grams per 1 unit/serving
-  double? fat;
-  double? carbs;
 
   double get total => kcal * quantity;
-  double? get totalProtein => protein == null ? null : protein! * quantity;
-  double? get totalFat     => fat    == null ? null : fat!    * quantity;
-  double? get totalCarbs   => carbs  == null ? null : carbs!  * quantity;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -39,9 +30,6 @@ class FoodEntry {
     if (quantity != 1.0) 'qty': quantity,
     if (unit != 'serving') 'unit': unit,
     if (meal != null) 'meal': meal,
-    if (protein != null) 'protein': protein,
-    if (fat != null) 'fat': fat,
-    if (carbs != null) 'carbs': carbs,
   };
 
   factory FoodEntry.fromJson(Map<String, dynamic> j) => FoodEntry(
@@ -52,9 +40,6 @@ class FoodEntry {
     quantity: (j['qty'] as num?)?.toDouble() ?? 1.0,
     unit: (j['unit'] as String?) ?? 'serving',
     meal: j['meal'] as String?,
-    protein: (j['protein'] as num?)?.toDouble(),
-    fat:     (j['fat']     as num?)?.toDouble(),
-    carbs:   (j['carbs']   as num?)?.toDouble(),
   );
 }
 
@@ -66,18 +51,12 @@ class OffProduct {
     this.isLocal = false,
     this.perServing = false,  // true = kcalPer100g is total kcal for 1 item/serving
     this.imageUrl,
-    this.protein,  // g per 100g, OR per serving when perServing=true
-    this.fat,
-    this.carbs,
   });
   final String name;
   final double kcalPer100g;  // kcal/100g, OR total kcal when perServing=true
   final bool isLocal;
   final bool perServing;
   final String? imageUrl;
-  final double? protein;
-  final double? fat;
-  final double? carbs;
 }
 
 // Common whole foods (kcal per 100g), shown instantly before API results
@@ -1588,10 +1567,7 @@ Future<OffProduct?> lookupBarcode(String barcode) async {
               (nut['energy-kcal'] as num?)?.toDouble();
     if (k == null || k <= 0) return null;
     final img = p['image_thumb_url'] as String?;
-    final pr = (nut['proteins_100g'] as num?)?.toDouble();
-    final fa = (nut['fat_100g'] as num?)?.toDouble();
-    final ca = (nut['carbohydrates_100g'] as num?)?.toDouble();
-    return OffProduct(name: name, kcalPer100g: k, imageUrl: img, protein: pr, fat: fa, carbs: ca);
+    return OffProduct(name: name, kcalPer100g: k, imageUrl: img);
   } catch (_) {
     return null;
   } finally {
@@ -1647,10 +1623,7 @@ Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
           : (p['image_front_small_url'] as String?)?.isNotEmpty == true
               ? p['image_front_small_url'] as String
               : null;
-      final pr = (nut['proteins_100g'] as num?)?.toDouble();
-      final fa = (nut['fat_100g'] as num?)?.toDouble();
-      final ca = (nut['carbohydrates_100g'] as num?)?.toDouble();
-      out.add(OffProduct(name: name, kcalPer100g: k, imageUrl: img, protein: pr, fat: fa, carbs: ca));
+      out.add(OffProduct(name: name, kcalPer100g: k, imageUrl: img));
     }
     return out;
   } catch (_) {

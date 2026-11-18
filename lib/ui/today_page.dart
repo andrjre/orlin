@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
-import '../core/calendar.dart';
 import '../core/habit_stats.dart';
 import '../core/models.dart';
 import '../core/study.dart';
@@ -159,12 +158,7 @@ class _TodayPageState extends State<TodayPage> {
                       )
                     : const SizedBox.shrink(key: ValueKey('open')),
               ),
-              if (_isToday) ...[
-                const SizedBox(height: 12),
-                _QuickStats(state: s),
-                _UpcomingEvents(state: s),
-              ],
-              const SizedBox(height: 20),
+              const SizedBox(height: 28),
               SectionTitle(
                 'Habits',
                 trailing: _isToday
@@ -524,7 +518,6 @@ class _HabitTile extends StatelessWidget {
     final g = h.goal;
     final progress = (g != null && g > 0) ? (value / g).clamp(0.0, 1.0) : (done ? 1.0 : 0.0);
     final unit = h.kind == HabitKind.time ? ' min' : (h.unit.isEmpty ? '' : ' ${h.unit}');
-    final memo = e?.memo ?? '';
 
     final subtitle = switch (h.kind) {
       HabitKind.measure => value > 0 ? '${fmtNum(value)}$unit logged' : 'Tap to log',
@@ -536,7 +529,6 @@ class _HabitTile extends StatelessWidget {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: editing ? null : () => _primary(context),
-        onLongPress: (editing || e == null) ? null : () => _editMemo(context),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 260),
           curve: Curves.easeOut,
@@ -574,10 +566,6 @@ class _HabitTile extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                             color: done ? Palette.text : Palette.text.withValues(alpha: 0.9))),
                     Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: done ? color : Palette.muted)),
-                    if (memo.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(memo, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Palette.muted, fontStyle: FontStyle.italic)),
-                    ],
                     if (g != null && g > 0) ...[
                       const SizedBox(height: 5),
                       ClipRRect(
@@ -633,32 +621,6 @@ class _HabitTile extends StatelessWidget {
     }
     await state.toggleOn(habit, dateKey);
   }
-
-  Future<void> _editMemo(BuildContext context) async {
-    final e = state.entryOn(habit, dateKey);
-    final ctl = TextEditingController(text: e?.memo ?? '');
-    final saved = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        backgroundColor: Palette.panelHi,
-        title: Text('${habit.emoji}  ${habit.name.trim()} — note'),
-        content: TextField(
-          controller: ctl,
-          autofocus: true,
-          maxLines: 4,
-          decoration: const InputDecoration(hintText: 'Add a note for today…'),
-          onSubmitted: (_) => Navigator.pop(c, ctl.text),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, ctl.text), child: const Text('Save')),
-        ],
-      ),
-    );
-    ctl.dispose();
-    if (saved == null) return;
-    await state.setHabitMemo(habit, dateKey, saved.trim());
-  }
 }
 
 class _StepButton extends StatelessWidget {
@@ -711,50 +673,32 @@ class _TaskTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = task;
-    final today = state.todayKey;
-    final carried = !t.done && t.created != today;
-    final overdue = t.isOverdue(today);
-    final overdueColor = Colors.redAccent.withValues(alpha: 0.85);
+    final carried = !t.done && t.created != state.todayKey;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 240),
       padding: const EdgeInsets.fromLTRB(6, 2, 4, 2),
       decoration: BoxDecoration(
-        color: overdue
-            ? overdueColor.withValues(alpha: 0.07)
-            : t.done ? Color.lerp(Palette.panel, Palette.accent, 0.08) : Palette.panel,
+        color: t.done ? Color.lerp(Palette.panel, Palette.accent, 0.08) : Palette.panel,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-            color: overdue
-                ? overdueColor.withValues(alpha: 0.5)
-                : t.done ? Palette.accent.withValues(alpha: 0.5) : Palette.line),
+        border: Border.all(color: t.done ? Palette.accent.withValues(alpha: 0.5) : Palette.line),
       ),
       child: Row(
         children: [
-          CheckOrb(done: t.done, color: overdue ? overdueColor : Palette.accent, size: 24, onTap: () => state.toggleTask(t)),
+          CheckOrb(done: t.done, color: Palette.accent, size: 24, onTap: () => state.toggleTask(t)),
           const SizedBox(width: 6),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 240),
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: t.done ? Palette.muted : Palette.text,
-                    decoration: t.done ? TextDecoration.lineThrough : TextDecoration.none,
-                    decorationColor: Palette.muted,
-                  ),
-                  child: Text(t.title),
-                ),
-                if (t.dueDate != null && !t.done)
-                  Text(
-                    overdue ? 'Overdue · due ${_fmtDue(t.dueDate!)}' : 'Due ${_fmtDue(t.dueDate!)}',
-                    style: TextStyle(fontSize: 11, color: overdue ? overdueColor : Palette.muted),
-                  ),
-              ],
+            child: AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 240),
+              style: TextStyle(
+                fontSize: 15,
+                color: t.done ? Palette.muted : Palette.text,
+                decoration: t.done ? TextDecoration.lineThrough : TextDecoration.none,
+                decorationColor: Palette.muted,
+              ),
+              child: Text(t.title),
             ),
           ),
-          if (carried && t.dueDate == null)
+          if (carried)
             Container(
               margin: const EdgeInsets.only(right: 6),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -766,12 +710,6 @@ class _TaskTile extends StatelessWidget {
                   style: const TextStyle(fontSize: 10, color: Palette.muted)),
             ),
           IconButton(
-            tooltip: 'Set due date',
-            visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.calendar_today_outlined, size: 14, color: t.dueDate != null ? Palette.accent : Palette.muted),
-            onPressed: () => _pickDueDate(context),
-          ),
-          IconButton(
             tooltip: 'Delete task',
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.close, size: 16, color: Palette.muted),
@@ -780,162 +718,6 @@ class _TaskTile extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  Future<void> _pickDueDate(BuildContext context) async {
-    final d = await showDatePicker(
-      context: context,
-      initialDate: task.dueDate != null ? DateTime.parse(task.dueDate!) : DateTime.now(),
-      firstDate: DateTime(2020),
-      lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
-    );
-    if (d == null) return;
-    await state.setTaskDueDate(task, ymd(d));
-  }
-
-  static String _fmtDue(String yyyymmdd) {
-    const mo = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    final parts = yyyymmdd.split('-');
-    if (parts.length != 3) return yyyymmdd;
-    return '${int.tryParse(parts[2]) ?? parts[2]} ${mo[(int.tryParse(parts[1]) ?? 1) - 1]}';
-  }
-}
-
-// ------------------------------------------------------------------ quick stats
-
-class _QuickStats extends StatelessWidget {
-  const _QuickStats({required this.state});
-  final AppState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final due = state.dueCards.length;
-    final today = state.todayKey;
-    final kcalToday = state.foodLog
-        .where((e) => e.date == today)
-        .fold(0.0, (s, e) => s + e.total)
-        .round();
-    final lastWeight = state.weightEntries.isNotEmpty ? state.weightEntries.last.kg : null;
-
-    if (due == 0 && kcalToday == 0 && lastWeight == null) return const SizedBox.shrink();
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Wrap(
-        spacing: 10,
-        runSpacing: 8,
-        children: [
-          if (due > 0)
-            _StatChip(
-              icon: Icons.style_outlined,
-              label: '$due card${due == 1 ? '' : 's'} due',
-              color: Palette.accent,
-            ),
-          if (kcalToday > 0)
-            _StatChip(
-              icon: Icons.local_fire_department_outlined,
-              label: '$kcalToday kcal today',
-              color: Palette.muted,
-            ),
-          if (lastWeight != null)
-            _StatChip(
-              icon: Icons.monitor_weight_outlined,
-              label: '${lastWeight.toStringAsFixed(1)} kg',
-              color: Palette.muted,
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatChip extends StatelessWidget {
-  const _StatChip({required this.icon, required this.label, required this.color});
-  final IconData icon;
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: color),
-          const SizedBox(width: 5),
-          Text(label, style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w500)),
-        ],
-      ),
-    );
-  }
-}
-
-// ------------------------------------------------------------------ upcoming events
-
-class _UpcomingEvents extends StatelessWidget {
-  const _UpcomingEvents({required this.state});
-  final AppState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final todayStart = DateTime(now.year, now.month, now.day);
-    final todayEnd = todayStart.add(const Duration(days: 1));
-
-    final events = state.calendarEvents
-        .where((e) => !e.start.isBefore(todayStart) && e.start.isBefore(todayEnd))
-        .toList()
-      ..sort((a, b) => a.start.compareTo(b.start));
-
-    if (events.isEmpty) return const SizedBox.shrink();
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final e in events.take(5)) _EventRow(event: e),
-        ],
-      ),
-    );
-  }
-}
-
-class _EventRow extends StatelessWidget {
-  const _EventRow({required this.event});
-  final CalendarEvent event;
-
-  @override
-  Widget build(BuildContext context) {
-    final timeStr = event.allDay
-        ? 'All day'
-        : '${_hm(event.start)}${event.end != null ? ' – ${_hm(event.end!)}' : ''}';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        children: [
-          Container(width: 2, height: 24, decoration: BoxDecoration(color: Palette.accent, borderRadius: BorderRadius.circular(2))),
-          const SizedBox(width: 8),
-          Text(timeStr, style: const TextStyle(fontSize: 11, color: Palette.muted), overflow: TextOverflow.clip),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(event.title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis),
-          ),
-        ],
-      ),
-    );
-  }
-
-  static String _hm(DateTime d) {
-    final h = d.hour.toString().padLeft(2, '0');
-    final m = d.minute.toString().padLeft(2, '0');
-    return '$h:$m';
   }
 }
 

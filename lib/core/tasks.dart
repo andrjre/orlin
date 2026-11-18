@@ -1,7 +1,7 @@
 /// One-off to-dos. Unfinished tasks roll over to the next day; finished ones
 /// stay visible on the day they were ticked, then drop out of Today.
 class Task {
-  Task({required this.id, required this.title, required this.created, this.doneOn, this.dueDate});
+  Task({required this.id, required this.title, required this.created, this.doneOn});
 
   final String id;
   String title;
@@ -12,12 +12,7 @@ class Task {
   /// yyyy-mm-dd it was ticked, or null.
   String? doneOn;
 
-  /// Optional due date (yyyy-mm-dd). Undone tasks past this date are overdue.
-  String? dueDate;
-
   bool get done => doneOn != null;
-
-  bool isOverdue(String today) => !done && dueDate != null && dueDate!.compareTo(today) < 0;
 
   /// True if this task should appear in the main Today list.
   /// Undone tasks always show; done tasks show only on the day they were ticked.
@@ -28,7 +23,6 @@ class Task {
         'title': title,
         'created': created,
         if (doneOn != null) 'doneOn': doneOn,
-        if (dueDate != null) 'dueDate': dueDate,
       };
 
   factory Task.fromJson(Map<String, dynamic> j) => Task(
@@ -36,7 +30,6 @@ class Task {
         title: j['title'] as String,
         created: j['created'] as String,
         doneOn: j['doneOn'] as String?,
-        dueDate: j['dueDate'] as String?,
       );
 }
 
@@ -69,7 +62,6 @@ class Settings {
     this.cexHourlyRate = 0.0,
     List<CalendarFeed>? calendars,
     List<String>? extraFolders,
-    this.lastNotifDate,
   })  : archived = archived ?? {'Ordering in'},
         pinned = pinned ?? {},
         hiddenPicks = hiddenPicks ?? {},
@@ -88,8 +80,6 @@ class Settings {
   List<CalendarFeed> calendars;
   /// Folder names that exist independently of any note (persist even when empty).
   List<String> extraFolders;
-  /// yyyy-mm-dd of last due-flashcard notification sent (avoid repeating daily).
-  String? lastNotifDate;
 
   Map<String, dynamic> toJson() => {
         'archived': archived.toList()..sort(),
@@ -101,7 +91,6 @@ class Settings {
         if (cexHourlyRate > 0) 'cexHourlyRate': cexHourlyRate,
         'calendars': [for (final c in calendars) c.toJson()],
         'extraFolders': extraFolders..sort(),
-        if (lastNotifDate != null) 'lastNotifDate': lastNotifDate,
       };
 
   factory Settings.fromJson(Map<String, dynamic> j) {
@@ -126,7 +115,6 @@ class Settings {
       cexHourlyRate: (j['cexHourlyRate'] as num?)?.toDouble() ?? 0.0,
       calendars: calendars,
       extraFolders: [for (final s in (j['extraFolders'] as List? ?? const [])) s as String],
-      lastNotifDate: j['lastNotifDate'] as String?,
     );
   }
 }

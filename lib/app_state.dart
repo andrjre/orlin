@@ -231,29 +231,11 @@ class AppState extends ChangeNotifier {
       await refreshLiyals();
       _watchLiyals();
       _startCalendarTimer();
-      _maybeSendDueNotification();
     } catch (e) {
       error = '$e';
     }
     loading = false;
     notifyListeners();
-  }
-
-  /// Sends a macOS notification once per day if flashcards are due.
-  Future<void> _maybeSendDueNotification() async {
-    if (!Platform.isMacOS) return;
-    final key = ymd(DateTime.now().toUtc());
-    if (settings.lastNotifDate == key) return;
-    final due = ankiCards.where((c) => c.isDue).length;
-    if (due == 0) return;
-    settings.lastNotifDate = key;
-    await store.saveSettings(settings);
-    try {
-      await Process.run('osascript', [
-        '-e',
-        'display notification "$due card${due == 1 ? '' : 's'} due for review" with title "Orlin"',
-      ]);
-    } catch (_) {}
   }
 
   // ---------------------------------------------------------------- refresh
@@ -444,14 +426,6 @@ class AppState extends ChangeNotifier {
     final t = tasks.where((t) => t.visibleOn(todayKey)).toList()
       ..sort((a, b) {
         if (a.done != b.done) return a.done ? 1 : -1;
-        // Overdue tasks float to the top of undone tasks
-        final aOver = a.isOverdue(todayKey) ? 0 : 1;
-        final bOver = b.isOverdue(todayKey) ? 0 : 1;
-        if (aOver != bOver) return aOver - bOver;
-        // Within overdue/non-overdue groups, sort by due date then creation date
-        if (a.dueDate != null && b.dueDate != null) return a.dueDate!.compareTo(b.dueDate!);
-        if (a.dueDate != null) return -1;
-        if (b.dueDate != null) return 1;
         return a.created.compareTo(b.created);
       });
     return t;
@@ -474,20 +448,6 @@ class AppState extends ChangeNotifier {
   Future<void> deleteTask(Task t) async {
     tasks.removeWhere((x) => x.id == t.id);
     await store.saveTasks(tasks);
-    notifyListeners();
-  }
-
-  Future<void> setTaskDueDate(Task t, String? dueDate) async {
-    t.dueDate = dueDate;
-    await store.saveTasks(tasks);
-    notifyListeners();
-  }
-
-  Future<void> setHabitMemo(Habit h, String dateKey, String memo) async {
-    final e = h.entries[dateKey];
-    if (e == null) return;
-    h.entries[dateKey] = HabitEntry(e.value, memo);
-    await store.saveHabits(habits);
     notifyListeners();
   }
 

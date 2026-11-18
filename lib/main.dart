@@ -1,7 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 
 import 'app_state.dart';
 import 'core/liyals_files.dart';
@@ -223,32 +224,9 @@ class _ShellState extends State<Shell> {
   bool _notesFullscreen = false;
   // GlobalKey keeps NotesPage state alive when it moves between fullscreen and normal positions.
   final _notesPageKey = GlobalKey();
-  bool _searchOpen = false;
-
-  @override
-  void initState() {
-    super.initState();
-    HardwareKeyboard.instance.addHandler(_handleKey);
-  }
-
-  @override
-  void dispose() {
-    HardwareKeyboard.instance.removeHandler(_handleKey);
-    super.dispose();
-  }
-
-  bool _handleKey(KeyEvent event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.keyK &&
-        HardwareKeyboard.instance.isMetaPressed) {
-      setState(() => _searchOpen = true);
-      return true;
-    }
-    return false;
-  }
 
   static const _mainDests = [
-    (Icons.home_outlined, 'Home'),
+    (Icons.check_circle_outline, 'Today'),
     (Icons.grid_view_rounded, 'Habits'),
     (Icons.fitness_center, 'Health'),
     (Icons.notes_outlined, 'Notes'),
@@ -266,8 +244,7 @@ class _ShellState extends State<Shell> {
 
     return ListenableBuilder(
       listenable: s,
-      builder: (context, _) => Stack(children: [
-          Scaffold(
+      builder: (context, _) => Scaffold(
         body: _notesFullscreen
             ? _body(s)
             : Row(
@@ -290,14 +267,7 @@ class _ShellState extends State<Shell> {
                   ),
                 ],
               ),
-          ),
-          if (_searchOpen)
-            _GlobalSearch(
-              state: s,
-              onClose: () => setState(() => _searchOpen = false),
-              onNavigate: (i) => setState(() { index = i; _searchOpen = false; }),
-            ),
-        ]),
+      ),
     );
   }
 
@@ -483,132 +453,6 @@ class _TopBarState extends State<_TopBar> {
             },
           ),
         ],
-      ),
-    );
-  }
-}
-
-// ------------------------------------------------------------------ global search
-
-typedef _SearchHit = ({String label, String sub, int tab, IconData icon});
-
-class _GlobalSearch extends StatefulWidget {
-  const _GlobalSearch({required this.state, required this.onClose, required this.onNavigate});
-  final AppState state;
-  final VoidCallback onClose;
-  final ValueChanged<int> onNavigate;
-
-  @override
-  State<_GlobalSearch> createState() => _GlobalSearchState();
-}
-
-class _GlobalSearchState extends State<_GlobalSearch> {
-  final _ctrl = TextEditingController();
-  String _q = '';
-
-  List<_SearchHit> get _hits {
-    final q = _q.toLowerCase().trim();
-    if (q.isEmpty) return [];
-    final out = <_SearchHit>[];
-    final s = widget.state;
-    for (final n in s.notes) {
-      if (n.title.toLowerCase().contains(q) || n.body.toLowerCase().contains(q)) {
-        out.add((label: n.title.isEmpty ? '(untitled)' : n.title, sub: 'Note', tab: 3, icon: Icons.notes_outlined));
-      }
-      if (out.length >= 20) break;
-    }
-    for (final t in s.tasks) {
-      if (!t.done && t.title.toLowerCase().contains(q)) {
-        out.add((label: t.title, sub: 'Task', tab: 0, icon: Icons.check_circle_outline));
-      }
-      if (out.length >= 20) break;
-    }
-    for (final c in s.ankiCards) {
-      if (c.front.toLowerCase().contains(q) || c.back.toLowerCase().contains(q)) {
-        out.add((label: c.front, sub: 'Card · ${c.deck.isEmpty ? "Deck" : c.deck}', tab: 4, icon: Icons.style_outlined));
-      }
-      if (out.length >= 20) break;
-    }
-    for (final h in s.habits.values) {
-      if (h.name.toLowerCase().contains(q)) {
-        out.add((label: h.name, sub: 'Habit', tab: 1, icon: Icons.grid_view_rounded));
-      }
-      if (out.length >= 20) break;
-    }
-    return out.take(20).toList();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: widget.onClose,
-      child: Container(
-        color: Colors.black54,
-        child: Center(
-          child: GestureDetector(
-            onTap: () {},
-            child: Container(
-              width: 560,
-              constraints: const BoxConstraints(maxHeight: 480),
-              decoration: BoxDecoration(
-                color: Palette.panelHi,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Palette.line),
-                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.4), blurRadius: 40)],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                    child: TextField(
-                      controller: _ctrl,
-                      autofocus: true,
-                      style: const TextStyle(fontSize: 16),
-                      decoration: const InputDecoration(
-                        hintText: 'Search notes, tasks, cards, habits…',
-                        prefixIcon: Icon(Icons.search),
-                        border: InputBorder.none,
-                        isDense: true,
-                      ),
-                      onChanged: (v) => setState(() => _q = v),
-                    ),
-                  ),
-                  const Divider(height: 1, color: Palette.line),
-                  if (_hits.isEmpty && _q.isNotEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text('No results', style: TextStyle(color: Palette.muted)),
-                    )
-                  else
-                    Flexible(
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: _hits.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1, color: Palette.line),
-                        itemBuilder: (_, i) {
-                          final h = _hits[i];
-                          return ListTile(
-                            dense: true,
-                            leading: Icon(h.icon, size: 18, color: Palette.muted),
-                            title: Text(h.label, style: const TextStyle(fontSize: 14)),
-                            trailing: Text(h.sub, style: const TextStyle(fontSize: 11, color: Palette.muted)),
-                            onTap: () => widget.onNavigate(h.tab),
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

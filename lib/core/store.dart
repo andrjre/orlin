@@ -261,9 +261,6 @@ class DataStore {
           isLocal: true,
           perServing: (j['perServing'] as bool?) ?? false,
           imageUrl: j['imageUrl'] as String?,
-          protein: (j['protein'] as num?)?.toDouble(),
-          fat:     (j['fat']     as num?)?.toDouble(),
-          carbs:   (j['carbs']   as num?)?.toDouble(),
         ),
     ];
   }
@@ -274,13 +271,8 @@ class DataStore {
     final updated = [...existing, p];
     await _write(_customFoods, [
       for (final f in updated)
-        {
-          'name': f.name, 'kcal': f.kcalPer100g, 'perServing': f.perServing,
-          if (f.imageUrl != null) 'imageUrl': f.imageUrl,
-          if (f.protein != null) 'protein': f.protein,
-          if (f.fat != null) 'fat': f.fat,
-          if (f.carbs != null) 'carbs': f.carbs,
-        },
+        {'name': f.name, 'kcal': f.kcalPer100g, 'perServing': f.perServing,
+          if (f.imageUrl != null) 'imageUrl': f.imageUrl},
     ]);
   }
 

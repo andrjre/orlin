@@ -7,7 +7,6 @@ import '../app_state.dart';
 import '../core/listing.dart';
 import '../core/liyals_files.dart';
 import '../core/tracker.dart';
-import 'charts.dart';
 import 'theme.dart';
 import 'tracker_table.dart';
 
@@ -537,21 +536,6 @@ class SalesPage extends StatelessWidget {
                   ],
                 ),
               ),
-              if (monthKeys.length >= 2) ...[
-                const SizedBox(height: 24),
-                const SectionTitle('Profit by month'),
-                TimeChart(
-                  points: [
-                    for (final m in monthKeys.reversed)
-                      ChartPoint(m, byMonth[m]!.fold(0.0, (a, r) => a + (r.profit ?? 0)))
-                  ],
-                  color: Palette.bright,
-                  style: ChartStyle.bars,
-                  unit: '£',
-                  height: 160,
-                  zeroBased: true,
-                ),
-              ],
               const SizedBox(height: 24),
               const SectionTitle('By month'),
               _SummaryTable(
@@ -806,7 +790,7 @@ class _ListingEditorState extends State<_ListingEditor> {
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: DropdownButtonFormField<String>(
-                initialValue: itemTypes.containsKey(fields['type']) ? fields['type'] : 'other',
+                value: itemTypes.containsKey(fields['type']) ? fields['type'] : 'other',
                 isDense: true,
                 decoration: const InputDecoration(labelText: 'Type', isDense: true),
                 items: [for (final e in itemTypes.entries) DropdownMenuItem(value: e.key, child: Text(e.value.label))],
@@ -816,7 +800,7 @@ class _ListingEditorState extends State<_ListingEditor> {
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: DropdownButtonFormField<String>(
-                initialValue: fields['gender'] == 'women' ? 'women' : 'men',
+                value: fields['gender'] == 'women' ? 'women' : 'men',
                 isDense: true,
                 decoration: const InputDecoration(labelText: 'Gender', isDense: true),
                 items: const [
