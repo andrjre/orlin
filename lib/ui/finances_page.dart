@@ -549,26 +549,36 @@ class _SummaryPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasAny = (cexEst != null && cexEst! > 0) ||
-        paychecksTotal > 0 || liyals > 0;
+    final hasAny = (cexEst != null && cexEst! > 0) || paychecksTotal > 0 || liyals > 0;
     if (!hasAny) return const SizedBox.shrink();
+
+    // "Received" = money actually in hand (paychecks + liyals)
+    final received = paychecksTotal + liyals;
+    // "Incoming" = shifts not yet paid, only shown when no paycheck covers them
+    final showCexPending = cexEst != null && cexEst! > 0;
 
     return GlowPanel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const SectionTitle('Monthly summary'),
         const SizedBox(height: 12),
-        if (cexEst != null && cexEst! > 0)
-          _SumRow('CeX pay (est.)', fmtGbp(cexEst!)),
         if (paychecksTotal > 0)
           _SumRow('Paychecks logged', fmtGbp(paychecksTotal)),
         if (liyals > 0)
           _SumRow('Liyals profit', fmtGbp(liyals)),
-        if ((cexEst != null || paychecksTotal > 0) && liyals > 0) ...[
-          const SizedBox(height: 8),
+        if (received > 0) ...[
+          const SizedBox(height: 6),
           const Divider(height: 1, color: Palette.line),
-          const SizedBox(height: 8),
-          _SumRow('Total income', fmtGbp((paychecksTotal > 0 ? paychecksTotal : (cexEst ?? 0)) + liyals),
-              bold: true),
+          const SizedBox(height: 6),
+          _SumRow('Total received', fmtGbp(received), bold: true),
+        ],
+        if (showCexPending) ...[
+          const SizedBox(height: 10),
+          _SumRow(
+            'CeX shifts pending',
+            fmtGbp(cexEst!),
+            muted: true,
+            suffix: 'est.',
+          ),
         ],
       ]),
     );
@@ -576,27 +586,37 @@ class _SummaryPanel extends StatelessWidget {
 }
 
 class _SumRow extends StatelessWidget {
-  const _SumRow(this.label, this.value, {this.bold = false});
+  const _SumRow(this.label, this.value, {this.bold = false, this.muted = false, this.suffix});
   final String label;
   final String value;
   final bool bold;
+  final bool muted;
+  final String? suffix;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Row(children: [
-      Expanded(child: Text(label, style: TextStyle(
-        fontSize: 13,
-        color: bold ? Palette.text : Palette.muted,
-        fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-      ))),
-      Text(value, style: TextStyle(
-        fontSize: bold ? 15 : 13,
-        fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
-        color: bold ? Palette.accent : Palette.text,
-      )),
-    ]),
-  );
+  Widget build(BuildContext context) {
+    final labelColor = (bold || !muted) ? (bold ? Palette.text : Palette.muted) : Palette.muted;
+    final valueColor = bold ? Palette.accent : (muted ? Palette.muted : Palette.text);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(children: [
+        Expanded(child: Text(label, style: TextStyle(
+          fontSize: 13,
+          color: labelColor,
+          fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+        ))),
+        Text(value, style: TextStyle(
+          fontSize: bold ? 15 : 13,
+          fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
+          color: valueColor,
+        )),
+        if (suffix != null) ...[
+          const SizedBox(width: 4),
+          Text(suffix!, style: const TextStyle(fontSize: 11, color: Palette.muted)),
+        ],
+      ]),
+    );
+  }
 }
 
 // ── small nav arrow ───────────────────────────────────────────────────────────
