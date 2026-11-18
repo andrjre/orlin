@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1209,20 +1211,13 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           child: Row(children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: p.imageUrl != null
-                                  ? Image.network(
-                                      p.imageUrl!,
-                                      width: 36, height: 36,
-                                      fit: BoxFit.cover,
-                                      headers: const {'User-Agent': 'OrlinApp/1.0'},
-                                      errorBuilder: (_, __, ___) => _foodIcon(p),
-                                      loadingBuilder: (_, child, prog) =>
-                                          prog == null ? child : _foodIcon(p),
-                                    )
-                                  : _foodIcon(p),
-                            ),
+                            p.imageUrl != null
+                                ? _FoodImage(
+                                    url: p.imageUrl!,
+                                    size: 36,
+                                    placeholder: _foodIcon(p),
+                                  )
+                                : _foodIcon(p),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(p.name, style: const TextStyle(fontSize: 13),
@@ -1366,6 +1361,68 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
         ),
       ],
     );
+  }
+}
+
+// In-memory image cache — survives widget rebuilds, cleared on app restart
+final _imgCache = <String, Uint8List>{};
+final _imgFetching = <String, Future<Uint8List?>>{};
+
+Future<Uint8List?> _fetchImageBytes(String url) {
+  if (_imgCache.containsKey(url)) return Future.value(_imgCache[url]);
+  return _imgFetching.putIfAbsent(url, () async {
+    try {
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+      final req = await client.getUrl(Uri.parse(url));
+      req.headers.set('User-Agent', 'OrlinApp/1.0');
+      final res = await req.close();
+      if (res.statusCode != 200) return null;
+      final chunks = <List<int>>[];
+      await for (final c in res) { chunks.add(c); }
+      final bytes = Uint8List.fromList(chunks.expand((c) => c).toList());
+      _imgCache[url] = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    } finally {
+      _imgFetching.remove(url);
+    }
+  });
+}
+
+class _FoodImage extends StatefulWidget {
+  const _FoodImage({required this.url, required this.size, required this.placeholder});
+  final String url;
+  final double size;
+  final Widget placeholder;
+  @override
+  State<_FoodImage> createState() => _FoodImageState();
+}
+
+class _FoodImageState extends State<_FoodImage> {
+  Uint8List? _bytes;
+  bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final cached = _imgCache[widget.url];
+    if (cached != null) { _bytes = cached; _done = true; return; }
+    _fetchImageBytes(widget.url).then((b) {
+      if (mounted) setState(() { _bytes = b; _done = true; });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_bytes != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: Image.memory(_bytes!, width: widget.size, height: widget.size, fit: BoxFit.cover),
+      );
+    }
+    // Show placeholder while loading or on failure
+    return widget.placeholder;
   }
 }
 
