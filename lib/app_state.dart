@@ -139,13 +139,32 @@ class AppState extends ChangeNotifier {
   Future<void> addFoodEntry(FoodEntry e) async {
     foodLog.add(e);
     await store.saveCalories(foodLog);
+    await _syncCaloriesHabit();
     notifyListeners();
   }
 
   Future<void> deleteFoodEntry(String id) async {
     foodLog.removeWhere((e) => e.id == id);
     await store.saveCalories(foodLog);
+    await _syncCaloriesHabit();
     notifyListeners();
+  }
+
+  /// Writes today's calorie total into any habit with unit 'cal'.
+  Future<void> _syncCaloriesHabit() async {
+    final today = todayKey;
+    final total = foodLog
+        .where((e) => e.date == today)
+        .fold(0.0, (s, e) => s + e.total)
+        .round();
+    var changed = false;
+    for (final h in habits.values) {
+      if (h.unit.toLowerCase() == 'cal') {
+        h.entries[today] = HabitEntry(total.toDouble());
+        changed = true;
+      }
+    }
+    if (changed) await store.saveHabits(habits);
   }
 
   Future<void> saveCustomFood(OffProduct p) async {
@@ -159,6 +178,7 @@ class AppState extends ChangeNotifier {
   Future<void> addFoodEntries(List<FoodEntry> entries) async {
     foodLog.addAll(entries);
     await store.saveCalories(foodLog);
+    await _syncCaloriesHabit();
     notifyListeners();
   }
 
