@@ -10,7 +10,7 @@ import 'theme.dart';
 
 String money(double v) => '£${v.toStringAsFixed(2)}';
 
-String _date(DateTime? d) => d == null ? '' : '${shortDate(d)} ${(d.year % 100).toString().padLeft(2, '0')}';
+String _date(DateTime? d) => d == null ? '' : '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
 const _statusOrder = ['put up', 'need 2 ship', 'shipped', 'delivered'];
 

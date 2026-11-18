@@ -540,7 +540,7 @@ class SalesPage extends StatelessWidget {
               const SectionTitle('By month'),
               _SummaryTable(
                 first: 'MONTH',
-                rows: [for (final m in monthKeys) ('${months[m.month - 1]} ${m.year}', byMonth[m]!)],
+                rows: [for (final m in monthKeys) ('${m.month.toString().padLeft(2, '0')}/${m.year}', byMonth[m]!)],
                 total: sold,
               ),
               const SizedBox(height: 24),
