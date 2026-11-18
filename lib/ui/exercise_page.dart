@@ -698,10 +698,12 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   bool _barcodeMode = false;
   bool _savingMeal = false;
   bool _barcodeSearching = false;
-  String? _brandFilter;  // null = all, else OFF brand tag
+  String? _brandFilter;
   List<FoodEntry> _mealItems = [];
   OffProduct? _pending;
   Timer? _debounce;
+  // Which meal section the search is adding to ('breakfast'/'lunch'/'dinner'/'snack')
+  String? _activeMeal;
 
   @override
   void dispose() {
@@ -809,6 +811,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
         kcal: p.kcalPer100g,
         quantity: qty,
         unit: 'serving',
+        meal: _activeMeal,
       );
     } else {
       return FoodEntry(
@@ -818,6 +821,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
         kcal: p.kcalPer100g / 100.0,
         quantity: qty,
         unit: 'g',
+        meal: _activeMeal,
       );
     }
   }
@@ -832,6 +836,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
       setState(() { _mealItems.add(entry); _pending = null; _searchCtrl.clear(); _results = []; });
     } else {
       await widget.state.addFoodEntry(entry);
+      // Keep the search open in the same meal section so the user can add more
       setState(() { _pending = null; _searchCtrl.clear(); _results = []; });
     }
   }
@@ -951,20 +956,44 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
         ],
         const SizedBox(height: 20),
 
-        // ── Food log table ────────────────────────────────────────
-        if (entries.isNotEmpty)
-          _FoodTable(entries: entries, onDelete: widget.state.deleteFoodEntry),
-        if (entries.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text('Nothing logged yet today.',
-                style: const TextStyle(fontSize: 13, color: Palette.muted)),
+        // ── Meal sections ─────────────────────────────────────────
+        for (final mealKey in const ['breakfast', 'lunch', 'dinner', 'snack']) ...[
+          _MealSection(
+            label: mealKey == 'snack' ? 'Snacks' : '${mealKey[0].toUpperCase()}${mealKey.substring(1)}',
+            icon: mealKey == 'breakfast' ? Icons.wb_sunny_outlined
+                : mealKey == 'lunch' ? Icons.lunch_dining_outlined
+                : mealKey == 'dinner' ? Icons.dinner_dining_outlined
+                : Icons.cookie_outlined,
+            entries: entries.where((e) => e.meal == mealKey).toList(),
+            isActive: _activeMeal == mealKey,
+            onAdd: () => setState(() {
+              _activeMeal = _activeMeal == mealKey ? null : mealKey;
+              _pending = null; _results = []; _searchCtrl.clear();
+              _manualMode = false; _barcodeMode = false;
+            }),
+            onDelete: widget.state.deleteFoodEntry,
           ),
+          const SizedBox(height: 8),
+        ],
 
-        const SizedBox(height: 14),
+        // Entries with no meal assigned (old data / quick-add)
+        () {
+          final unassigned = entries.where((e) => e.meal == null).toList();
+          if (unassigned.isEmpty) return const SizedBox.shrink();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Other', style: TextStyle(fontSize: 11, color: Palette.muted)),
+              const SizedBox(height: 4),
+              _FoodTable(entries: unassigned, onDelete: widget.state.deleteFoodEntry),
+              const SizedBox(height: 8),
+            ],
+          );
+        }(),
 
         // ── Saved meals quick-log ─────────────────────────────────
         if (meals.isNotEmpty) ...[
+          const SizedBox(height: 6),
           Text('Saved meals', style: const TextStyle(fontSize: 11, color: Palette.muted)),
           const SizedBox(height: 6),
           Wrap(
@@ -1077,8 +1106,8 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
           const SizedBox(height: 10),
         ],
 
-        // ── Search / add ──────────────────────────────────────────
-        Container(
+        // ── Search / add (shown when a meal section is open or in special modes) ──
+        if (_activeMeal != null || _mealMode || _manualMode) Container(
           decoration: BoxDecoration(
             color: Palette.panel,
             borderRadius: BorderRadius.circular(10),
@@ -1097,7 +1126,9 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       decoration: InputDecoration(
                         hintText: _mealMode
                             ? 'Add item to meal…'
-                            : 'Search food…',
+                            : _activeMeal != null
+                                ? 'Add to ${_activeMeal == "snack" ? "snacks" : _activeMeal}…'
+                                : 'Search food…',
                         hintStyle: const TextStyle(fontSize: 13, color: Palette.muted),
                         border: InputBorder.none,
                         isDense: true,
@@ -1395,6 +1426,103 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────── Meal section widget
+
+class _MealSection extends StatelessWidget {
+  const _MealSection({
+    required this.label,
+    required this.icon,
+    required this.entries,
+    required this.isActive,
+    required this.onAdd,
+    required this.onDelete,
+  });
+  final String label;
+  final IconData icon;
+  final List<FoodEntry> entries;
+  final bool isActive;
+  final VoidCallback onAdd;
+  final Future<void> Function(String id) onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = entries.fold(0.0, (s, e) => s + e.total).round();
+    return Container(
+      decoration: BoxDecoration(
+        color: Palette.panel,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isActive ? Palette.accent.withValues(alpha: 0.5) : Palette.line,
+        ),
+      ),
+      child: Column(
+        children: [
+          // Header row
+          InkWell(
+            onTap: onAdd,
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+              child: Row(children: [
+                Icon(icon, size: 16, color: isActive ? Palette.accent : Palette.muted),
+                const SizedBox(width: 8),
+                Text(label, style: TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w600,
+                  color: isActive ? Palette.accent : Palette.text,
+                )),
+                const Spacer(),
+                if (total > 0)
+                  Text('$total kcal', style: const TextStyle(fontSize: 12, color: Palette.muted)),
+                const SizedBox(width: 8),
+                Icon(
+                  isActive ? Icons.close : Icons.add,
+                  size: 18,
+                  color: isActive ? Palette.accent : Palette.muted,
+                ),
+              ]),
+            ),
+          ),
+          // Items
+          if (entries.isNotEmpty) ...[
+            const Divider(height: 1, color: Palette.line),
+            for (final e in entries) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 7, 10, 7),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(e.name, style: const TextStyle(fontSize: 13),
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  Text(
+                    e.unit == 'g' ? '${e.quantity.round()}g' : '×${e.quantity.round()}',
+                    style: const TextStyle(fontSize: 11, color: Palette.muted),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 54,
+                    child: Text('${e.total.round()} kcal',
+                        style: const TextStyle(fontSize: 12, color: Palette.muted),
+                        textAlign: TextAlign.right),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 14),
+                    color: Palette.muted,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onPressed: () => onDelete(e.id),
+                  ),
+                ]),
+              ),
+              if (e != entries.last) const Divider(height: 1, color: Palette.line),
+            ],
+          ],
+        ],
+      ),
     );
   }
 }
