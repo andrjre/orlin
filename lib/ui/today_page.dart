@@ -160,11 +160,11 @@ class _TodayPageState extends State<TodayPage> {
                     : const SizedBox.shrink(key: ValueKey('open')),
               ),
               if (_isToday) ...[
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
                 _QuickStats(state: s),
                 _UpcomingEvents(state: s),
               ],
-              const SizedBox(height: 28),
+              const SizedBox(height: 20),
               SectionTitle(
                 'Habits',
                 trailing: _isToday
@@ -858,11 +858,11 @@ class _StatChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -887,23 +887,20 @@ class _UpcomingEvents extends StatelessWidget {
     final now = DateTime.now();
     final todayStart = DateTime(now.year, now.month, now.day);
     final todayEnd = todayStart.add(const Duration(days: 1));
-    final tomorrow = todayEnd.add(const Duration(days: 1));
 
     final events = state.calendarEvents
-        .where((e) => e.start.isAfter(todayStart.subtract(const Duration(seconds: 1))) && e.start.isBefore(tomorrow))
+        .where((e) => !e.start.isBefore(todayStart) && e.start.isBefore(todayEnd))
         .toList()
       ..sort((a, b) => a.start.compareTo(b.start));
 
     if (events.isEmpty) return const SizedBox.shrink();
 
     return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 4),
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Today', style: TextStyle(fontSize: 11, letterSpacing: 1.1, fontWeight: FontWeight.w700, color: Palette.muted)),
-          const SizedBox(height: 6),
-          for (final e in events) _EventRow(event: e),
+          for (final e in events.take(5)) _EventRow(event: e),
         ],
       ),
     );
@@ -920,19 +917,15 @@ class _EventRow extends StatelessWidget {
         ? 'All day'
         : '${_hm(event.start)}${event.end != null ? ' – ${_hm(event.end!)}' : ''}';
     return Padding(
-      padding: const EdgeInsets.only(bottom: 5),
+      padding: const EdgeInsets.only(bottom: 4),
       child: Row(
         children: [
-          Container(width: 3, height: 32, decoration: BoxDecoration(color: Palette.accent, borderRadius: BorderRadius.circular(2))),
-          const SizedBox(width: 10),
+          Container(width: 2, height: 24, decoration: BoxDecoration(color: Palette.accent, borderRadius: BorderRadius.circular(2))),
+          const SizedBox(width: 8),
+          Text(timeStr, style: const TextStyle(fontSize: 11, color: Palette.muted), overflow: TextOverflow.clip),
+          const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(event.title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis),
-                Text(timeStr, style: const TextStyle(fontSize: 11, color: Palette.muted)),
-              ],
-            ),
+            child: Text(event.title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis),
           ),
         ],
       ),

@@ -225,6 +225,28 @@ class _ShellState extends State<Shell> {
   final _notesPageKey = GlobalKey();
   bool _searchOpen = false;
 
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKey);
+    super.dispose();
+  }
+
+  bool _handleKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.keyK &&
+        HardwareKeyboard.instance.isMetaPressed) {
+      setState(() => _searchOpen = true);
+      return true;
+    }
+    return false;
+  }
+
   static const _mainDests = [
     (Icons.home_outlined, 'Home'),
     (Icons.grid_view_rounded, 'Habits'),
@@ -244,18 +266,7 @@ class _ShellState extends State<Shell> {
 
     return ListenableBuilder(
       listenable: s,
-      builder: (context, _) => Focus(
-        autofocus: true,
-        onKeyEvent: (node, event) {
-          if (event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.keyK &&
-              HardwareKeyboard.instance.isMetaPressed) {
-            setState(() => _searchOpen = true);
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: Stack(children: [
+      builder: (context, _) => Stack(children: [
           Scaffold(
         body: _notesFullscreen
             ? _body(s)
@@ -287,7 +298,6 @@ class _ShellState extends State<Shell> {
               onNavigate: (i) => setState(() { index = i; _searchOpen = false; }),
             ),
         ]),
-      ),
     );
   }
 
