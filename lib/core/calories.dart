@@ -324,6 +324,298 @@ const _commonFoods = <OffProduct>[
   OffProduct(name: 'Heinz Tomato Soup (can)',              kcalPer100g: 190, isLocal: true, perServing: true),
   OffProduct(name: 'Pot Noodle (standard)',                kcalPer100g: 300, isLocal: true, perServing: true),
   OffProduct(name: 'Rustlers Burger (microwave)',          kcalPer100g: 395, isLocal: true, perServing: true),
+
+  // ── More McDonald's ───────────────────────────────────────────
+  OffProduct(name: "McDonald's McSpicy Burger",            kcalPer100g: 476, isLocal: true, perServing: true),
+  OffProduct(name: "McDonald's McRib",                     kcalPer100g: 480, isLocal: true, perServing: true),
+  OffProduct(name: "McDonald's Strawberry Milkshake (medium)", kcalPer100g: 388, isLocal: true, perServing: true),
+  OffProduct(name: "McDonald's Apple Pie",                 kcalPer100g: 253, isLocal: true, perServing: true),
+  OffProduct(name: "McDonald's Pancakes & Syrup",          kcalPer100g: 423, isLocal: true, perServing: true),
+  OffProduct(name: "McDonald's Sausage & Egg McMuffin",    kcalPer100g: 400, isLocal: true, perServing: true),
+  OffProduct(name: "McDonald's Hot Chocolate (medium)",    kcalPer100g: 282, isLocal: true, perServing: true),
+  OffProduct(name: "McDonald's Latte (medium)",            kcalPer100g: 134, isLocal: true, perServing: true),
+  OffProduct(name: "McDonald's Small Fries",               kcalPer100g: 230, isLocal: true, perServing: true),
+
+  // ── More KFC ──────────────────────────────────────────────────
+  OffProduct(name: 'KFC Tower Burger',                     kcalPer100g: 508, isLocal: true, perServing: true),
+  OffProduct(name: 'KFC Supercharger Burger',              kcalPer100g: 544, isLocal: true, perServing: true),
+  OffProduct(name: 'KFC Twister Wrap',                     kcalPer100g: 418, isLocal: true, perServing: true),
+  OffProduct(name: 'KFC Mini Fillet Burger',               kcalPer100g: 255, isLocal: true, perServing: true),
+  OffProduct(name: 'KFC Corn on the Cob',                  kcalPer100g: 90,  isLocal: true, perServing: true),
+  OffProduct(name: 'KFC Coleslaw (regular)',               kcalPer100g: 134, isLocal: true, perServing: true),
+  OffProduct(name: 'KFC Boneless Banquet (box meal)',      kcalPer100g: 1200,isLocal: true, perServing: true),
+
+  // ── More Greggs ───────────────────────────────────────────────
+  OffProduct(name: 'Greggs Festive Bake',                  kcalPer100g: 496, isLocal: true, perServing: true),
+  OffProduct(name: 'Greggs Cheese & Onion Bake',           kcalPer100g: 403, isLocal: true, perServing: true),
+  OffProduct(name: 'Greggs Jam Doughnut',                  kcalPer100g: 253, isLocal: true, perServing: true),
+  OffProduct(name: 'Greggs Chocolate Muffin',              kcalPer100g: 365, isLocal: true, perServing: true),
+  OffProduct(name: 'Greggs Belgian Bun',                   kcalPer100g: 316, isLocal: true, perServing: true),
+  OffProduct(name: 'Greggs Chicken & Bacon Roll',          kcalPer100g: 345, isLocal: true, perServing: true),
+
+  // ── More Subway ───────────────────────────────────────────────
+  OffProduct(name: 'Subway 6" Steak & Cheese',             kcalPer100g: 360, isLocal: true, perServing: true),
+  OffProduct(name: 'Subway 6" Veggie Delite',              kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Subway 6" BLT',                        kcalPer100g: 320, isLocal: true, perServing: true),
+  OffProduct(name: 'Subway Footlong Meatball Marinara',    kcalPer100g: 832, isLocal: true, perServing: true),
+  OffProduct(name: 'Subway Cookie',                        kcalPer100g: 220, isLocal: true, perServing: true),
+
+  // ── Popeyes ───────────────────────────────────────────────────
+  OffProduct(name: 'Popeyes Classic Chicken Sandwich',     kcalPer100g: 700, isLocal: true, perServing: true),
+  OffProduct(name: 'Popeyes Spicy Chicken Sandwich',       kcalPer100g: 700, isLocal: true, perServing: true),
+  OffProduct(name: 'Popeyes Chicken Tenders (3pc)',        kcalPer100g: 340, isLocal: true, perServing: true),
+  OffProduct(name: 'Popeyes Regular Fries',                kcalPer100g: 290, isLocal: true, perServing: true),
+
+  // ── Krispy Kreme ──────────────────────────────────────────────
+  OffProduct(name: 'Krispy Kreme Original Glazed',         kcalPer100g: 190, isLocal: true, perServing: true),
+  OffProduct(name: 'Krispy Kreme Chocolate Glazed',        kcalPer100g: 240, isLocal: true, perServing: true),
+  OffProduct(name: 'Krispy Kreme Strawberry Sprinkles',    kcalPer100g: 230, isLocal: true, perServing: true),
+
+  // ── Tim Hortons ───────────────────────────────────────────────
+  OffProduct(name: 'Tim Hortons Double Double (medium)',   kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Tim Hortons Timbit (1 glazed)',        kcalPer100g: 60,  isLocal: true, perServing: true),
+  OffProduct(name: 'Tim Hortons Chicken Sandwich',         kcalPer100g: 520, isLocal: true, perServing: true),
+
+  // ── Itsu ──────────────────────────────────────────────────────
+  OffProduct(name: 'Itsu Chicken Katsu Curry',             kcalPer100g: 450, isLocal: true, perServing: true),
+  OffProduct(name: 'Itsu Rainbow Roll (8pc)',              kcalPer100g: 290, isLocal: true, perServing: true),
+  OffProduct(name: 'Itsu Miso Soup',                       kcalPer100g: 50,  isLocal: true, perServing: true),
+  OffProduct(name: 'Itsu Edamame',                         kcalPer100g: 100, isLocal: true, perServing: true),
+
+  // ── Leon ──────────────────────────────────────────────────────
+  OffProduct(name: 'Leon Chicken Burger',                  kcalPer100g: 412, isLocal: true, perServing: true),
+  OffProduct(name: 'Leon Falafel Mezze',                   kcalPer100g: 380, isLocal: true, perServing: true),
+  OffProduct(name: 'Leon Chicken & Chorizo Box',           kcalPer100g: 490, isLocal: true, perServing: true),
+
+  // ── Pizza ─────────────────────────────────────────────────────
+  OffProduct(name: "Papa John's Margherita (1 slice, med)",kcalPer100g: 195, isLocal: true, perServing: true),
+  OffProduct(name: "Papa John's Pepperoni (1 slice, med)", kcalPer100g: 225, isLocal: true, perServing: true),
+  OffProduct(name: 'Pizza Express Pollo Pesto',            kcalPer100g: 672, isLocal: true, perServing: true),
+  OffProduct(name: 'Pizza Express Dough Balls (6pc)',      kcalPer100g: 304, isLocal: true, perServing: true),
+  OffProduct(name: 'Zizzi Rustica Chicken',                kcalPer100g: 740, isLocal: true, perServing: true),
+
+  // ── Sushi / Japanese ──────────────────────────────────────────
+  OffProduct(name: 'California Roll (6 pieces)',           kcalPer100g: 250, isLocal: true, perServing: true),
+  OffProduct(name: 'Salmon Nigiri (2 pieces)',             kcalPer100g: 130, isLocal: true, perServing: true),
+  OffProduct(name: 'Tuna Maki Roll (6 pieces)',            kcalPer100g: 180, isLocal: true, perServing: true),
+  OffProduct(name: 'Prawn Tempura Roll (6 pieces)',        kcalPer100g: 290, isLocal: true, perServing: true),
+  OffProduct(name: 'Ramen (chicken broth, bowl)',          kcalPer100g: 503, isLocal: true, perServing: true),
+  OffProduct(name: 'Miso soup (bowl)',                     kcalPer100g: 36,  isLocal: true, perServing: true),
+  OffProduct(name: 'Edamame (100g portion)',               kcalPer100g: 122, isLocal: true, perServing: true),
+
+  // ── Thai ──────────────────────────────────────────────────────
+  OffProduct(name: 'Pad Thai (restaurant portion)',        kcalPer100g: 580, isLocal: true, perServing: true),
+  OffProduct(name: 'Green Curry with Rice (restaurant)',   kcalPer100g: 620, isLocal: true, perServing: true),
+  OffProduct(name: 'Tom Yum Soup (bowl)',                  kcalPer100g: 100, isLocal: true, perServing: true),
+  OffProduct(name: 'Chicken Satay (3 skewers)',            kcalPer100g: 320, isLocal: true, perServing: true),
+
+  // ── Mexican ───────────────────────────────────────────────────
+  OffProduct(name: 'Chicken Fajitas (home, 2 wraps)',      kcalPer100g: 580, isLocal: true, perServing: true),
+  OffProduct(name: 'Beef Burrito (restaurant)',            kcalPer100g: 650, isLocal: true, perServing: true),
+  OffProduct(name: 'Chicken Quesadilla',                   kcalPer100g: 490, isLocal: true, perServing: true),
+  OffProduct(name: 'Guacamole (3 tbsp)',                   kcalPer100g: 100, isLocal: true, perServing: true),
+  OffProduct(name: 'Salsa (3 tbsp)',                       kcalPer100g: 25,  isLocal: true, perServing: true),
+  OffProduct(name: 'Nachos with cheese (portion)',         kcalPer100g: 480, isLocal: true, perServing: true),
+
+  // ── Middle Eastern ────────────────────────────────────────────
+  OffProduct(name: 'Falafel wrap',                         kcalPer100g: 450, isLocal: true, perServing: true),
+  OffProduct(name: 'Shakshuka (2 eggs)',                   kcalPer100g: 320, isLocal: true, perServing: true),
+  OffProduct(name: 'Tzatziki (3 tbsp)',                    kcalPer100g: 60,  isLocal: true, perServing: true),
+  OffProduct(name: 'Tabbouleh salad (portion)',            kcalPer100g: 160, isLocal: true, perServing: true),
+
+  // ── More Indian takeaway ──────────────────────────────────────
+  OffProduct(name: 'Chicken Jalfrezi (restaurant)',        kcalPer100g: 490, isLocal: true, perServing: true),
+  OffProduct(name: 'Lamb Korma (restaurant)',              kcalPer100g: 560, isLocal: true, perServing: true),
+  OffProduct(name: 'Prawn Balti (restaurant)',             kcalPer100g: 420, isLocal: true, perServing: true),
+  OffProduct(name: 'Palak Paneer (restaurant)',            kcalPer100g: 380, isLocal: true, perServing: true),
+  OffProduct(name: 'Dal Makhani (restaurant)',             kcalPer100g: 320, isLocal: true, perServing: true),
+  OffProduct(name: 'Chicken Tikka (starter)',              kcalPer100g: 250, isLocal: true, perServing: true),
+  OffProduct(name: 'Mixed Grill (restaurant)',             kcalPer100g: 680, isLocal: true, perServing: true),
+
+  // ── More Chinese takeaway ─────────────────────────────────────
+  OffProduct(name: 'Kung Pao Chicken (Chinese)',           kcalPer100g: 480, isLocal: true, perServing: true),
+  OffProduct(name: 'Lemon Chicken (Chinese)',              kcalPer100g: 520, isLocal: true, perServing: true),
+  OffProduct(name: 'Prawn Fried Rice (Chinese)',           kcalPer100g: 420, isLocal: true, perServing: true),
+  OffProduct(name: 'Singapore Noodles (Chinese)',          kcalPer100g: 480, isLocal: true, perServing: true),
+  OffProduct(name: 'Crispy Duck with Pancakes',            kcalPer100g: 580, isLocal: true, perServing: true),
+  OffProduct(name: 'Beef & Black Bean (Chinese)',          kcalPer100g: 450, isLocal: true, perServing: true),
+  OffProduct(name: 'Chicken Chow Mein (Chinese)',          kcalPer100g: 490, isLocal: true, perServing: true),
+
+  // ── Home cooking mains ────────────────────────────────────────
+  OffProduct(name: 'Spaghetti Bolognese (home portion)',   kcalPer100g: 620, isLocal: true, perServing: true),
+  OffProduct(name: 'Pasta Carbonara (home portion)',       kcalPer100g: 680, isLocal: true, perServing: true),
+  OffProduct(name: 'Pasta with Pesto (home portion)',      kcalPer100g: 540, isLocal: true, perServing: true),
+  OffProduct(name: 'Mac and Cheese (home portion)',        kcalPer100g: 560, isLocal: true, perServing: true),
+  OffProduct(name: 'Shepherd\'s Pie (home portion)',       kcalPer100g: 520, isLocal: true, perServing: true),
+  OffProduct(name: 'Cottage Pie (home portion)',           kcalPer100g: 500, isLocal: true, perServing: true),
+  OffProduct(name: 'Lasagna (home portion)',               kcalPer100g: 580, isLocal: true, perServing: true),
+  OffProduct(name: 'Chilli con Carne with Rice (home)',    kcalPer100g: 620, isLocal: true, perServing: true),
+  OffProduct(name: 'Beef Stew (home portion)',             kcalPer100g: 450, isLocal: true, perServing: true),
+  OffProduct(name: 'Chicken Casserole (home portion)',     kcalPer100g: 420, isLocal: true, perServing: true),
+  OffProduct(name: 'Roast Chicken Dinner (full plate)',    kcalPer100g: 820, isLocal: true, perServing: true),
+  OffProduct(name: 'Sunday Roast Beef (full plate)',       kcalPer100g: 880, isLocal: true, perServing: true),
+  OffProduct(name: 'Fish Pie (home portion)',              kcalPer100g: 480, isLocal: true, perServing: true),
+  OffProduct(name: 'Chicken & Mushroom Pie',               kcalPer100g: 450, isLocal: true, perServing: true),
+  OffProduct(name: 'Stir Fry Chicken & Veg with Rice',     kcalPer100g: 520, isLocal: true, perServing: true),
+  OffProduct(name: 'Fried Rice (home)',                    kcalPer100g: 380, isLocal: true, perServing: true),
+  OffProduct(name: 'Noodles with Chicken (home)',          kcalPer100g: 420, isLocal: true, perServing: true),
+
+  // ── Roast dinner sides ────────────────────────────────────────
+  OffProduct(name: 'Roast potatoes (3 medium)',            kcalPer100g: 290, isLocal: true, perServing: true),
+  OffProduct(name: 'Mashed potato (portion)',              kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Yorkshire pudding (1)',                kcalPer100g: 90,  isLocal: true, perServing: true),
+  OffProduct(name: 'Stuffing ball (1)',                    kcalPer100g: 60,  isLocal: true, perServing: true),
+  OffProduct(name: 'Gravy (3 tbsp)',                       kcalPer100g: 45,  isLocal: true, perServing: true),
+
+  // ── Sandwiches & wraps (home) ─────────────────────────────────
+  OffProduct(name: 'BLT sandwich (homemade)',              kcalPer100g: 380, isLocal: true, perServing: true),
+  OffProduct(name: 'Cheese & Ham toastie',                 kcalPer100g: 380, isLocal: true, perServing: true),
+  OffProduct(name: 'Prawn mayo sandwich',                  kcalPer100g: 320, isLocal: true, perServing: true),
+  OffProduct(name: 'Cheese ploughman\'s sandwich',         kcalPer100g: 420, isLocal: true, perServing: true),
+  OffProduct(name: 'Egg mayo sandwich',                    kcalPer100g: 340, isLocal: true, perServing: true),
+  OffProduct(name: 'Avocado toast (2 slices)',             kcalPer100g: 340, isLocal: true, perServing: true),
+  OffProduct(name: 'Cheese on toast (2 slices)',           kcalPer100g: 320, isLocal: true, perServing: true),
+
+  // ── More breakfast ────────────────────────────────────────────
+  OffProduct(name: 'Kellogg\'s Special K (40g serving)',   kcalPer100g: 152, isLocal: true, perServing: true),
+  OffProduct(name: 'Shreddies (45g serving)',              kcalPer100g: 165, isLocal: true, perServing: true),
+  OffProduct(name: 'Crunchy Nut Cornflakes (40g serving)', kcalPer100g: 160, isLocal: true, perServing: true),
+  OffProduct(name: 'Frosties (40g serving)',               kcalPer100g: 148, isLocal: true, perServing: true),
+  OffProduct(name: 'Cheerios (30g serving)',               kcalPer100g: 113, isLocal: true, perServing: true),
+  OffProduct(name: 'Alpen Muesli (45g serving)',           kcalPer100g: 171, isLocal: true, perServing: true),
+  OffProduct(name: 'Overnight oats (jar, full)',           kcalPer100g: 320, isLocal: true, perServing: true),
+  OffProduct(name: 'Pancakes (2 medium, no topping)',      kcalPer100g: 220, isLocal: true, perServing: true),
+  OffProduct(name: 'French toast (2 slices)',              kcalPer100g: 290, isLocal: true, perServing: true),
+
+  // ── More proteins ─────────────────────────────────────────────
+  OffProduct(name: 'Smoked salmon (100g)',                 kcalPer100g: 142, isLocal: true),
+  OffProduct(name: 'Mackerel (fillet, cooked)',            kcalPer100g: 239, isLocal: true),
+  OffProduct(name: 'Sardines (canned in oil)',             kcalPer100g: 208, isLocal: true),
+  OffProduct(name: 'Sea bass (fillet, cooked)',            kcalPer100g: 124, isLocal: true),
+  OffProduct(name: 'Haddock (fillet, cooked)',             kcalPer100g: 100, isLocal: true),
+  OffProduct(name: 'King prawns (cooked)',                 kcalPer100g: 99,  isLocal: true),
+  OffProduct(name: 'Scallops (cooked)',                    kcalPer100g: 111, isLocal: true),
+  OffProduct(name: 'Duck breast (cooked)',                 kcalPer100g: 201, isLocal: true),
+  OffProduct(name: 'Lamb mince (cooked)',                  kcalPer100g: 282, isLocal: true),
+  OffProduct(name: 'Pork belly (roasted)',                 kcalPer100g: 395, isLocal: true),
+  OffProduct(name: 'Beef sirloin steak (grilled)',         kcalPer100g: 219, isLocal: true),
+  OffProduct(name: 'Chicken breast (raw)',                 kcalPer100g: 110, isLocal: true),
+  OffProduct(name: 'Tofu (silken)',                        kcalPer100g: 55,  isLocal: true),
+  OffProduct(name: 'Tempeh',                              kcalPer100g: 192, isLocal: true),
+  OffProduct(name: 'Quorn mince',                          kcalPer100g: 100, isLocal: true),
+  OffProduct(name: 'Quorn fillet',                         kcalPer100g: 103, isLocal: true),
+
+  // ── More dairy / dairy-free ───────────────────────────────────
+  OffProduct(name: 'Double cream (2 tbsp)',                kcalPer100g: 148, isLocal: true, perServing: true),
+  OffProduct(name: 'Single cream (2 tbsp)',                kcalPer100g: 60,  isLocal: true, perServing: true),
+  OffProduct(name: 'Crème fraîche (2 tbsp)',               kcalPer100g: 60,  isLocal: true, perServing: true),
+  OffProduct(name: 'Soured cream (2 tbsp)',                kcalPer100g: 50,  isLocal: true, perServing: true),
+  OffProduct(name: 'Philadelphia cream cheese (30g)',      kcalPer100g: 90,  isLocal: true, perServing: true),
+  OffProduct(name: 'Skyr (170g pot)',                      kcalPer100g: 130, isLocal: true, perServing: true),
+  OffProduct(name: 'Quark (150g pot)',                     kcalPer100g: 90,  isLocal: true, perServing: true),
+  OffProduct(name: 'Ice cream vanilla (2 scoops)',         kcalPer100g: 200, isLocal: true, perServing: true),
+
+  // ── Bread / baked ─────────────────────────────────────────────
+  OffProduct(name: 'Sourdough bread (slice)',              kcalPer100g: 90,  isLocal: true, perServing: true),
+  OffProduct(name: 'Rye bread (slice)',                    kcalPer100g: 65,  isLocal: true, perServing: true),
+  OffProduct(name: 'Ciabatta (small roll)',                kcalPer100g: 160, isLocal: true, perServing: true),
+  OffProduct(name: 'Focaccia (slice)',                     kcalPer100g: 180, isLocal: true, perServing: true),
+  OffProduct(name: 'Breadsticks (3)',                      kcalPer100g: 75,  isLocal: true, perServing: true),
+
+  // ── Snacks (more) ─────────────────────────────────────────────
+  OffProduct(name: 'Jaffa Cakes (2)',                      kcalPer100g: 90,  isLocal: true, perServing: true),
+  OffProduct(name: 'Bourbon biscuit (1)',                  kcalPer100g: 67,  isLocal: true, perServing: true),
+  OffProduct(name: 'Custard cream (1)',                    kcalPer100g: 60,  isLocal: true, perServing: true),
+  OffProduct(name: 'Rich Tea biscuit (1)',                 kcalPer100g: 36,  isLocal: true, perServing: true),
+  OffProduct(name: 'Oreo (2 cookies)',                     kcalPer100g: 107, isLocal: true, perServing: true),
+  OffProduct(name: 'Flapjack (small)',                     kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Nature Valley bar (1)',                kcalPer100g: 180, isLocal: true, perServing: true),
+  OffProduct(name: 'Nakd bar (1)',                         kcalPer100g: 134, isLocal: true, perServing: true),
+  OffProduct(name: 'Protein bar (generic, 50g)',           kcalPer100g: 200, isLocal: true, perServing: true),
+  OffProduct(name: 'Peperami (25g)',                       kcalPer100g: 125, isLocal: true, perServing: true),
+  OffProduct(name: 'Babybel (1 mini)',                     kcalPer100g: 57,  isLocal: true, perServing: true),
+  OffProduct(name: 'Cheese string (1)',                    kcalPer100g: 60,  isLocal: true, perServing: true),
+
+  // ── Chocolate & sweets ────────────────────────────────────────
+  OffProduct(name: 'Mars bar',                             kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Bounty (1 bar)',                       kcalPer100g: 139, isLocal: true, perServing: true),
+  OffProduct(name: 'Crunchie bar',                         kcalPer100g: 171, isLocal: true, perServing: true),
+  OffProduct(name: 'Flake bar',                            kcalPer100g: 170, isLocal: true, perServing: true),
+  OffProduct(name: 'Wispa bar',                            kcalPer100g: 155, isLocal: true, perServing: true),
+  OffProduct(name: 'Maltesers (37g bag)',                  kcalPer100g: 187, isLocal: true, perServing: true),
+  OffProduct(name: 'M&Ms (45g bag)',                       kcalPer100g: 221, isLocal: true, perServing: true),
+  OffProduct(name: 'Haribo Starmix (100g bag)',            kcalPer100g: 340, isLocal: true, perServing: true),
+  OffProduct(name: 'Milky Way bar',                        kcalPer100g: 117, isLocal: true, perServing: true),
+  OffProduct(name: 'Galaxy bar (42g)',                     kcalPer100g: 221, isLocal: true, perServing: true),
+  OffProduct(name: 'Toblerone (100g)',                     kcalPer100g: 518, isLocal: true, perServing: true),
+
+  // ── Hot drinks ────────────────────────────────────────────────
+  OffProduct(name: 'Tea with semi-skimmed milk (mug)',     kcalPer100g: 20,  isLocal: true, perServing: true),
+  OffProduct(name: 'Black coffee (mug)',                   kcalPer100g: 2,   isLocal: true, perServing: true),
+  OffProduct(name: 'Cappuccino (café, medium)',            kcalPer100g: 100, isLocal: true, perServing: true),
+  OffProduct(name: 'Americano (café, medium)',             kcalPer100g: 15,  isLocal: true, perServing: true),
+  OffProduct(name: 'Espresso (single)',                    kcalPer100g: 5,   isLocal: true, perServing: true),
+  OffProduct(name: 'Hot chocolate (mug, made with milk)',  kcalPer100g: 200, isLocal: true, perServing: true),
+  OffProduct(name: 'Matcha latte (medium, oat milk)',      kcalPer100g: 150, isLocal: true, perServing: true),
+
+  // ── More soft drinks ──────────────────────────────────────────
+  OffProduct(name: 'Fanta Orange (330ml can)',             kcalPer100g: 139, isLocal: true, perServing: true),
+  OffProduct(name: 'Sprite / 7UP (330ml can)',             kcalPer100g: 139, isLocal: true, perServing: true),
+  OffProduct(name: 'Irn-Bru (330ml can)',                  kcalPer100g: 136, isLocal: true, perServing: true),
+  OffProduct(name: 'Innocent Smoothie (250ml)',            kcalPer100g: 130, isLocal: true, perServing: true),
+  OffProduct(name: 'Tropicana OJ (250ml)',                 kcalPer100g: 113, isLocal: true, perServing: true),
+  OffProduct(name: 'Coconut water (330ml)',                kcalPer100g: 60,  isLocal: true, perServing: true),
+  OffProduct(name: 'Protein shake (ready-made, 330ml)',    kcalPer100g: 180, isLocal: true, perServing: true),
+  OffProduct(name: 'Coca-Cola (500ml bottle)',             kcalPer100g: 210, isLocal: true, perServing: true),
+
+  // ── More alcohol ──────────────────────────────────────────────
+  OffProduct(name: 'Cider — pint (568ml, Strongbow)',      kcalPer100g: 227, isLocal: true, perServing: true),
+  OffProduct(name: 'WKD Blue (275ml)',                     kcalPer100g: 165, isLocal: true, perServing: true),
+  OffProduct(name: 'Aperol Spritz (glass)',                kcalPer100g: 125, isLocal: true, perServing: true),
+  OffProduct(name: 'Mojito (glass)',                       kcalPer100g: 180, isLocal: true, perServing: true),
+  OffProduct(name: 'Pimm\'s & lemonade (glass)',           kcalPer100g: 130, isLocal: true, perServing: true),
+  OffProduct(name: 'Rum & Coke (single)',                  kcalPer100g: 130, isLocal: true, perServing: true),
+  OffProduct(name: 'Baileys (50ml)',                       kcalPer100g: 163, isLocal: true, perServing: true),
+  OffProduct(name: 'Guinness (pint)',                      kcalPer100g: 210, isLocal: true, perServing: true),
+  OffProduct(name: 'Corona (330ml)',                       kcalPer100g: 148, isLocal: true, perServing: true),
+  OffProduct(name: 'Heineken (330ml)',                     kcalPer100g: 139, isLocal: true, perServing: true),
+  OffProduct(name: 'Peroni (330ml)',                       kcalPer100g: 136, isLocal: true, perServing: true),
+  OffProduct(name: 'Kopparberg Strawberry & Lime (500ml)', kcalPer100g: 260, isLocal: true, perServing: true),
+
+  // ── More sauces / condiments ──────────────────────────────────
+  OffProduct(name: 'Brown sauce / HP (tbsp)',              kcalPer100g: 20,  isLocal: true, perServing: true),
+  OffProduct(name: 'Mustard (tsp)',                        kcalPer100g: 10,  isLocal: true, perServing: true),
+  OffProduct(name: 'Pesto (2 tbsp)',                       kcalPer100g: 130, isLocal: true, perServing: true),
+  OffProduct(name: 'Sriracha (tsp)',                       kcalPer100g: 10,  isLocal: true, perServing: true),
+  OffProduct(name: 'Sweet chilli sauce (tbsp)',            kcalPer100g: 35,  isLocal: true, perServing: true),
+  OffProduct(name: 'Mango chutney (tbsp)',                 kcalPer100g: 50,  isLocal: true, perServing: true),
+  OffProduct(name: 'Raita (3 tbsp)',                       kcalPer100g: 50,  isLocal: true, perServing: true),
+  OffProduct(name: 'Tahini (tbsp)',                        kcalPer100g: 90,  isLocal: true, perServing: true),
+  OffProduct(name: 'Cream cheese (tbsp)',                  kcalPer100g: 50,  isLocal: true, perServing: true),
+  OffProduct(name: 'Jam / marmalade (tbsp)',               kcalPer100g: 50,  isLocal: true, perServing: true),
+  OffProduct(name: 'Honey (tbsp)',                         kcalPer100g: 64,  isLocal: true, perServing: true),
+  OffProduct(name: 'Nutella (tbsp)',                       kcalPer100g: 100, isLocal: true, perServing: true),
+
+  // ── Cooking oils & fats ───────────────────────────────────────
+  OffProduct(name: 'Butter (tbsp / 14g)',                  kcalPer100g: 100, isLocal: true, perServing: true),
+  OffProduct(name: 'Coconut oil (tbsp)',                   kcalPer100g: 117, isLocal: true, perServing: true),
+  OffProduct(name: 'Rapeseed oil (tbsp)',                  kcalPer100g: 124, isLocal: true, perServing: true),
+  OffProduct(name: 'Sesame oil (tsp)',                     kcalPer100g: 40,  isLocal: true, perServing: true),
+
+  // ── Supermarket / cupboard staples ───────────────────────────
+  OffProduct(name: 'Chopped tomatoes (can, 400g)',         kcalPer100g: 76,  isLocal: true, perServing: true),
+  OffProduct(name: 'Coconut milk (half can, 200ml)',       kcalPer100g: 180, isLocal: true, perServing: true),
+  OffProduct(name: 'Instant noodles (1 pack cooked)',      kcalPer100g: 380, isLocal: true, perServing: true),
+  OffProduct(name: 'Heinz Cream of Tomato Soup (can)',     kcalPer100g: 230, isLocal: true, perServing: true),
+  OffProduct(name: 'Cup-a-Soup (1 sachet)',                kcalPer100g: 60,  isLocal: true, perServing: true),
+  OffProduct(name: 'Microwave rice pouch (250g)',          kcalPer100g: 325, isLocal: true, perServing: true),
+  OffProduct(name: 'Microwave pasta pouch (300g)',         kcalPer100g: 330, isLocal: true, perServing: true),
+
+  // ── Gym / health supplements ─────────────────────────────────
+  OffProduct(name: 'Whey protein (1 scoop, 30g)',          kcalPer100g: 113, isLocal: true, perServing: true),
+  OffProduct(name: 'Mass gainer shake (1 serving)',        kcalPer100g: 400, isLocal: true, perServing: true),
+  OffProduct(name: 'Creatine (1 tsp, negligible kcal)',    kcalPer100g: 5,   isLocal: true, perServing: true),
+  OffProduct(name: 'BCAA powder (1 scoop)',                kcalPer100g: 20,  isLocal: true, perServing: true),
 ];
 
 class SavedMeal {
