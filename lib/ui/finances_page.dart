@@ -554,8 +554,8 @@ class _SummaryPanel extends StatelessWidget {
 
     // "Received" = money actually in hand (paychecks + liyals)
     final received = paychecksTotal + liyals;
-    // "Incoming" = shifts not yet paid, only shown when no paycheck covers them
-    final showCexPending = cexEst != null && cexEst! > 0;
+    // Only show CeX estimate when no paycheck logged yet — once paid, shifts are covered
+    final showCexPending = cexEst != null && cexEst! > 0 && paychecksTotal == 0;
 
     return GlowPanel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
