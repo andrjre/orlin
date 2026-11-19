@@ -508,7 +508,7 @@ class _StatusPill extends StatelessWidget {
 
 // ── inline cell editors ───────────────────────────────────────────────────────
 
-const _statuses = ['Bought', 'Drafted', 'Put Up', 'Need 2 Ship', 'Shipped', 'Delivered', 'Saving'];
+const _statuses = ['Saving', 'Bought', 'Drafted', 'Put Up', 'Need 2 Ship', 'Shipped', 'Delivered'];
 
 // Statuses where platform is relevant (item is or was listed for sale).
 const _platformStatuses = {'put up', 'need 2 ship', 'shipped', 'delivered'};

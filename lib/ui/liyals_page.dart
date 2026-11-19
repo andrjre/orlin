@@ -202,7 +202,7 @@ class _Header extends StatelessWidget {
   }
 }
 
-const _statuses = ['Bought', 'Drafted', 'Put Up', 'Need 2 Ship', 'Shipped', 'Delivered', 'Saving'];
+const _statuses = ['Saving', 'Bought', 'Drafted', 'Put Up', 'Need 2 Ship', 'Shipped', 'Delivered'];
 
 Future<void> _showEditEntryDialog(BuildContext context, AppState state, TrackerRow row) async {
   final nameCtrl = TextEditingController(text: row.name);
