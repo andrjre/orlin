@@ -641,7 +641,14 @@ class AppState extends ChangeNotifier {
       ...tracker.where((r) => !appNames.contains(r.name)),
       ...appEntries,
     ];
+    const order = ['put up', 'need 2 ship', 'shipped', 'delivered'];
+    int rank(TrackerRow r) {
+      final idx = order.indexOf(r.status.toLowerCase());
+      return idx < 0 ? order.length : idx;
+    }
     merged.sort((a, b) {
+      final cmp = rank(a).compareTo(rank(b));
+      if (cmp != 0) return cmp;
       if (a.putUp == null && b.putUp == null) return 0;
       if (a.putUp == null) return 1;
       if (b.putUp == null) return -1;
