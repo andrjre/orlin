@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 
 import '../app_state.dart';
 import '../core/calories.dart';
-import '../core/generic_foods.dart';
 import '../core/gym.dart';
 import '../core/models.dart';
 import '../core/suggest.dart';
@@ -1099,70 +1098,68 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
             ),
           ],
 
-          // Generic / common food matches (instant, no network)
-          Builder(builder: (ctx) {
-            final q = _searchCtrl.text.trim();
-            final generics = _pending == null ? searchGenericFoods(q) : <OffProduct>[];
-            if (generics.isEmpty) return const SizedBox.shrink();
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Divider(height: 1, color: Palette.line),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-                  child: Text('Common foods', style: TextStyle(fontSize: 11, color: Palette.muted, fontWeight: FontWeight.w600)),
-                ),
-                for (final p in generics)
-                  InkWell(
-                    onTap: () => _selectProduct(p),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                      child: Row(children: [
-                        _foodIcon(p),
-                        const SizedBox(width: 10),
-                        Expanded(child: Text(p.name, style: const TextStyle(fontSize: 13),
-                            overflow: TextOverflow.ellipsis)),
-                        _SearchMacros(p: p),
-                      ]),
-                    ),
-                  ),
-              ],
-            );
-          }),
-
-          // Branded search results (Open Food Facts)
+          // Search results: portions first, then per-100g, then branded (OFF photos)
           if (_results.isNotEmpty) ...[
-            const Divider(height: 1, color: Palette.line),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-              child: Text('Branded products', style: TextStyle(fontSize: 11, color: Palette.muted, fontWeight: FontWeight.w600)),
-            ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 280),
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: _results.length,
-                separatorBuilder: (_, __) => const Divider(height: 1, color: Palette.line),
-                itemBuilder: (_, i) {
-                  final p = _results[i];
-                  return InkWell(
-                    onTap: () => _selectProduct(p),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Row(children: [
-                        p.imageUrl != null
-                            ? _FoodImage(url: p.imageUrl!, size: 44, placeholder: _foodIcon(p))
-                            : _foodIcon(p),
-                        const SizedBox(width: 10),
-                        Expanded(child: Text(p.name, style: const TextStyle(fontSize: 13),
-                            overflow: TextOverflow.ellipsis)),
-                        _SearchMacros(p: p),
-                      ]),
+            () {
+              final portions  = _results.where((p) => p.isLocal && p.perServing).toList();
+              final per100    = _results.where((p) => p.isLocal && !p.perServing).toList();
+              final branded   = _results.where((p) => !p.isLocal).toList();
+
+              Widget _row(OffProduct p) => InkWell(
+                onTap: () => _selectProduct(p),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  child: Row(children: [
+                    p.imageUrl != null
+                        ? _FoodImage(url: p.imageUrl!, size: 44, placeholder: _foodIcon(p))
+                        : _foodIcon(p),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(p.name,
+                        style: const TextStyle(fontSize: 13),
+                        overflow: TextOverflow.ellipsis)),
+                    _SearchMacros(p: p),
+                  ]),
+                ),
+              );
+
+              Widget _section(String title, List<OffProduct> items, {bool scroll = false}) {
+                if (items.isEmpty) return const SizedBox.shrink();
+                final rows = items.map(_row).toList();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Divider(height: 1, color: Palette.line),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                      child: Text(title,
+                          style: const TextStyle(fontSize: 11, color: Palette.muted,
+                              fontWeight: FontWeight.w600)),
                     ),
-                  );
-                },
-              ),
-            ),
+                    if (scroll)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 240),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: rows.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1, color: Palette.line),
+                          itemBuilder: (_, i) => rows[i],
+                        ),
+                      )
+                    else
+                      for (int i = 0; i < rows.length; i++) ...[
+                        if (i > 0) const Divider(height: 1, color: Palette.line),
+                        rows[i],
+                      ],
+                  ],
+                );
+              }
+
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _section('Portions', portions),
+                _section('Per 100g', per100),
+                _section('Branded products', branded, scroll: true),
+              ]);
+            }(),
           ],
 
           // Pending: quantity entry
