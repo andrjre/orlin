@@ -440,8 +440,7 @@ class _TrackerTableState extends State<TrackerTable> {
           style: _num.copyWith(fontWeight: FontWeight.w600,
               color: profit < 0 ? Palette.warn : Palette.bright),
         ),
-        _InlineText(value: r.platform, style: const TextStyle(fontSize: 13),
-            onSave: (v) => save(r.copyWith(platform: v))),
+        _InlinePlatform(value: r.platform, onSave: (v) => save(r.copyWith(platform: v))),
         Text(r.margin == null ? '' : '${(r.margin! * 100).round()}%', style: _num),
       ],
     );
@@ -638,6 +637,72 @@ class _InlineDate extends StatelessWidget {
           style: num.copyWith(color: value == null ? Palette.muted : null),
         ),
       ),
+    );
+  }
+}
+
+/// Platform dropdown: Vinted / Depop / Other (free-text).
+class _InlinePlatform extends StatefulWidget {
+  const _InlinePlatform({required this.value, required this.onSave});
+  final String value;
+  final void Function(String) onSave;
+  @override State<_InlinePlatform> createState() => _InlinePlatformState();
+}
+class _InlinePlatformState extends State<_InlinePlatform> {
+  static const _options = ['', 'Vinted', 'Depop', 'Other'];
+  bool _editingOther = false;
+  late final _ctrl = TextEditingController();
+
+  String get _selected {
+    if (widget.value.isEmpty) return '';
+    if (_options.contains(widget.value)) return widget.value;
+    return 'Other';
+  }
+
+  @override void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  void _commitOther() {
+    setState(() => _editingOther = false);
+    widget.onSave(_ctrl.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_editingOther) {
+      return TextField(
+        controller: _ctrl, autofocus: true,
+        style: const TextStyle(fontSize: 13),
+        decoration: const InputDecoration(isDense: true, hintText: 'Platform name',
+            contentPadding: EdgeInsets.symmetric(vertical: 4)),
+        onSubmitted: (_) => _commitOther(),
+        onTapOutside: (_) => _commitOther(),
+      );
+    }
+
+    final display = _selected.isEmpty ? '—' : widget.value;
+    return PopupMenuButton<String>(
+      tooltip: 'Set platform',
+      offset: const Offset(0, 28),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Text(display, style: TextStyle(fontSize: 13,
+            color: _selected.isEmpty ? Palette.muted : null)),
+      ),
+      onSelected: (v) {
+        if (v == 'Other') {
+          _ctrl.text = _selected == 'Other' ? widget.value : '';
+          setState(() => _editingOther = true);
+        } else {
+          widget.onSave(v);
+        }
+      },
+      itemBuilder: (_) => [
+        for (final opt in _options.where((o) => o.isNotEmpty))
+          PopupMenuItem(value: opt, child: Text(opt, style: TextStyle(
+            fontWeight: opt == _selected ? FontWeight.bold : FontWeight.normal,
+            color: opt == _selected ? Palette.accent : null,
+          ))),
+      ],
     );
   }
 }

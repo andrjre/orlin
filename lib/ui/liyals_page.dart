@@ -12,31 +12,17 @@ import 'tracker_table.dart';
 
 String _money(double v) => money(v);
 
-/// Liyals: five numbers on top, then one of two views.
-///   Tracker   liyals Tracker.xlsm as a table (read-only)
-///   Pipeline  photo folders: To edit (liyals/toEdit) and To list (liyals/edited)
-/// Monthly and platform breakdowns sit behind the Sales button.
-class LiyalsPage extends StatefulWidget {
+class LiyalsPage extends StatelessWidget {
   const LiyalsPage({super.key, required this.state});
 
   final AppState state;
 
   @override
-  State<LiyalsPage> createState() => _LiyalsPageState();
-}
-
-class _LiyalsPageState extends State<LiyalsPage> {
-  int view = 0;
-
-  @override
   Widget build(BuildContext context) {
-    final s = widget.state;
-    final toEdit = s.liyalsItems.where((i) => i.stage == Stage.toEdit).toList();
-    final toList = s.liyalsItems.where((i) => i.stage == Stage.edited).toList();
+    final s = state;
     final allRows = s.allReselling;
     final live = allRows.where((r) => r.isLive).length;
     final toShip = allRows.where((r) => r.toShip).toList();
-    final waiting = toEdit.length + toList.length;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
@@ -53,32 +39,13 @@ class _LiyalsPageState extends State<LiyalsPage> {
                 icon: Icons.local_shipping_outlined),
           if (s.liyalsNotice != null)
             _Banner(text: s.liyalsNotice!, onClose: s.dismissLiyalsNotice, icon: Icons.drive_file_move_outline),
+          if (s.trackerSaved != null) ...[
+            const SizedBox(height: 6),
+            Text('Tracker last saved ${prettyDate(s.trackerSaved!)}',
+                style: const TextStyle(fontSize: 11, color: Palette.muted)),
+          ],
           const SizedBox(height: 14),
-          Row(
-            children: [
-              SegmentedButton<int>(
-                showSelectedIcon: false,
-                segments: [
-                  const ButtonSegment(value: 0, label: Text('Tracker'), icon: Icon(Icons.table_rows_outlined, size: 16)),
-                  ButtonSegment(
-                    value: 1,
-                    label: Text(waiting == 0 ? 'Pipeline' : 'Pipeline  $waiting'),
-                    icon: const Icon(Icons.photo_library_outlined, size: 16),
-                  ),
-                ],
-                selected: {view},
-                onSelectionChanged: (v) => setState(() => view = v.first),
-              ),
-              const Spacer(),
-              if (s.trackerSaved != null)
-                Text('Tracker last saved ${prettyDate(s.trackerSaved!)}',
-                    style: const TextStyle(fontSize: 11, color: Palette.muted)),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Expanded(child: view == 0
-            ? TrackerTable(state: s, onTapEntry: (r) => _showEditEntryDialog(context, s, r))
-            : _pipeline(context, s, toEdit, toList)),
+          Expanded(child: TrackerTable(state: s, onTapEntry: (r) => _showEditEntryDialog(context, s, r))),
         ],
       ),
     );
