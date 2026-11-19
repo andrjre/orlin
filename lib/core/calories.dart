@@ -1736,7 +1736,7 @@ Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
       'lc': 'en',
     };
     if (brand != null) params['brands'] = brand;
-    final uri = Uri.https('world.openfoodfacts.org', '/cgi/search.pl', params);
+    final uri = Uri.https('uk.openfoodfacts.org', '/cgi/search.pl', params);
     final req = await client.getUrl(uri);
     req.headers.set('User-Agent', 'OrlinApp/1.0 - open source personal productivity app');
     final res = await req.close();
@@ -1745,13 +1745,13 @@ Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
     final products = (data['products'] as List?) ?? [];
     final out = <OffProduct>[];
     for (final p in products) {
-      // When no brand filter: skip non-English products
-      if (brand == null) {
-        final langs = (p['languages_tags'] as List?)?.cast<String>() ?? [];
-        if (langs.isNotEmpty && !langs.contains('en:english')) continue;
-      }
+      // Skip non-English products (always, regardless of brand filter)
+      final langs = (p['languages_tags'] as List?)?.cast<String>() ?? [];
+      if (langs.isNotEmpty && !langs.contains('en:english')) continue;
       final name = (p['product_name'] as String?)?.trim() ?? '';
       if (name.isEmpty) continue;
+      // Skip names containing non-Latin characters (Cyrillic, Arabic, CJK etc.)
+      if (name.runes.any((r) => r > 0x024F)) continue;
       final nut = p['nutriments'] as Map<String, dynamic>?;
       if (nut == null) continue;
       final k = (nut['energy-kcal_100g'] as num?)?.toDouble() ??
