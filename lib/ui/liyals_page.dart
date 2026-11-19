@@ -33,7 +33,7 @@ class _LiyalsPageState extends State<LiyalsPage> {
     final s = widget.state;
     final toEdit = s.liyalsItems.where((i) => i.stage == Stage.toEdit).toList();
     final toList = s.liyalsItems.where((i) => i.stage == Stage.edited).toList();
-    final allRows = [...s.tracker, ...s.appEntries];
+    final allRows = s.allReselling;
     final live = allRows.where((r) => r.isLive).length;
     final toShip = allRows.where((r) => r.toShip).toList();
     final waiting = toEdit.length + toList.length;
@@ -142,7 +142,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = state;
     final today = s.today;
-    final all = [...s.tracker, ...s.appEntries];
+    final all = s.allReselling;
     final sold = all.where((r) => r.isSold && r.sold != null).toList();
     final month = sold.where((r) => r.sold!.year == today.year && r.sold!.month == today.month).toList();
     final monthProfit = month.fold(0.0, (a, r) => a + (r.profit ?? 0));
@@ -673,7 +673,7 @@ class SalesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rows = [...state.tracker, ...state.appEntries];
+    final rows = state.allReselling;
     final sold = rows.where((r) => r.isSold && r.sold != null).toList();
     // Same definitions as the tracker's own summary cells.
     final net = sold.where((r) => r.status.toLowerCase() == 'delivered').fold(0.0, (a, r) => a + (r.profit ?? 0));

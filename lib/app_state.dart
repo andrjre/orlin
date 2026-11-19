@@ -633,13 +633,23 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// All rows for display: appEntries shadow any Excel rows with the same name.
+  List<TrackerRow> get allReselling {
+    final appNames = {for (final r in appEntries) r.name};
+    return [
+      ...tracker.where((r) => !appNames.contains(r.name)),
+      ...appEntries,
+    ];
+  }
+
   Future<void> updateResellingEntry(TrackerRow updated) async {
-    final idx = appEntries.indexWhere((r) => r.name == updated.name);
+    // Force sheetRow=0 so it's always treated as app-managed after promotion.
+    final promoted = TrackerRow.fromJson(updated.toJson());
+    final idx = appEntries.indexWhere((r) => r.name == promoted.name);
     if (idx >= 0) {
-      appEntries[idx] = updated;
+      appEntries[idx] = promoted;
     } else {
-      // Promote an Excel row to app-managed on first edit.
-      appEntries.insert(0, updated);
+      appEntries.insert(0, promoted);
     }
     await store.saveReselling(appEntries.map((r) => r.toJson()).toList());
     notifyListeners();
