@@ -1503,6 +1503,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               _manualMode = false; _barcodeMode = false;
             }),
             onDelete: widget.state.deleteFoodEntry,
+            onEdit: widget.state.editFoodEntry,
           ),
           // Search box appears inline right below the section it belongs to
           if (_activeMeal == mealKey) ...[
@@ -1649,7 +1650,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
 
 // ─────────────────────────────────────────────────── Meal section widget
 
-class _MealSection extends StatelessWidget {
+class _MealSection extends StatefulWidget {
   const _MealSection({
     required this.label,
     required this.icon,
@@ -1657,6 +1658,7 @@ class _MealSection extends StatelessWidget {
     required this.isActive,
     required this.onAdd,
     required this.onDelete,
+    required this.onEdit,
   });
   final String label;
   final IconData icon;
@@ -1664,41 +1666,84 @@ class _MealSection extends StatelessWidget {
   final bool isActive;
   final VoidCallback onAdd;
   final Future<void> Function(String id) onDelete;
+  final Future<void> Function(String id, double qty) onEdit;
+
+  @override
+  State<_MealSection> createState() => _MealSectionState();
+}
+
+class _MealSectionState extends State<_MealSection> {
+  String? _editingId;
+  final _editCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _editCtrl.dispose();
+    super.dispose();
+  }
+
+  void _startEdit(FoodEntry e) {
+    final display = e.quantity % 1 == 0 ? e.quantity.round().toString() : e.quantity.toStringAsFixed(2);
+    setState(() { _editingId = e.id; _editCtrl.text = display; });
+  }
+
+  Future<void> _saveEdit(FoodEntry e) async {
+    final newQty = double.tryParse(_editCtrl.text.trim());
+    if (newQty != null && newQty > 0) await widget.onEdit(e.id, newQty);
+    setState(() => _editingId = null);
+  }
+
+  void _cancelEdit() => setState(() => _editingId = null);
+
+  String _qtyLabel(FoodEntry e) {
+    final q = e.quantity;
+    final fmt = q % 1 == 0 ? q.round().toString() : q.toStringAsFixed(1);
+    return switch (e.unit) {
+      'g'    => '${q.round()}g',
+      'ml'   => '${q.round()}ml',
+      'oz'   => '${fmt}oz',
+      'tsp'  => '$fmt tsp',
+      'tbsp' => '$fmt tbsp',
+      'cup'  => '$fmt cup',
+      _      => '×$fmt',
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
+    final entries = widget.entries;
     final total = entries.fold(0.0, (s, e) => s + e.total).round();
     return Container(
       decoration: BoxDecoration(
         color: Palette.panel,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isActive ? Palette.accent.withValues(alpha: 0.5) : Palette.line,
+          color: widget.isActive ? Palette.accent.withValues(alpha: 0.5) : Palette.line,
         ),
       ),
       child: Column(
         children: [
           // Header row
           InkWell(
-            onTap: onAdd,
+            onTap: widget.onAdd,
             borderRadius: BorderRadius.circular(10),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
               child: Row(children: [
-                Icon(icon, size: 16, color: isActive ? Palette.accent : Palette.muted),
+                Icon(widget.icon, size: 16, color: widget.isActive ? Palette.accent : Palette.muted),
                 const SizedBox(width: 8),
-                Text(label, style: TextStyle(
+                Text(widget.label, style: TextStyle(
                   fontSize: 13, fontWeight: FontWeight.w600,
-                  color: isActive ? Palette.accent : Palette.text,
+                  color: widget.isActive ? Palette.accent : Palette.text,
                 )),
                 const Spacer(),
                 if (total > 0)
                   Text('$total kcal', style: const TextStyle(fontSize: 12, color: Palette.muted)),
                 const SizedBox(width: 8),
                 Icon(
-                  isActive ? Icons.close : Icons.add,
+                  widget.isActive ? Icons.close : Icons.add,
                   size: 18,
-                  color: isActive ? Palette.accent : Palette.muted,
+                  color: widget.isActive ? Palette.accent : Palette.muted,
                 ),
               ]),
             ),
@@ -1707,61 +1752,110 @@ class _MealSection extends StatelessWidget {
           if (entries.isNotEmpty) ...[
             const Divider(height: 1, color: Palette.line),
             for (final e in entries) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 7, 10, 7),
-                child: Row(children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(e.name, style: const TextStyle(fontSize: 13),
-                            overflow: TextOverflow.ellipsis),
-                        if (e.totalProtein != null || e.totalCarbs != null || e.totalFat != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Row(children: [
-                              if (e.totalProtein != null)
-                                _MacroTag(label: 'P', value: e.totalProtein!, color: const Color(0xFF4FC3F7)),
-                              if (e.totalCarbs != null) ...[
-                                const SizedBox(width: 5),
-                                _MacroTag(label: 'C', value: e.totalCarbs!, color: const Color(0xFFFFB74D)),
-                              ],
-                              if (e.totalFat != null) ...[
-                                const SizedBox(width: 5),
-                                _MacroTag(label: 'F', value: e.totalFat!, color: const Color(0xFFEF9A9A)),
-                              ],
-                            ]),
-                          ),
-                      ],
+              if (_editingId == e.id)
+                // ── Inline edit row ──────────────────────────────────
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
+                  child: Row(children: [
+                    Expanded(
+                      child: Text(e.name, style: const TextStyle(fontSize: 13),
+                          overflow: TextOverflow.ellipsis),
                     ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 64,
+                      child: TextField(
+                        controller: _editCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        autofocus: true,
+                        style: const TextStyle(fontSize: 13),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          suffixText: e.unit == 'serving' ? '' : e.unit,
+                          suffixStyle: const TextStyle(fontSize: 11, color: Palette.muted),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(6),
+                            borderSide: const BorderSide(color: Palette.line),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(6),
+                            borderSide: const BorderSide(color: Palette.accent),
+                          ),
+                        ),
+                        onSubmitted: (_) => _saveEdit(e),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      icon: const Icon(Icons.check, size: 16),
+                      color: Palette.accent,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      onPressed: () => _saveEdit(e),
+                    ),
+                    const SizedBox(width: 2),
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 16),
+                      color: Palette.muted,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      onPressed: _cancelEdit,
+                    ),
+                  ]),
+                )
+              else
+                // ── Normal display row ──────────────────────────────
+                InkWell(
+                  onTap: () => _startEdit(e),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 7, 10, 7),
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(e.name, style: const TextStyle(fontSize: 13),
+                                overflow: TextOverflow.ellipsis),
+                            if (e.totalProtein != null || e.totalCarbs != null || e.totalFat != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Row(children: [
+                                  if (e.totalProtein != null)
+                                    _MacroTag(label: 'P', value: e.totalProtein!, color: const Color(0xFF4FC3F7)),
+                                  if (e.totalCarbs != null) ...[
+                                    const SizedBox(width: 5),
+                                    _MacroTag(label: 'C', value: e.totalCarbs!, color: const Color(0xFFFFB74D)),
+                                  ],
+                                  if (e.totalFat != null) ...[
+                                    const SizedBox(width: 5),
+                                    _MacroTag(label: 'F', value: e.totalFat!, color: const Color(0xFFEF9A9A)),
+                                  ],
+                                ]),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Text(_qtyLabel(e),
+                        style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 54,
+                        child: Text('${e.total.round()} kcal',
+                            style: const TextStyle(fontSize: 12, color: Palette.muted),
+                            textAlign: TextAlign.right),
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 14),
+                        color: Palette.muted,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        onPressed: () => widget.onDelete(e.id),
+                      ),
+                    ]),
                   ),
-                  Text(
-                    e.unit == 'g'       ? '${e.quantity.round()}g'
-                    : e.unit == 'oz'    ? '${e.quantity % 1 == 0 ? e.quantity.round() : e.quantity.toStringAsFixed(1)}oz'
-                    : e.unit == 'ml'    ? '${e.quantity.round()}ml'
-                    : e.unit == 'tsp'   ? '${e.quantity % 1 == 0 ? e.quantity.round() : e.quantity.toStringAsFixed(1)} tsp'
-                    : e.unit == 'tbsp'  ? '${e.quantity % 1 == 0 ? e.quantity.round() : e.quantity.toStringAsFixed(1)} tbsp'
-                    : e.unit == 'cup'   ? '${e.quantity % 1 == 0 ? e.quantity.round() : e.quantity.toStringAsFixed(1)} cup'
-                    : '×${e.quantity % 1 == 0 ? e.quantity.round() : e.quantity.toStringAsFixed(1)}',
-                    style: const TextStyle(fontSize: 11, color: Palette.muted),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 54,
-                    child: Text('${e.total.round()} kcal',
-                        style: const TextStyle(fontSize: 12, color: Palette.muted),
-                        textAlign: TextAlign.right),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 14),
-                    color: Palette.muted,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onPressed: () => onDelete(e.id),
-                  ),
-                ]),
-              ),
+                ),
               if (e != entries.last) const Divider(height: 1, color: Palette.line),
             ],
           ],

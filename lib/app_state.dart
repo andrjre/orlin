@@ -187,6 +187,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> editFoodEntry(String id, double newQty) async {
+    final entry = foodLog.firstWhere((e) => e.id == id, orElse: () => throw StateError('not found'));
+    entry.quantity = newQty;
+    await store.saveCalories(foodLog);
+    await _syncCaloriesHabit();
+    notifyListeners();
+  }
+
   /// Writes today's calorie total into any habit with unit 'cal'.
   Future<void> _syncCaloriesHabit() async {
     final today = todayKey;
