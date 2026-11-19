@@ -633,10 +633,31 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> updateResellingEntry(TrackerRow updated) async {
+    final idx = appEntries.indexWhere(
+      (r) => r.name == updated.name && r.putUp == updated.putUp,
+    );
+    if (idx >= 0) appEntries[idx] = updated;
+    await store.saveReselling(appEntries.map((r) => r.toJson()).toList());
+    notifyListeners();
+  }
+
   Future<void> deleteResellingEntry(String name, DateTime? putUp) async {
     appEntries.removeWhere((r) => r.name == name && r.putUp == putUp);
     await store.saveReselling(appEntries.map((r) => r.toJson()).toList());
     notifyListeners();
+  }
+
+  /// Imports all Excel tracker rows into appEntries (skips duplicates by name).
+  Future<int> importTrackerToApp() async {
+    final existing = {for (final r in appEntries) r.name};
+    final toImport = tracker.where((r) => !existing.contains(r.name)).toList();
+    for (final r in toImport) {
+      appEntries.add(TrackerRow.fromJson(r.toJson()));
+    }
+    await store.saveReselling(appEntries.map((r) => r.toJson()).toList());
+    notifyListeners();
+    return toImport.length;
   }
 
   /// Moves an item's folder between toEdit / edited / listed.

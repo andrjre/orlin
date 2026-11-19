@@ -149,9 +149,10 @@ const _rowHeight = 54.0;
 /// liyals Tracker.xlsm as a table: same columns, same order as the sheet.
 /// Read-only: edits still happen in Excel and show up here within seconds of a save.
 class TrackerTable extends StatefulWidget {
-  const TrackerTable({super.key, required this.state});
+  const TrackerTable({super.key, required this.state, this.onTapEntry});
 
   final AppState state;
+  final void Function(TrackerRow)? onTapEntry;
 
   @override
   State<TrackerTable> createState() => _TrackerTableState();
@@ -398,7 +399,7 @@ class _TrackerTableState extends State<TrackerTable> {
     final up = r.uptime(today);
     final sold = r.price != null;
     final profit = r.profit ?? 0;
-    return _line(
+    final line = _line(
       color: i.isOdd ? Palette.panelHi.withValues(alpha: 0.45) : null,
       border: const Border(bottom: BorderSide(color: Palette.line)),
       [
@@ -421,6 +422,11 @@ class _TrackerTableState extends State<TrackerTable> {
         Text(r.platform, style: const TextStyle(fontSize: 13)),
         Text(r.margin == null ? '' : '${(r.margin! * 100).round()}%', style: _num),
       ],
+    );
+    if (!r.isAppEntry || widget.onTapEntry == null) return line;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(onTap: () => widget.onTapEntry!(r), child: line),
     );
   }
 

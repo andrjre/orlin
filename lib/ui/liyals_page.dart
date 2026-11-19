@@ -33,8 +33,9 @@ class _LiyalsPageState extends State<LiyalsPage> {
     final s = widget.state;
     final toEdit = s.liyalsItems.where((i) => i.stage == Stage.toEdit).toList();
     final toList = s.liyalsItems.where((i) => i.stage == Stage.edited).toList();
-    final live = s.tracker.where((r) => r.isLive).length;
-    final toShip = s.tracker.where((r) => r.toShip).toList();
+    final allRows = [...s.tracker, ...s.appEntries];
+    final live = allRows.where((r) => r.isLive).length;
+    final toShip = allRows.where((r) => r.toShip).toList();
     final waiting = toEdit.length + toList.length;
 
     return Padding(
@@ -75,7 +76,9 @@ class _LiyalsPageState extends State<LiyalsPage> {
             ],
           ),
           const SizedBox(height: 14),
-          Expanded(child: view == 0 ? TrackerTable(state: s) : _pipeline(context, s, toEdit, toList)),
+          Expanded(child: view == 0
+            ? TrackerTable(state: s, onTapEntry: (r) => _showEditEntryDialog(context, s, r))
+            : _pipeline(context, s, toEdit, toList)),
         ],
       ),
     );
@@ -139,7 +142,8 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = state;
     final today = s.today;
-    final sold = s.tracker.where((r) => r.isSold && r.sold != null).toList();
+    final all = [...s.tracker, ...s.appEntries];
+    final sold = all.where((r) => r.isSold && r.sold != null).toList();
     final month = sold.where((r) => r.sold!.year == today.year && r.sold!.month == today.month).toList();
     final monthProfit = month.fold(0.0, (a, r) => a + (r.profit ?? 0));
     final net = sold.where((r) => r.status.toLowerCase() == 'delivered').fold(0.0, (a, r) => a + (r.profit ?? 0));
@@ -180,6 +184,20 @@ class _Header extends StatelessWidget {
             icon: const Icon(Icons.add, size: 16),
             label: const Text('Add item'),
           ),
+          const SizedBox(width: 8),
+          if (s.tracker.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: () async {
+                final n = await s.importTrackerToApp();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(n == 0 ? 'Already imported' : 'Imported $n items from Excel')),
+                  );
+                }
+              },
+              icon: const Icon(Icons.download, size: 16),
+              label: const Text('Import Excel'),
+            ),
           IconButton(
             tooltip: 'Refresh folders and tracker',
             onPressed: s.refreshLiyals,
@@ -189,6 +207,105 @@ class _Header extends StatelessWidget {
       ),
     );
   }
+}
+
+const _statuses = ['Put Up', 'Need 2 Ship', 'Shipped', 'Delivered'];
+
+Future<void> _showEditEntryDialog(BuildContext context, AppState state, TrackerRow row) async {
+  final nameCtrl = TextEditingController(text: row.name);
+  final boughtCtrl = TextEditingController(text: row.bought?.toStringAsFixed(2) ?? '');
+  final priceCtrl = TextEditingController(text: row.price?.toStringAsFixed(2) ?? '');
+  final platformCtrl = TextEditingController(text: row.platform);
+  var status = row.status;
+  var soldDate = row.sold ?? DateTime.now();
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) => AlertDialog(
+        title: Text(row.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        content: SizedBox(
+          width: 340,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Item name', isDense: true)),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              value: _statuses.contains(status) ? status : _statuses.first,
+              decoration: const InputDecoration(labelText: 'Status', isDense: true),
+              items: [for (final s in _statuses) DropdownMenuItem(value: s, child: Text(s))],
+              onChanged: (v) { if (v != null) setS(() => status = v); },
+            ),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: TextField(controller: boughtCtrl,
+                decoration: const InputDecoration(labelText: 'Bought (£)', isDense: true, prefixText: '£'),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+              )),
+              const SizedBox(width: 12),
+              Expanded(child: TextField(controller: priceCtrl,
+                decoration: const InputDecoration(labelText: 'Sold price (£)', isDense: true, prefixText: '£'),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+              )),
+            ]),
+            const SizedBox(height: 10),
+            TextField(controller: platformCtrl, decoration: const InputDecoration(labelText: 'Platform', isDense: true)),
+            if (status != 'Put Up') ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final d = await showDatePicker(
+                    context: ctx, initialDate: soldDate,
+                    firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 1)),
+                  );
+                  if (d != null) setS(() => soldDate = d);
+                },
+                icon: const Icon(Icons.calendar_today, size: 14),
+                label: Text('Sold date: ${soldDate.day}/${soldDate.month}/${soldDate.year}'),
+              ),
+            ],
+          ]),
+        ),
+        actionsAlignment: MainAxisAlignment.spaceBetween,
+        actions: [
+          TextButton(
+            onPressed: () {
+              state.deleteResellingEntry(row.name, row.putUp);
+              Navigator.pop(ctx);
+            },
+            child: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
+          ),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: () {
+                final name = nameCtrl.text.trim();
+                if (name.isEmpty) return;
+                final bought = double.tryParse(boughtCtrl.text.trim());
+                final price = double.tryParse(priceCtrl.text.trim());
+                final profit = (price != null && bought != null) ? price - bought : null;
+                final isSold = status != 'Put Up';
+                state.updateResellingEntry(row.copyWith(
+                  name: name,
+                  status: status,
+                  bought: bought,
+                  price: price,
+                  profit: profit,
+                  platform: platformCtrl.text.trim(),
+                  sold: isSold ? soldDate : null,
+                ));
+                Navigator.pop(ctx);
+              },
+              child: const Text('Save'),
+            ),
+          ]),
+        ],
+      ),
+    ),
+  );
+  nameCtrl.dispose(); boughtCtrl.dispose(); priceCtrl.dispose(); platformCtrl.dispose();
 }
 
 Future<void> _showAddEntryDialog(BuildContext context, AppState state) async {
@@ -556,7 +673,7 @@ class SalesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rows = state.tracker;
+    final rows = [...state.tracker, ...state.appEntries];
     final sold = rows.where((r) => r.isSold && r.sold != null).toList();
     // Same definitions as the tracker's own summary cells.
     final net = sold.where((r) => r.status.toLowerCase() == 'delivered').fold(0.0, (a, r) => a + (r.profit ?? 0));

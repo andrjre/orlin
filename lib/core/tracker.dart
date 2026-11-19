@@ -61,6 +61,22 @@ class TrackerRow {
   /// sheetRow == 0 means this row was created in the app, not read from Excel.
   bool get isAppEntry => sheetRow == 0;
 
+  TrackerRow copyWith({
+    String? name, String? status, DateTime? putUp, DateTime? sold,
+    double? bought, double? price, double? profit, String? platform,
+  }) => TrackerRow(
+    sheetRow: sheetRow,
+    name: name ?? this.name,
+    status: status ?? this.status,
+    putUp: putUp ?? this.putUp,
+    sold: sold ?? this.sold,
+    bought: bought ?? this.bought,
+    price: price != null ? price : this.price,
+    profit: profit != null ? profit : this.profit,
+    platform: platform ?? this.platform,
+    picture: picture,
+  );
+
   Map<String, dynamic> toJson() => {
     'name': name,
     'status': status,
