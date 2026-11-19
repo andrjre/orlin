@@ -914,14 +914,22 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
 
   Future<void> _logMeal() async {
     if (_mealItems.isEmpty) return;
-    final entries = _mealItems.map((e) => FoodEntry(
-      id: DateTime.now().millisecondsSinceEpoch.toString() + _mealItems.indexOf(e).toString(),
-      date: _activeDate,
-      name: e.name,
-      kcal: e.kcal,
-      quantity: e.quantity,
-      unit: e.unit,
-    )).toList();
+    final base = DateTime.now().millisecondsSinceEpoch;
+    final entries = _mealItems.asMap().entries.map((kv) {
+      final e = kv.value;
+      return FoodEntry(
+        id: '$base${kv.key}',
+        date: _activeDate,
+        name: e.name,
+        kcal: e.kcal,
+        quantity: e.quantity,
+        unit: e.unit,
+        meal: _activeMeal,
+        protein: e.protein,
+        carbs: e.carbs,
+        fat: e.fat,
+      );
+    }).toList();
     await widget.state.addFoodEntries(entries);
     setState(() { _mealItems = []; _mealMode = false; _savingMeal = false; _mealNameCtrl.clear(); });
   }
@@ -939,14 +947,22 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   }
 
   Future<void> _logSavedMeal(SavedMeal meal) async {
-    final entries = meal.items.asMap().entries.map((kv) => FoodEntry(
-      id: '${DateTime.now().millisecondsSinceEpoch}${kv.key}',
-      date: _activeDate,
-      name: kv.value.name,
-      kcal: kv.value.kcal,
-      quantity: kv.value.quantity,
-      unit: kv.value.unit,
-    )).toList();
+    final base = DateTime.now().millisecondsSinceEpoch;
+    final entries = meal.items.asMap().entries.map((kv) {
+      final e = kv.value;
+      return FoodEntry(
+        id: '$base${kv.key}',
+        date: _activeDate,
+        name: e.name,
+        kcal: e.kcal,
+        quantity: e.quantity,
+        unit: e.unit,
+        meal: _activeMeal,
+        protein: e.protein,
+        carbs: e.carbs,
+        fat: e.fat,
+      );
+    }).toList();
     await widget.state.addFoodEntries(entries);
   }
 
@@ -1300,18 +1316,20 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    // Live kcal preview
-                    StatefulBuilder(builder: (_, ss) {
-                      _qtyCtrl.addListener(() { try { ss(() {}); } catch (_) {} });
-                      final q = double.tryParse(_qtyCtrl.text) ?? 0;
-                      final factor = _pending!.perServing ? 1.0 : (_unitGrams[_unit] ?? 1.0);
-                      final k = (_pending!.kcalPer100g * factor / (_pending!.perServing ? 1.0 : 100.0) * q).round();
-                      return SizedBox(
-                        width: 52,
-                        child: Text(k > 0 ? '= $k' : '',
-                            style: const TextStyle(fontSize: 12, color: Palette.accent, fontWeight: FontWeight.w600)),
-                      );
-                    }),
+                    // Live kcal preview (updates on every parent setState via ValueListenableBuilder)
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _qtyCtrl,
+                      builder: (_, val, __) {
+                        final q = double.tryParse(val.text) ?? 0;
+                        final factor = _pending!.perServing ? 1.0 : (_unitGrams[_unit] ?? 1.0);
+                        final k = (_pending!.kcalPer100g * factor / (_pending!.perServing ? 1.0 : 100.0) * q).round();
+                        return SizedBox(
+                          width: 52,
+                          child: Text(k > 0 ? '= $k' : '',
+                              style: const TextStyle(fontSize: 12, color: Palette.accent, fontWeight: FontWeight.w600)),
+                        );
+                      },
+                    ),
                     const SizedBox(width: 4),
                     FilledButton(
                       onPressed: _confirm,

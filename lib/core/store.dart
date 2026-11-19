@@ -289,12 +289,9 @@ class DataStore {
     ];
   }
 
-  Future<void> saveCustomFood(OffProduct p) async {
-    final existing = await loadCustomFoods();
-    if (existing.any((e) => e.name.toLowerCase() == p.name.toLowerCase())) return;
-    final updated = [...existing, p];
+  Future<void> saveCustomFoods(List<OffProduct> foods) async {
     await _write(_customFoods, [
-      for (final f in updated)
+      for (final f in foods)
         {'name': f.name, 'kcal': f.kcalPer100g, 'perServing': f.perServing,
           if (f.imageUrl != null) 'imageUrl': f.imageUrl},
     ]);

@@ -215,8 +215,8 @@ class AppState extends ChangeNotifier {
   Future<void> saveCustomFood(OffProduct p) async {
     if (p.isLocal) return; // only save OFF results
     if (customFoods.any((f) => f.name.toLowerCase() == p.name.toLowerCase())) return;
-    await store.saveCustomFood(p);
-    customFoods = await store.loadCustomFoods();
+    customFoods = [...customFoods, p];
+    await store.saveCustomFoods(customFoods);
     notifyListeners();
   }
 
