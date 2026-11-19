@@ -830,12 +830,10 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     // Drop stale results if the user typed something different while we were fetching
     if (_searchCtrl.text.trim() != q.trim()) return;
     final localNames = local.map((f) => f.name.toLowerCase()).toSet();
-    // Only add OFF results when local has few matches — avoids irrelevant
-    // generic results (e.g. "taco bell" → taco seasoning mix) drowning out
-    // the curated local list.
-    final offExtra = local.length < 4
-        ? off.where((p) => !localNames.contains(p.name.toLowerCase())).take(20).toList()
-        : <OffProduct>[];
+    final offExtra = off
+        .where((p) => !localNames.contains(p.name.toLowerCase()))
+        .take(20)
+        .toList();
     final merged = [...local, ...offExtra];
     setState(() { _results = merged; _searching = false; });
   }
