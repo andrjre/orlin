@@ -634,10 +634,13 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> updateResellingEntry(TrackerRow updated) async {
-    final idx = appEntries.indexWhere(
-      (r) => r.name == updated.name && r.putUp == updated.putUp,
-    );
-    if (idx >= 0) appEntries[idx] = updated;
+    final idx = appEntries.indexWhere((r) => r.name == updated.name);
+    if (idx >= 0) {
+      appEntries[idx] = updated;
+    } else {
+      // Promote an Excel row to app-managed on first edit.
+      appEntries.insert(0, updated);
+    }
     await store.saveReselling(appEntries.map((r) => r.toJson()).toList());
     notifyListeners();
   }

@@ -400,64 +400,37 @@ class _TrackerTableState extends State<TrackerTable> {
     final isSold = r.price != null;
     final profit = r.profit ?? 0;
 
-    if (r.isAppEntry) {
-      void save(TrackerRow updated) => widget.state.updateResellingEntry(updated);
-      return _line(
-        color: i.isOdd ? Palette.panelHi.withValues(alpha: 0.45) : null,
-        border: const Border(bottom: BorderSide(color: Palette.line)),
-        [
-          const SizedBox.shrink(),
-          _InlineText(value: r.name, style: const TextStyle(fontSize: 13),
-              onSave: (v) => save(r.copyWith(name: v))),
-          _InlineStatus(status: r.status,
-              onSave: (v) => save(r.copyWith(
-                status: v,
-                sold: v.toLowerCase() != 'put up' ? (r.sold ?? DateTime.now()) : null,
-              ))),
-          Text(_date(r.putUp), style: _num),
-          _InlineDate(value: r.sold, hint: '—',
-              onSave: (d) => save(r.copyWith(sold: d))),
-          Text(up == null ? '' : '$up', style: _num),
-          _InlineNum(value: r.bought, prefix: '£',
-              onSave: (v) => save(r.copyWith(bought: v))),
-          _InlineNum(value: r.price, prefix: '£',
-              onSave: (v) {
-                final p = (v != null && r.bought != null) ? v - r.bought! : null;
-                save(r.copyWith(price: v, profit: p));
-              }),
-          Text(
-            isSold ? money(profit) : '',
-            style: _num.copyWith(fontWeight: FontWeight.w600,
-                color: profit < 0 ? Palette.warn : Palette.bright),
-          ),
-          _InlineText(value: r.platform, style: const TextStyle(fontSize: 13),
-              onSave: (v) => save(r.copyWith(platform: v))),
-          Text(r.margin == null ? '' : '${(r.margin! * 100).round()}%', style: _num),
-        ],
-      );
-    }
-
+    void save(TrackerRow updated) => widget.state.updateResellingEntry(updated);
     return _line(
       color: i.isOdd ? Palette.panelHi.withValues(alpha: 0.45) : null,
       border: const Border(bottom: BorderSide(color: Palette.line)),
       [
         _Pic(pics: pics, ref: r.picture),
-        Tooltip(
-          message: r.name,
-          waitDuration: const Duration(milliseconds: 600),
-          child: Text(r.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
-        ),
-        _StatusPill(r.status),
+        _InlineText(value: r.name, style: const TextStyle(fontSize: 13),
+            onSave: (v) => save(r.copyWith(name: v))),
+        _InlineStatus(status: r.status,
+            onSave: (v) => save(r.copyWith(
+              status: v,
+              sold: v.toLowerCase() != 'put up' ? (r.sold ?? DateTime.now()) : null,
+            ))),
         Text(_date(r.putUp), style: _num),
-        Text(_date(r.sold), style: _num),
+        _InlineDate(value: r.sold, hint: '—',
+            onSave: (d) => save(r.copyWith(sold: d))),
         Text(up == null ? '' : '$up', style: _num),
-        Text(r.bought == null ? '' : money(r.bought!), style: _num),
-        Text(isSold ? money(r.price!) : '', style: _num),
+        _InlineNum(value: r.bought, prefix: '£',
+            onSave: (v) => save(r.copyWith(bought: v))),
+        _InlineNum(value: r.price, prefix: '£',
+            onSave: (v) {
+              final p = (v != null && r.bought != null) ? v - r.bought! : null;
+              save(r.copyWith(price: v, profit: p));
+            }),
         Text(
           isSold ? money(profit) : '',
-          style: _num.copyWith(fontWeight: FontWeight.w600, color: profit < 0 ? Palette.warn : Palette.bright),
+          style: _num.copyWith(fontWeight: FontWeight.w600,
+              color: profit < 0 ? Palette.warn : Palette.bright),
         ),
-        Text(r.platform, style: const TextStyle(fontSize: 13)),
+        _InlineText(value: r.platform, style: const TextStyle(fontSize: 13),
+            onSave: (v) => save(r.copyWith(platform: v))),
         Text(r.margin == null ? '' : '${(r.margin! * 100).round()}%', style: _num),
       ],
     );
