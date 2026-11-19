@@ -822,36 +822,41 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     setState(() { _results = merged; _searching = false; });
   }
 
+  String _unit = 'g'; // active measurement unit for non-serving foods
+
   void _selectProduct(OffProduct p) {
     setState(() {
       _pending = p;
+      _unit = 'g';
       _qtyCtrl.text = p.perServing ? '1' : '100';
       _results = [];
     });
   }
 
+  static const _unitGrams = {
+    'g': 1.0, 'oz': 28.35, 'ml': 1.0,
+    'tsp': 5.0, 'tbsp': 15.0, 'cup': 240.0,
+  };
+
   FoodEntry _buildEntry(OffProduct p, double qty) {
     if (p.perServing) {
       return FoodEntry(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
-        date: _activeDate,
-        name: p.name,
-        kcal: p.kcalPer100g,
-        quantity: qty,
-        unit: 'serving',
-        meal: _activeMeal,
-      );
-    } else {
-      return FoodEntry(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        date: _activeDate,
-        name: p.name,
-        kcal: p.kcalPer100g / 100.0,
-        quantity: qty,
-        unit: 'g',
-        meal: _activeMeal,
+        date: _activeDate, name: p.name, meal: _activeMeal,
+        kcal: p.kcalPer100g, quantity: qty, unit: 'serving',
+        protein: p.protein, carbs: p.carbs, fat: p.fat,
       );
     }
+    final factor = _unitGrams[_unit] ?? 1.0;
+    return FoodEntry(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      date: _activeDate, name: p.name, meal: _activeMeal,
+      kcal: p.kcalPer100g * factor / 100.0,
+      quantity: qty, unit: _unit,
+      protein: p.protein != null ? p.protein! * factor / 100.0 : null,
+      carbs:   p.carbs   != null ? p.carbs!   * factor / 100.0 : null,
+      fat:     p.fat     != null ? p.fat!     * factor / 100.0 : null,
+    );
   }
 
   Future<void> _confirm() async {
@@ -1085,8 +1090,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                         const SizedBox(width: 10),
                         Expanded(child: Text(p.name, style: const TextStyle(fontSize: 13),
                             overflow: TextOverflow.ellipsis)),
-                        Text('${p.kcalPer100g.round()} kcal/100g',
-                            style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                        _SearchMacros(p: p),
                       ]),
                     ),
                   ),
@@ -1120,12 +1124,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                         const SizedBox(width: 10),
                         Expanded(child: Text(p.name, style: const TextStyle(fontSize: 13),
                             overflow: TextOverflow.ellipsis)),
-                        const SizedBox(width: 8),
-                        Text(
-                          p.perServing ? '${p.kcalPer100g.round()} kcal'
-                              : '${p.kcalPer100g.round()} kcal/100g',
-                          style: const TextStyle(fontSize: 11, color: Palette.muted),
-                        ),
+                        _SearchMacros(p: p),
                       ]),
                     ),
                   );
@@ -1139,61 +1138,107 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
             const Divider(height: 1, color: Palette.line),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(_pending!.name,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                        overflow: TextOverflow.ellipsis),
-                    Text(
-                      _pending!.perServing
-                          ? '${_pending!.kcalPer100g.round()} kcal per serving'
-                          : '${_pending!.kcalPer100g.round()} kcal/100g',
-                      style: const TextStyle(fontSize: 11, color: Palette.muted),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(_pending!.name,
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                            overflow: TextOverflow.ellipsis),
+                        // Macro info line
+                        () {
+                          final p = _pending!;
+                          final parts = <String>[];
+                          if (p.protein != null) parts.add('P ${p.protein!.round()}g');
+                          if (p.carbs   != null) parts.add('C ${p.carbs!.round()}g');
+                          if (p.fat     != null) parts.add('F ${p.fat!.round()}g');
+                          final macroStr = parts.isNotEmpty ? '  ·  ${parts.join('  ')}' : '';
+                          return Text(
+                            (p.perServing
+                                ? '${p.kcalPer100g.round()} kcal/serving'
+                                : '${p.kcalPer100g.round()} kcal/100g') + macroStr,
+                            style: const TextStyle(fontSize: 11, color: Palette.muted),
+                          );
+                        }(),
+                      ]),
+                    ),
+                    const SizedBox(width: 8),
+                    // Unit dropdown (only for per-100g foods)
+                    if (!_pending!.perServing)
+                      DropdownButton<String>(
+                        value: _unit,
+                        isDense: true,
+                        underline: const SizedBox.shrink(),
+                        style: const TextStyle(fontSize: 12, color: Palette.muted),
+                        items: const [
+                          DropdownMenuItem(value: 'g',    child: Text('g')),
+                          DropdownMenuItem(value: 'oz',   child: Text('oz')),
+                          DropdownMenuItem(value: 'ml',   child: Text('ml')),
+                          DropdownMenuItem(value: 'tsp',  child: Text('tsp')),
+                          DropdownMenuItem(value: 'tbsp', child: Text('tbsp')),
+                          DropdownMenuItem(value: 'cup',  child: Text('cup')),
+                        ],
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setState(() {
+                            _unit = v;
+                            if (v == 'g') {
+                              _qtyCtrl.text = '100';
+                            } else if (v == 'cup') {
+                              _qtyCtrl.text = '1';
+                            } else {
+                              _qtyCtrl.text = '1';
+                            }
+                          });
+                        },
+                      ),
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      width: 65,
+                      child: TextField(
+                        controller: _qtyCtrl,
+                        decoration: InputDecoration(
+                          labelText: _pending!.perServing ? 'qty' : _unit,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        ),
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        autofocus: true,
+                        onSubmitted: (_) => _confirm(),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    // Live kcal preview
+                    StatefulBuilder(builder: (_, ss) {
+                      _qtyCtrl.addListener(() { try { ss(() {}); } catch (_) {} });
+                      final q = double.tryParse(_qtyCtrl.text) ?? 0;
+                      final factor = _pending!.perServing ? 1.0 : (_unitGrams[_unit] ?? 1.0);
+                      final k = (_pending!.kcalPer100g * factor / (_pending!.perServing ? 1.0 : 100.0) * q).round();
+                      return SizedBox(
+                        width: 52,
+                        child: Text(k > 0 ? '= $k' : '',
+                            style: const TextStyle(fontSize: 12, color: Palette.accent, fontWeight: FontWeight.w600)),
+                      );
+                    }),
+                    const SizedBox(width: 4),
+                    FilledButton(
+                      onPressed: _confirm,
+                      style: FilledButton.styleFrom(minimumSize: const Size(56, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 12)),
+                      child: Text(_mealMode ? 'Add to meal' : 'Add'),
+                    ),
+                    const SizedBox(width: 4),
+                    TextButton(
+                      onPressed: () => setState(() { _pending = null; }),
+                      style: TextButton.styleFrom(minimumSize: const Size(0, 36)),
+                      child: const Text('×'),
                     ),
                   ]),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 70,
-                  child: TextField(
-                    controller: _qtyCtrl,
-                    decoration: InputDecoration(
-                      labelText: _pending!.perServing ? '× qty' : 'g',
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    ),
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    autofocus: true,
-                    onSubmitted: (_) => _confirm(),
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                SizedBox(
-                  width: 56,
-                  child: Text(() {
-                    final q = double.tryParse(_qtyCtrl.text) ?? 0;
-                    final k = _pending!.perServing
-                        ? (_pending!.kcalPer100g * q).round()
-                        : (_pending!.kcalPer100g / 100 * q).round();
-                    return k > 0 ? '= $k' : '';
-                  }(), style: const TextStyle(fontSize: 12, color: Palette.accent, fontWeight: FontWeight.w600)),
-                ),
-                const SizedBox(width: 4),
-                FilledButton(
-                  onPressed: _confirm,
-                  style: FilledButton.styleFrom(minimumSize: const Size(60, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 14)),
-                  child: Text(_mealMode ? 'Add to meal' : 'Add'),
-                ),
-                const SizedBox(width: 4),
-                TextButton(
-                  onPressed: () => setState(() { _pending = null; }),
-                  style: TextButton.styleFrom(minimumSize: const Size(0, 36)),
-                  child: const Text('×'),
-                ),
-              ]),
+                ],
+              ),
             ),
           ],
 
@@ -1327,6 +1372,23 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
             ),
           ),
         ],
+        // Daily macro totals
+        () {
+          final tp = entries.fold<double>(0, (s, e) => s + (e.totalProtein ?? 0));
+          final tc = entries.fold<double>(0, (s, e) => s + (e.totalCarbs ?? 0));
+          final tf = entries.fold<double>(0, (s, e) => s + (e.totalFat ?? 0));
+          if (tp == 0 && tc == 0 && tf == 0) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(children: [
+              _MacroChip(label: 'P', value: tp, color: const Color(0xFF4FC3F7)),
+              const SizedBox(width: 8),
+              _MacroChip(label: 'C', value: tc, color: const Color(0xFFFFB74D)),
+              const SizedBox(width: 8),
+              _MacroChip(label: 'F', value: tf, color: const Color(0xFFEF9A9A)),
+            ]),
+          );
+        }(),
         const SizedBox(height: 20),
 
         // ── Meal sections ─────────────────────────────────────────
@@ -1553,11 +1615,38 @@ class _MealSection extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(14, 7, 10, 7),
                 child: Row(children: [
                   Expanded(
-                    child: Text(e.name, style: const TextStyle(fontSize: 13),
-                        overflow: TextOverflow.ellipsis),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(e.name, style: const TextStyle(fontSize: 13),
+                            overflow: TextOverflow.ellipsis),
+                        if (e.totalProtein != null || e.totalCarbs != null || e.totalFat != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Row(children: [
+                              if (e.totalProtein != null)
+                                _MacroTag(label: 'P', value: e.totalProtein!, color: const Color(0xFF4FC3F7)),
+                              if (e.totalCarbs != null) ...[
+                                const SizedBox(width: 5),
+                                _MacroTag(label: 'C', value: e.totalCarbs!, color: const Color(0xFFFFB74D)),
+                              ],
+                              if (e.totalFat != null) ...[
+                                const SizedBox(width: 5),
+                                _MacroTag(label: 'F', value: e.totalFat!, color: const Color(0xFFEF9A9A)),
+                              ],
+                            ]),
+                          ),
+                      ],
+                    ),
                   ),
                   Text(
-                    e.unit == 'g' ? '${e.quantity.round()}g' : '×${e.quantity.round()}',
+                    e.unit == 'g'       ? '${e.quantity.round()}g'
+                    : e.unit == 'oz'    ? '${e.quantity % 1 == 0 ? e.quantity.round() : e.quantity.toStringAsFixed(1)}oz'
+                    : e.unit == 'ml'    ? '${e.quantity.round()}ml'
+                    : e.unit == 'tsp'   ? '${e.quantity % 1 == 0 ? e.quantity.round() : e.quantity.toStringAsFixed(1)} tsp'
+                    : e.unit == 'tbsp'  ? '${e.quantity % 1 == 0 ? e.quantity.round() : e.quantity.toStringAsFixed(1)} tbsp'
+                    : e.unit == 'cup'   ? '${e.quantity % 1 == 0 ? e.quantity.round() : e.quantity.toStringAsFixed(1)} cup'
+                    : '×${e.quantity % 1 == 0 ? e.quantity.round() : e.quantity.toStringAsFixed(1)}',
                     style: const TextStyle(fontSize: 11, color: Palette.muted),
                   ),
                   const SizedBox(width: 8),
@@ -1686,6 +1775,65 @@ class _BrandChip extends StatelessWidget {
       ),
     );
   }
+}
+
+// Compact kcal + optional P/C/F for a search result row.
+class _SearchMacros extends StatelessWidget {
+  const _SearchMacros({required this.p});
+  final OffProduct p;
+
+  @override
+  Widget build(BuildContext context) {
+    final kcalLabel = p.perServing
+        ? '${p.kcalPer100g.round()} kcal'
+        : '${p.kcalPer100g.round()} kcal/100g';
+    if (p.protein == null && p.carbs == null && p.fat == null) {
+      return Text(kcalLabel, style: const TextStyle(fontSize: 11, color: Palette.muted));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+      Text(kcalLabel, style: const TextStyle(fontSize: 11, color: Palette.muted)),
+      const SizedBox(height: 2),
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        if (p.protein != null) ...[
+          Text('P${p.protein!.round()}', style: const TextStyle(fontSize: 10, color: Color(0xFF4FC3F7))),
+          const SizedBox(width: 4),
+        ],
+        if (p.carbs != null) ...[
+          Text('C${p.carbs!.round()}', style: const TextStyle(fontSize: 10, color: Color(0xFFFFB74D))),
+          const SizedBox(width: 4),
+        ],
+        if (p.fat != null)
+          Text('F${p.fat!.round()}', style: const TextStyle(fontSize: 10, color: Color(0xFFEF9A9A))),
+      ]),
+    ]);
+  }
+}
+
+class _MacroChip extends StatelessWidget {
+  const _MacroChip({required this.label, required this.value, required this.color});
+  final String label;
+  final double value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+    Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
+    const SizedBox(width: 3),
+    Text('${value.round()}g', style: const TextStyle(fontSize: 12, color: Palette.muted)),
+  ]);
+}
+
+class _MacroTag extends StatelessWidget {
+  const _MacroTag({required this.label, required this.value, required this.color});
+  final String label;
+  final double value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    '$label ${value.round()}g',
+    style: TextStyle(fontSize: 10, color: color.withValues(alpha: 0.85)),
+  );
 }
 
 class _MealChip extends StatelessWidget {

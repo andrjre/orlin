@@ -10,17 +10,26 @@ class FoodEntry {
     this.quantity = 1.0,
     this.unit = 'serving',
     this.meal,
+    this.protein,
+    this.carbs,
+    this.fat,
   });
 
   final String id;
   String date;     // yyyy-mm-dd
   String name;
-  double kcal;     // kcal per 1 unit/serving
+  double kcal;     // kcal per 1 unit
   double quantity;
   String unit;
   String? meal;    // 'breakfast' | 'lunch' | 'dinner' | 'snack'
+  double? protein; // g protein per 1 unit
+  double? carbs;   // g carbs per 1 unit
+  double? fat;     // g fat per 1 unit
 
   double get total => kcal * quantity;
+  double? get totalProtein => protein != null ? protein! * quantity : null;
+  double? get totalCarbs => carbs != null ? carbs! * quantity : null;
+  double? get totalFat => fat != null ? fat! * quantity : null;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -30,6 +39,9 @@ class FoodEntry {
     if (quantity != 1.0) 'qty': quantity,
     if (unit != 'serving') 'unit': unit,
     if (meal != null) 'meal': meal,
+    if (protein != null) 'p': protein,
+    if (carbs != null) 'c': carbs,
+    if (fat != null) 'f': fat,
   };
 
   factory FoodEntry.fromJson(Map<String, dynamic> j) => FoodEntry(
@@ -40,6 +52,9 @@ class FoodEntry {
     quantity: (j['qty'] as num?)?.toDouble() ?? 1.0,
     unit: (j['unit'] as String?) ?? 'serving',
     meal: j['meal'] as String?,
+    protein: (j['p'] as num?)?.toDouble(),
+    carbs: (j['c'] as num?)?.toDouble(),
+    fat: (j['f'] as num?)?.toDouble(),
   );
 }
 
@@ -51,12 +66,18 @@ class OffProduct {
     this.isLocal = false,
     this.perServing = false,  // true = kcalPer100g is total kcal for 1 item/serving
     this.imageUrl,
+    this.protein,
+    this.carbs,
+    this.fat,
   });
   final String name;
   final double kcalPer100g;  // kcal/100g, OR total kcal when perServing=true
   final bool isLocal;
   final bool perServing;
   final String? imageUrl;
+  final double? protein; // g/100g (or g/serving when perServing=true)
+  final double? carbs;
+  final double? fat;
 }
 
 // Common whole foods (kcal per 100g), shown instantly before API results
@@ -1567,7 +1588,12 @@ Future<OffProduct?> lookupBarcode(String barcode) async {
               (nut['energy-kcal'] as num?)?.toDouble();
     if (k == null || k <= 0) return null;
     final img = p['image_thumb_url'] as String?;
-    return OffProduct(name: name, kcalPer100g: k, imageUrl: img);
+    return OffProduct(
+      name: name, kcalPer100g: k, imageUrl: img,
+      protein: (nut['proteins_100g'] as num?)?.toDouble(),
+      carbs: (nut['carbohydrates_100g'] as num?)?.toDouble(),
+      fat: (nut['fat_100g'] as num?)?.toDouble(),
+    );
   } catch (_) {
     return null;
   } finally {
@@ -1623,7 +1649,12 @@ Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
           : (p['image_front_small_url'] as String?)?.isNotEmpty == true
               ? p['image_front_small_url'] as String
               : null;
-      out.add(OffProduct(name: name, kcalPer100g: k, imageUrl: img));
+      out.add(OffProduct(
+        name: name, kcalPer100g: k, imageUrl: img,
+        protein: (nut['proteins_100g'] as num?)?.toDouble(),
+        carbs: (nut['carbohydrates_100g'] as num?)?.toDouble(),
+        fat: (nut['fat_100g'] as num?)?.toDouble(),
+      ));
     }
     return out;
   } catch (_) {
