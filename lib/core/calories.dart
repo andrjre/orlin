@@ -1626,6 +1626,16 @@ const _commonFoods = <OffProduct>[
   OffProduct(name: 'Chopstix Chicken Katsu Rice Box',         kcalPer100g: 680, isLocal: true, perServing: true),
 ];
 
+// Name → OffProduct lookup for macro backfill (lowercase keys)
+final commonFoodsMap = {
+  for (final f in _commonFoods) f.name.toLowerCase(): f,
+};
+
+const unitGramsMap = {
+  'g': 1.0, 'oz': 28.35, 'ml': 1.0,
+  'tsp': 5.0, 'tbsp': 15.0, 'cup': 240.0,
+};
+
 
 class SavedMeal {
   SavedMeal({required this.id, required this.name, required this.items});

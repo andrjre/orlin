@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -237,7 +238,28 @@ class DataStore {
   Future<List<FoodEntry>> loadCalories() async {
     if (!await _calories.exists()) return [];
     final list = jsonDecode(await _calories.readAsString()) as List;
-    return [for (final j in list) FoodEntry.fromJson(j as Map<String, dynamic>)];
+    final entries = [for (final j in list) FoodEntry.fromJson(j as Map<String, dynamic>)];
+    // Backfill macros for entries logged before macro tracking was added
+    var anyEnriched = false;
+    for (final e in entries) {
+      if (e.protein != null) continue;
+      final match = commonFoodsMap[e.name.toLowerCase()];
+      if (match == null || match.protein == null) continue;
+      if (match.perServing) {
+        e.protein = match.protein;
+        e.carbs   = match.carbs;
+        e.fat     = match.fat;
+      } else {
+        // per-unit macros stored as (macro_per_100g * unitFactor / 100)
+        final factor = unitGramsMap[e.unit] ?? 1.0;
+        e.protein = match.protein! * factor / 100.0;
+        e.carbs   = match.carbs   != null ? match.carbs!   * factor / 100.0 : null;
+        e.fat     = match.fat     != null ? match.fat!     * factor / 100.0 : null;
+      }
+      anyEnriched = true;
+    }
+    if (anyEnriched) unawaited(saveCalories(entries));
+    return entries;
   }
 
   Future<void> saveCalories(List<FoodEntry> entries) =>
