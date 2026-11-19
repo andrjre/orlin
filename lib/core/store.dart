@@ -290,6 +290,15 @@ class DataStore {
 
   Future<void> saveReviewLog(Map<String, List<int>> log) => _write(_reviewLog, log);
 
+  File get _reselling => File('$root/data/reselling.json');
+  Future<List<Map<String, dynamic>>> loadReselling() async {
+    final f = _reselling;
+    if (!await f.exists()) return [];
+    final raw = jsonDecode(await f.readAsString());
+    return (raw as List).cast<Map<String, dynamic>>();
+  }
+  Future<void> saveReselling(List<Map<String, dynamic>> rows) => _write(_reselling, rows);
+
   Future<void> saveCalendarCache(String feedId, String ics) async {
     final f = _calendarCache(feedId);
     await f.parent.create(recursive: true);

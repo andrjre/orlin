@@ -174,6 +174,12 @@ class _Header extends StatelessWidget {
             icon: const Icon(Icons.insights, size: 16),
             label: const Text('Sales'),
           ),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            onPressed: () => _showAddEntryDialog(context, s),
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('Add item'),
+          ),
           IconButton(
             tooltip: 'Refresh folders and tracker',
             onPressed: s.refreshLiyals,
@@ -183,6 +189,59 @@ class _Header extends StatelessWidget {
       ),
     );
   }
+}
+
+Future<void> _showAddEntryDialog(BuildContext context, AppState state) async {
+  final nameCtrl = TextEditingController();
+  final boughtCtrl = TextEditingController();
+  final platformCtrl = TextEditingController();
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Add item'),
+      content: SizedBox(
+        width: 320,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: nameCtrl,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Item name', isDense: true),
+            textCapitalization: TextCapitalization.words,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: boughtCtrl,
+            decoration: const InputDecoration(labelText: 'Bought price (£)', isDense: true, prefixText: '£'),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: platformCtrl,
+            decoration: const InputDecoration(labelText: 'Platform (optional)', isDense: true, hintText: 'Vinted, eBay…'),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
+        OutlinedButton(
+          onPressed: () {
+            final name = nameCtrl.text.trim();
+            if (name.isEmpty) return;
+            final bought = double.tryParse(boughtCtrl.text.trim());
+            final platform = platformCtrl.text.trim();
+            state.addResellingEntry(TrackerRow.app(name: name, bought: bought, platform: platform));
+            Navigator.pop(ctx);
+          },
+          child: const Text('Add'),
+        ),
+      ],
+    ),
+  );
+  nameCtrl.dispose();
+  boughtCtrl.dispose();
+  platformCtrl.dispose();
 }
 
 class _Banner extends StatelessWidget {

@@ -38,6 +38,7 @@ class AppState extends ChangeNotifier {
   String? liyalsNotice;
   String? liyalsError;
   List<TrackerRow> tracker = [];
+  List<TrackerRow> appEntries = [];
   DateTime? trackerSaved;
   String? trackerError;
   bool loading = true;
@@ -282,6 +283,7 @@ class AppState extends ChangeNotifier {
       savedMeals = await store.loadMeals();
       customFoods = await store.loadCustomFoods();
       reviewLog = await store.loadReviewLog();
+      appEntries = (await store.loadReselling()).map(TrackerRow.fromJson).toList();
       if (habits.isEmpty) await importLatest();
       await _syncCaloriesHabit();
       await _syncStudyHabit();
@@ -624,6 +626,18 @@ class AppState extends ChangeNotifier {
 
   /// Tracker row that looks like this item (brand + colour in the name). A hint only.
   TrackerRow? trackerMatch(LiyalsItem i) => matchFolder(i.name, tracker);
+
+  Future<void> addResellingEntry(TrackerRow row) async {
+    appEntries.insert(0, row);
+    await store.saveReselling(appEntries.map((r) => r.toJson()).toList());
+    notifyListeners();
+  }
+
+  Future<void> deleteResellingEntry(String name, DateTime? putUp) async {
+    appEntries.removeWhere((r) => r.name == name && r.putUp == putUp);
+    await store.saveReselling(appEntries.map((r) => r.toJson()).toList());
+    notifyListeners();
+  }
 
   /// Moves an item's folder between toEdit / edited / listed.
   Future<bool> moveItem(String name, Stage from, Stage to) async {

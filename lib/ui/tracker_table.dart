@@ -206,7 +206,7 @@ class _TrackerTableState extends State<TrackerTable> {
   Widget build(BuildContext context) {
     final s = widget.state;
     final today = s.today;
-    final all = s.tracker;
+    final all = [...s.tracker, ...s.appEntries];
     final counts = <String, int>{};
     for (final r in all) {
       counts[r.status] = (counts[r.status] ?? 0) + 1;

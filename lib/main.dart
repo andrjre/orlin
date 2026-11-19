@@ -251,7 +251,10 @@ class _ShellState extends State<Shell> {
                 children: [
                   _SideNav(
                     index: index,
-                    onSelect: (i) => setState(() => index = i),
+                    onSelect: (i) {
+                      setState(() => index = i);
+                      if (i == 6) widget.state.refreshLiyals();
+                    },
                     dests: _mainDests,
                     settingsIndex: settingsIndex,
                   ),

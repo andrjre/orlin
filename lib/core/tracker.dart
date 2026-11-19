@@ -57,6 +57,46 @@ class TrackerRow {
 
   /// The sheet's UPTIME column: days from put up to sold, or to today if unsold.
   int? uptime(DateTime today) => putUp == null ? null : (sold ?? today).difference(putUp!).inDays;
+
+  /// sheetRow == 0 means this row was created in the app, not read from Excel.
+  bool get isAppEntry => sheetRow == 0;
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'status': status,
+    if (putUp != null) 'putUp': putUp!.toIso8601String(),
+    if (sold != null) 'sold': sold!.toIso8601String(),
+    if (bought != null) 'bought': bought,
+    if (price != null) 'price': price,
+    if (profit != null) 'profit': profit,
+    if (platform.isNotEmpty) 'platform': platform,
+  };
+
+  factory TrackerRow.app({
+    required String name,
+    double? bought,
+    String platform = '',
+    DateTime? putUp,
+  }) => TrackerRow(
+    sheetRow: 0,
+    name: name,
+    status: 'Put Up',
+    putUp: putUp ?? DateTime.now(),
+    bought: bought,
+    platform: platform,
+  );
+
+  factory TrackerRow.fromJson(Map<String, dynamic> j) => TrackerRow(
+    sheetRow: 0,
+    name: j['name'] as String? ?? '',
+    status: j['status'] as String? ?? 'Put Up',
+    putUp: j['putUp'] != null ? DateTime.parse(j['putUp'] as String) : null,
+    sold: j['sold'] != null ? DateTime.parse(j['sold'] as String) : null,
+    bought: (j['bought'] as num?)?.toDouble(),
+    price: (j['price'] as num?)?.toDouble(),
+    profit: (j['profit'] as num?)?.toDouble(),
+    platform: j['platform'] as String? ?? '',
+  );
 }
 
 const _sheetPart = 'xl/worksheets/sheet1.xml';
