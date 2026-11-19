@@ -704,8 +704,18 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   List<FoodEntry> _mealItems = [];
   OffProduct? _pending;
   Timer? _debounce;
-  // Which meal section the search is adding to ('breakfast'/'lunch'/'dinner'/'snack')
   String? _activeMeal;
+  // Selected date for viewing/adding entries; null = today.
+  DateTime? _selectedDay;
+
+  String get _activeDate => _selectedDay != null ? _ymd(_selectedDay!) : _ymd(DateTime.now());
+  bool get _isToday => _selectedDay == null || _ymd(_selectedDay!) == _ymd(DateTime.now());
+
+  void _shiftDay(int delta) {
+    final base = _selectedDay ?? DateTime.now();
+    final next = base.add(Duration(days: delta));
+    setState(() => _selectedDay = _ymd(next) == _ymd(DateTime.now()) ? null : next);
+  }
 
   @override
   void dispose() {
@@ -823,7 +833,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     if (p.perServing) {
       return FoodEntry(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
-        date: _ymd(DateTime.now()),
+        date: _activeDate,
         name: p.name,
         kcal: p.kcalPer100g,
         quantity: qty,
@@ -833,7 +843,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     } else {
       return FoodEntry(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
-        date: _ymd(DateTime.now()),
+        date: _activeDate,
         name: p.name,
         kcal: p.kcalPer100g / 100.0,
         quantity: qty,
@@ -862,10 +872,9 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
 
   Future<void> _logMeal() async {
     if (_mealItems.isEmpty) return;
-    final today = _ymd(DateTime.now());
     final entries = _mealItems.map((e) => FoodEntry(
       id: DateTime.now().millisecondsSinceEpoch.toString() + _mealItems.indexOf(e).toString(),
-      date: today,
+      date: _activeDate,
       name: e.name,
       kcal: e.kcal,
       quantity: e.quantity,
@@ -888,10 +897,9 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   }
 
   Future<void> _logSavedMeal(SavedMeal meal) async {
-    final today = _ymd(DateTime.now());
     final entries = meal.items.asMap().entries.map((kv) => FoodEntry(
       id: '${DateTime.now().millisecondsSinceEpoch}${kv.key}',
-      date: today,
+      date: _activeDate,
       name: kv.value.name,
       kcal: kv.value.kcal,
       quantity: kv.value.quantity,
@@ -920,7 +928,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     if (name.isEmpty || kcal == null || kcal <= 0) return;
     final entry = FoodEntry(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
-      date: _ymd(DateTime.now()),
+      date: _activeDate,
       name: name, kcal: kcal, quantity: 1.0, unit: 'kcal',
     );
     if (_mealMode) {
@@ -1202,18 +1210,58 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final today = _ymd(DateTime.now());
-    final entries = widget.state.foodLog.where((e) => e.date == today).toList();
+    final activeDate = _activeDate;
+    final entries = widget.state.foodLog.where((e) => e.date == activeDate).toList();
     final total = entries.fold(0.0, (s, e) => s + e.total).round();
     final calHabit = widget.state.habits.values
         .where((h) => h.name.toLowerCase().contains('calori'))
         .firstOrNull;
     final goal = calHabit?.goal ?? 0;
     final meals = widget.state.savedMeals;
+    final displayDay = _selectedDay ?? DateTime.now();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // ── Date nav ──────────────────────────────────────────────
+        Row(
+          children: [
+            IconButton(
+              icon: const Icon(Icons.chevron_left, size: 20),
+              color: Palette.muted,
+              onPressed: () => _shiftDay(-1),
+              tooltip: 'Previous day',
+            ),
+            GestureDetector(
+              onTap: () async {
+                final d = await showDatePicker(
+                  context: context,
+                  initialDate: displayDay,
+                  firstDate: DateTime(2023),
+                  lastDate: DateTime.now(),
+                );
+                if (d != null) setState(() => _selectedDay = _ymd(d) == _ymd(DateTime.now()) ? null : d);
+              },
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: Text(
+                  _isToday ? 'Today' : '${displayDay.day}/${displayDay.month}/${displayDay.year}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: _isToday ? Palette.accent : Palette.text,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.chevron_right, size: 20),
+              color: _isToday ? Palette.line : Palette.muted,
+              onPressed: _isToday ? null : () => _shiftDay(1),
+              tooltip: 'Next day',
+            ),
+          ],
+        ),
         // ── Total + progress ──────────────────────────────────────
         Row(
           crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -1223,7 +1271,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                 style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w700, color: Palette.text, height: 1)),
             const SizedBox(width: 8),
             Text(
-              goal > 0 ? '/ ${goal.round()} kcal today' : 'kcal today',
+              goal > 0 ? '/ ${goal.round()} kcal' : 'kcal',
               style: const TextStyle(fontSize: 15, color: Palette.muted),
             ),
           ],
