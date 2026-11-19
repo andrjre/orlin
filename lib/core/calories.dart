@@ -1736,7 +1736,7 @@ Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
       'lc': 'en',
     };
     if (brand != null) params['brands'] = brand;
-    final uri = Uri.https('uk.openfoodfacts.org', '/cgi/search.pl', params);
+    final uri = Uri.https('world.openfoodfacts.org', '/cgi/search.pl', params);
     final req = await client.getUrl(uri);
     req.headers.set('User-Agent', 'OrlinApp/1.0 - open source personal productivity app');
     final res = await req.close();
