@@ -397,9 +397,47 @@ class _TrackerTableState extends State<TrackerTable> {
 
   Widget _row(TrackerRow r, int i, DateTime today, TrackerPics pics) {
     final up = r.uptime(today);
-    final sold = r.price != null;
+    final isSold = r.price != null;
     final profit = r.profit ?? 0;
-    final line = _line(
+
+    if (r.isAppEntry) {
+      void save(TrackerRow updated) => widget.state.updateResellingEntry(updated);
+      return _line(
+        color: i.isOdd ? Palette.panelHi.withValues(alpha: 0.45) : null,
+        border: const Border(bottom: BorderSide(color: Palette.line)),
+        [
+          const SizedBox.shrink(),
+          _InlineText(value: r.name, style: const TextStyle(fontSize: 13),
+              onSave: (v) => save(r.copyWith(name: v))),
+          _InlineStatus(status: r.status,
+              onSave: (v) => save(r.copyWith(
+                status: v,
+                sold: v.toLowerCase() != 'put up' ? (r.sold ?? DateTime.now()) : null,
+              ))),
+          Text(_date(r.putUp), style: _num),
+          _InlineDate(value: r.sold, hint: '—',
+              onSave: (d) => save(r.copyWith(sold: d))),
+          Text(up == null ? '' : '$up', style: _num),
+          _InlineNum(value: r.bought, prefix: '£',
+              onSave: (v) => save(r.copyWith(bought: v))),
+          _InlineNum(value: r.price, prefix: '£',
+              onSave: (v) {
+                final p = (v != null && r.bought != null) ? v - r.bought! : null;
+                save(r.copyWith(price: v, profit: p));
+              }),
+          Text(
+            isSold ? money(profit) : '',
+            style: _num.copyWith(fontWeight: FontWeight.w600,
+                color: profit < 0 ? Palette.warn : Palette.bright),
+          ),
+          _InlineText(value: r.platform, style: const TextStyle(fontSize: 13),
+              onSave: (v) => save(r.copyWith(platform: v))),
+          Text(r.margin == null ? '' : '${(r.margin! * 100).round()}%', style: _num),
+        ],
+      );
+    }
+
+    return _line(
       color: i.isOdd ? Palette.panelHi.withValues(alpha: 0.45) : null,
       border: const Border(bottom: BorderSide(color: Palette.line)),
       [
@@ -414,19 +452,14 @@ class _TrackerTableState extends State<TrackerTable> {
         Text(_date(r.sold), style: _num),
         Text(up == null ? '' : '$up', style: _num),
         Text(r.bought == null ? '' : money(r.bought!), style: _num),
-        Text(sold ? money(r.price!) : '', style: _num),
+        Text(isSold ? money(r.price!) : '', style: _num),
         Text(
-          sold ? money(profit) : '',
+          isSold ? money(profit) : '',
           style: _num.copyWith(fontWeight: FontWeight.w600, color: profit < 0 ? Palette.warn : Palette.bright),
         ),
         Text(r.platform, style: const TextStyle(fontSize: 13)),
         Text(r.margin == null ? '' : '${(r.margin! * 100).round()}%', style: _num),
       ],
-    );
-    if (!r.isAppEntry || widget.onTapEntry == null) return line;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(onTap: () => widget.onTapEntry!(r), child: line),
     );
   }
 
@@ -477,6 +510,150 @@ class _StatusPill extends StatelessWidget {
         border: Border.all(color: fill != null && fg == Palette.bg ? Palette.warn : fg.withValues(alpha: 0.45)),
       ),
       child: Text(status, style: TextStyle(fontSize: 12, color: fg, fontWeight: FontWeight.w500)),
+    );
+  }
+}
+
+// ── inline cell editors ───────────────────────────────────────────────────────
+
+const _statuses = ['Put Up', 'Need 2 Ship', 'Shipped', 'Delivered'];
+
+/// Tappable text that becomes a TextField on click; saves on Enter or blur.
+class _InlineText extends StatefulWidget {
+  const _InlineText({required this.value, required this.onSave, this.style});
+  final String value;
+  final TextStyle? style;
+  final void Function(String) onSave;
+  @override State<_InlineText> createState() => _InlineTextState();
+}
+class _InlineTextState extends State<_InlineText> {
+  bool _editing = false;
+  late final _ctrl = TextEditingController(text: widget.value);
+  @override void didUpdateWidget(_InlineText old) {
+    super.didUpdateWidget(old);
+    if (!_editing && old.value != widget.value) _ctrl.text = widget.value;
+  }
+  @override void dispose() { _ctrl.dispose(); super.dispose(); }
+  void _commit() { setState(() => _editing = false); widget.onSave(_ctrl.text.trim()); }
+  @override
+  Widget build(BuildContext context) {
+    if (_editing) {
+      return TextField(
+        controller: _ctrl, autofocus: true,
+        style: widget.style ?? const TextStyle(fontSize: 13),
+        decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 4)),
+        onSubmitted: (_) => _commit(),
+        onTapOutside: (_) => _commit(),
+      );
+    }
+    return MouseRegion(
+      cursor: SystemMouseCursors.text,
+      child: GestureDetector(
+        onTap: () => setState(() => _editing = true),
+        child: Text(_ctrl.text.isEmpty ? '—' : _ctrl.text,
+            maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: (widget.style ?? const TextStyle(fontSize: 13))
+                .copyWith(color: _ctrl.text.isEmpty ? Palette.muted : null)),
+      ),
+    );
+  }
+}
+
+/// Tappable number cell; saves as double on Enter/blur.
+class _InlineNum extends StatefulWidget {
+  const _InlineNum({required this.value, required this.onSave, this.prefix = ''});
+  final double? value;
+  final String prefix;
+  final void Function(double?) onSave;
+  @override State<_InlineNum> createState() => _InlineNumState();
+}
+class _InlineNumState extends State<_InlineNum> {
+  bool _editing = false;
+  late final _ctrl = TextEditingController(text: widget.value?.toStringAsFixed(2) ?? '');
+  @override void didUpdateWidget(_InlineNum old) {
+    super.didUpdateWidget(old);
+    if (!_editing && old.value != widget.value) _ctrl.text = widget.value?.toStringAsFixed(2) ?? '';
+  }
+  @override void dispose() { _ctrl.dispose(); super.dispose(); }
+  void _commit() {
+    setState(() => _editing = false);
+    widget.onSave(double.tryParse(_ctrl.text.trim()));
+  }
+  @override
+  Widget build(BuildContext context) {
+    const num = TextStyle(fontSize: 13, fontFeatures: [ui.FontFeature.tabularFigures()]);
+    if (_editing) {
+      return TextField(
+        controller: _ctrl, autofocus: true,
+        style: num,
+        decoration: InputDecoration(isDense: true, prefixText: widget.prefix,
+            contentPadding: const EdgeInsets.symmetric(vertical: 4)),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        onSubmitted: (_) => _commit(),
+        onTapOutside: (_) => _commit(),
+      );
+    }
+    final display = widget.value == null ? '' : '${widget.prefix}${widget.value!.toStringAsFixed(2)}';
+    return MouseRegion(
+      cursor: SystemMouseCursors.text,
+      child: GestureDetector(
+        onTap: () => setState(() => _editing = true),
+        child: Text(display.isEmpty ? '—' : display,
+            style: num.copyWith(color: display.isEmpty ? Palette.muted : null)),
+      ),
+    );
+  }
+}
+
+/// Clickable status pill that cycles through statuses on tap.
+class _InlineStatus extends StatelessWidget {
+  const _InlineStatus({required this.status, required this.onSave});
+  final String status;
+  final void Function(String) onSave;
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      tooltip: 'Change status',
+      offset: const Offset(0, 28),
+      child: MouseRegion(cursor: SystemMouseCursors.click, child: _StatusPill(status)),
+      onSelected: onSave,
+      itemBuilder: (_) => [
+        for (final s in _statuses)
+          PopupMenuItem(value: s, child: Text(s, style: TextStyle(
+            fontWeight: s == status ? FontWeight.bold : FontWeight.normal,
+            color: s == status ? Palette.accent : null,
+          ))),
+      ],
+    );
+  }
+}
+
+/// Tappable date cell; opens date picker on click.
+class _InlineDate extends StatelessWidget {
+  const _InlineDate({required this.value, required this.onSave, this.hint = ''});
+  final DateTime? value;
+  final String hint;
+  final void Function(DateTime?) onSave;
+  @override
+  Widget build(BuildContext context) {
+    const num = TextStyle(fontSize: 13, fontFeatures: [ui.FontFeature.tabularFigures()]);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () async {
+          final d = await showDatePicker(
+            context: context,
+            initialDate: value ?? DateTime.now(),
+            firstDate: DateTime(2020),
+            lastDate: DateTime.now().add(const Duration(days: 1)),
+          );
+          if (d != null) onSave(d);
+        },
+        child: Text(
+          value == null ? hint : _date(value),
+          style: num.copyWith(color: value == null ? Palette.muted : null),
+        ),
+      ),
     );
   }
 }
