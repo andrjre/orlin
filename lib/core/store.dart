@@ -65,7 +65,8 @@ class DataStore {
   File get _calories    => File('$root/data/calories.json');
   File get _meals       => File('$root/data/meals.json');
   File get _customFoods  => File('$root/data/custom_foods.json');
-  File get _reviewLog    => File('$root/data/review_log.json');
+  File get _reviewLog      => File('$root/data/review_log.json');
+  File get _healthSettings => File('$root/data/health_settings.json');
 
   bool get hasHabits => _habits.existsSync();
 
@@ -288,6 +289,14 @@ class DataStore {
         ),
     ];
   }
+
+  Future<HealthSettings> loadHealthSettings() async {
+    if (!await _healthSettings.exists()) return HealthSettings();
+    return HealthSettings.fromJson(jsonDecode(await _healthSettings.readAsString()) as Map<String, dynamic>);
+  }
+
+  Future<void> saveHealthSettings(HealthSettings s) =>
+      _write(_healthSettings, s.toJson());
 
   Future<void> saveCustomFoods(List<OffProduct> foods) async {
     await _write(_customFoods, [

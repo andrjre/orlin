@@ -1637,6 +1637,25 @@ const unitGramsMap = {
 };
 
 
+class HealthSettings {
+  HealthSettings({this.kcalGoal, this.proteinTarget, this.fatTarget});
+  int? kcalGoal;
+  int? proteinTarget;
+  int? fatTarget;
+
+  Map<String, dynamic> toJson() => {
+    if (kcalGoal != null)      'kcal': kcalGoal,
+    if (proteinTarget != null) 'protein': proteinTarget,
+    if (fatTarget != null)     'fat': fatTarget,
+  };
+
+  factory HealthSettings.fromJson(Map<String, dynamic> j) => HealthSettings(
+    kcalGoal:       (j['kcal']    as num?)?.toInt(),
+    proteinTarget:  (j['protein'] as num?)?.toInt(),
+    fatTarget:      (j['fat']     as num?)?.toInt(),
+  );
+}
+
 class SavedMeal {
   SavedMeal({required this.id, required this.name, required this.items});
   final String id;

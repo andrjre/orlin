@@ -705,6 +705,10 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   OffProduct? _pending;
   Timer? _debounce;
   String? _activeMeal;
+  bool _editingTargets = false;
+  final _kcalTargetCtrl    = TextEditingController();
+  final _proteinTargetCtrl = TextEditingController();
+  final _fatTargetCtrl     = TextEditingController();
   // Selected date for viewing/adding entries; null = today.
   DateTime? _selectedDay;
 
@@ -725,6 +729,9 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     _manKcalCtrl.dispose();
     _mealNameCtrl.dispose();
     _barcodeCtrl.dispose();
+    _kcalTargetCtrl.dispose();
+    _proteinTargetCtrl.dispose();
+    _fatTargetCtrl.dispose();
     _debounce?.cancel();
     super.dispose();
   }
@@ -1405,7 +1412,8 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     final calHabit = widget.state.habits.values
         .where((h) => h.name.toLowerCase().contains('calori'))
         .firstOrNull;
-    final goal = calHabit?.goal ?? 0;
+    final hs = widget.state.healthSettings;
+    final goal = (hs.kcalGoal ?? calHabit?.goal ?? 0).toDouble();
     final meals = widget.state.savedMeals;
     final displayDay = _selectedDay ?? DateTime.now();
 
@@ -1463,8 +1471,41 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               goal > 0 ? '/ ${goal.round()} kcal' : 'kcal',
               style: const TextStyle(fontSize: 15, color: Palette.muted),
             ),
+            const Spacer(),
+            IconButton(
+              icon: Icon(_editingTargets ? Icons.check : Icons.tune, size: 16),
+              color: _editingTargets ? Palette.accent : Palette.muted,
+              tooltip: 'Edit targets',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              onPressed: () {
+                if (_editingTargets) {
+                  final kcal    = int.tryParse(_kcalTargetCtrl.text.trim());
+                  final protein = int.tryParse(_proteinTargetCtrl.text.trim());
+                  final fat     = int.tryParse(_fatTargetCtrl.text.trim());
+                  widget.state.saveHealthSettings(HealthSettings(
+                    kcalGoal:      kcal,
+                    proteinTarget: protein,
+                    fatTarget:     fat,
+                  ));
+                } else {
+                  _kcalTargetCtrl.text    = goal > 0 ? goal.round().toString() : '';
+                  _proteinTargetCtrl.text = (hs.proteinTarget ?? '').toString();
+                  _fatTargetCtrl.text     = (hs.fatTarget     ?? '').toString();
+                }
+                setState(() => _editingTargets = !_editingTargets);
+              },
+            ),
           ],
         ),
+        if (_editingTargets) ...[
+          const SizedBox(height: 10),
+          _TargetsEditor(
+            kcalCtrl: _kcalTargetCtrl,
+            proteinCtrl: _proteinTargetCtrl,
+            fatCtrl: _fatTargetCtrl,
+          ),
+        ],
         if (goal > 0) ...[
           const SizedBox(height: 10),
           ClipRRect(
@@ -1484,13 +1525,11 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
           final tp = entries.fold<double>(0, (s, e) => s + (e.totalProtein ?? 0));
           final tc = entries.fold<double>(0, (s, e) => s + (e.totalCarbs ?? 0));
           final tf = entries.fold<double>(0, (s, e) => s + (e.totalFat ?? 0));
-          // Protein from body weight; fat 25% of kcal; carbs fill the rest
-          // — so targets always add up to the calorie goal
           final latestKg = widget.state.weightEntries.isNotEmpty
               ? (widget.state.weightEntries..sort((a, b) => a.date.compareTo(b.date))).last.kg
               : 70.0;
-          final proteinTarget = (latestKg * 2.0).roundToDouble();
-          final fatTarget     = (goal * 0.25 / 9).roundToDouble();
+          final proteinTarget = (hs.proteinTarget ?? (latestKg * 2.0).round()).toDouble();
+          final fatTarget     = (hs.fatTarget     ?? (goal * 0.25 / 9).round()).toDouble();
           final carbsTarget   = ((goal - proteinTarget * 4 - fatTarget * 9) / 4).clamp(0.0, double.infinity).roundToDouble();
           return Padding(
             padding: const EdgeInsets.only(top: 10),
@@ -2015,6 +2054,62 @@ class _SearchMacros extends StatelessWidget {
       ]),
     ]);
   }
+}
+
+class _TargetsEditor extends StatelessWidget {
+  const _TargetsEditor({required this.kcalCtrl, required this.proteinCtrl, required this.fatCtrl});
+  final TextEditingController kcalCtrl;
+  final TextEditingController proteinCtrl;
+  final TextEditingController fatCtrl;
+
+  Widget _field(TextEditingController ctrl, String label, String suffix) => SizedBox(
+    width: 100,
+    child: TextField(
+      controller: ctrl,
+      keyboardType: TextInputType.number,
+      style: const TextStyle(fontSize: 13),
+      decoration: InputDecoration(
+        labelText: label,
+        suffixText: suffix,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(6),
+          borderSide: const BorderSide(color: Palette.line),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(6),
+          borderSide: const BorderSide(color: Palette.accent),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(10),
+    decoration: BoxDecoration(
+      color: Palette.panel,
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: Palette.line),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Daily targets', style: TextStyle(fontSize: 11, color: Palette.muted, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        Row(children: [
+          _field(kcalCtrl,    'Calories', 'kcal'),
+          const SizedBox(width: 8),
+          _field(proteinCtrl, 'Protein',  'g'),
+          const SizedBox(width: 8),
+          _field(fatCtrl,     'Fat',      'g'),
+        ]),
+        const SizedBox(height: 6),
+        const Text('Carbs fill whatever calories remain. Tap ✓ above to save.', style: TextStyle(fontSize: 10, color: Palette.muted)),
+      ],
+    ),
+  );
 }
 
 class _MacroBar extends StatelessWidget {

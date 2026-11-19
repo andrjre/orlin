@@ -187,6 +187,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> saveHealthSettings(HealthSettings s) async {
+    healthSettings = s;
+    await store.saveHealthSettings(s);
+    notifyListeners();
+  }
+
   Future<void> editFoodEntry(String id, double newQty) async {
     final entry = foodLog.firstWhere((e) => e.id == id, orElse: () => throw StateError('not found'));
     entry.quantity = newQty;
@@ -252,6 +258,7 @@ class AppState extends ChangeNotifier {
   List<FoodEntry> foodLog = [];
   List<SavedMeal> savedMeals = [];
   List<OffProduct> customFoods = [];
+  HealthSettings healthSettings = HealthSettings();
 
   // Review log: date string → [correct, total]
   Map<String, List<int>> reviewLog = {};
@@ -290,6 +297,7 @@ class AppState extends ChangeNotifier {
       foodLog = await store.loadCalories();
       savedMeals = await store.loadMeals();
       customFoods = await store.loadCustomFoods();
+      healthSettings = await store.loadHealthSettings();
       reviewLog = await store.loadReviewLog();
       appEntries = (await store.loadReselling()).map(TrackerRow.fromJson).toList();
       if (habits.isEmpty) await importLatest();
@@ -332,6 +340,7 @@ class AppState extends ChangeNotifier {
       foodLog = await store.loadCalories();
       savedMeals = await store.loadMeals();
       customFoods = await store.loadCustomFoods();
+      healthSettings = await store.loadHealthSettings();
       reviewLog = await store.loadReviewLog();
       await _syncCaloriesHabit();
       await _syncStudyHabit();
