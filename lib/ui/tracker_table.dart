@@ -510,8 +510,8 @@ class _StatusPill extends StatelessWidget {
 
 const _statuses = ['Saving', 'Bought', 'Drafted', 'Put Up', 'Need 2 Ship', 'Shipped', 'Delivered'];
 
-// Statuses where platform is relevant (item is or was listed for sale).
-const _platformStatuses = {'put up', 'need 2 ship', 'shipped', 'delivered'};
+// Platform only relevant once sold (platform = where it sold, not where it's listed).
+const _platformStatuses = {'need 2 ship', 'shipped', 'delivered'};
 
 /// Tappable text that becomes a TextField on click; saves on Enter or blur.
 class _InlineText extends StatefulWidget {
