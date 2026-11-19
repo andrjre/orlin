@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../app_state.dart';
 import '../core/calories.dart';
+import '../core/generic_foods.dart';
 import '../core/gym.dart';
 import '../core/models.dart';
 import '../core/suggest.dart';
@@ -1061,11 +1062,47 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
             ),
           ],
 
-          // Search results
+          // Generic / common food matches (instant, no network)
+          Builder(builder: (ctx) {
+            final q = _searchCtrl.text.trim();
+            final generics = _pending == null ? searchGenericFoods(q) : <OffProduct>[];
+            if (generics.isEmpty) return const SizedBox.shrink();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Divider(height: 1, color: Palette.line),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                  child: Text('Common foods', style: TextStyle(fontSize: 11, color: Palette.muted, fontWeight: FontWeight.w600)),
+                ),
+                for (final p in generics)
+                  InkWell(
+                    onTap: () => _selectProduct(p),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      child: Row(children: [
+                        _foodIcon(p),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(p.name, style: const TextStyle(fontSize: 13),
+                            overflow: TextOverflow.ellipsis)),
+                        Text('${p.kcalPer100g.round()} kcal/100g',
+                            style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                      ]),
+                    ),
+                  ),
+              ],
+            );
+          }),
+
+          // Branded search results (Open Food Facts)
           if (_results.isNotEmpty) ...[
             const Divider(height: 1, color: Palette.line),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+              child: Text('Branded products', style: TextStyle(fontSize: 11, color: Palette.muted, fontWeight: FontWeight.w600)),
+            ),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 320),
+              constraints: const BoxConstraints(maxHeight: 280),
               child: ListView.separated(
                 shrinkWrap: true,
                 itemCount: _results.length,
