@@ -844,7 +844,14 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     setState(() {
       _pending = p;
       _unit = 'g';
-      _qtyCtrl.text = p.perServing ? '1' : '100';
+      // Default to 1 serving when serving size is known, otherwise 100g
+      if (p.perServing) {
+        _qtyCtrl.text = '1';
+      } else if (p.servingGrams != null) {
+        _qtyCtrl.text = p.servingGrams!.round().toString();
+      } else {
+        _qtyCtrl.text = '100';
+      }
       _results = [];
     });
   }
@@ -1171,9 +1178,24 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   // Quick-pick fraction/amount chips
                   () {
                     final p = _pending!;
-                    final chips = p.perServing ? _servingChips
-                        : _unit == 'g' ? _gramChips
-                        : _unitChips;
+                    // If serving size is known, generate serving-based chips
+                    final List<(String, String)> chips;
+                    if (p.perServing) {
+                      chips = _servingChips;
+                    } else if (p.servingGrams != null) {
+                      final sg = p.servingGrams!;
+                      chips = [
+                        ('½ (${(sg * 0.5).round()}g)', (sg * 0.5).round().toString()),
+                        ('1 (${sg.round()}g)', sg.round().toString()),
+                        ('1½ (${(sg * 1.5).round()}g)', (sg * 1.5).round().toString()),
+                        ('2 (${(sg * 2).round()}g)', (sg * 2).round().toString()),
+                        ('3 (${(sg * 3).round()}g)', (sg * 3).round().toString()),
+                      ];
+                    } else if (_unit == 'g') {
+                      chips = _gramChips;
+                    } else {
+                      chips = _unitChips;
+                    }
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: SingleChildScrollView(
@@ -1221,12 +1243,13 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                           if (p.carbs   != null) parts.add('C ${p.carbs!.round()}g');
                           if (p.fat     != null) parts.add('F ${p.fat!.round()}g');
                           final macroStr = parts.isNotEmpty ? '  ·  ${parts.join('  ')}' : '';
-                          return Text(
-                            (p.perServing
-                                ? '${p.kcalPer100g.round()} kcal/serving'
-                                : '${p.kcalPer100g.round()} kcal/100g') + macroStr,
-                            style: const TextStyle(fontSize: 11, color: Palette.muted),
-                          );
+                          final kcalLabel = p.perServing
+                              ? '${p.kcalPer100g.round()} kcal/serving'
+                              : p.servingGrams != null
+                                  ? '${(p.kcalPer100g * p.servingGrams! / 100).round()} kcal/serving  ·  ${p.kcalPer100g.round()} kcal/100g'
+                                  : '${p.kcalPer100g.round()} kcal/100g';
+                          return Text(kcalLabel + macroStr,
+                            style: const TextStyle(fontSize: 11, color: Palette.muted));
                         }(),
                       ]),
                     ),

@@ -69,6 +69,7 @@ class OffProduct {
     this.protein,
     this.carbs,
     this.fat,
+    this.servingGrams, // grams per 1 serving, from OFF serving_size field
   });
   final String name;
   final double kcalPer100g;  // kcal/100g, OR total kcal when perServing=true
@@ -78,6 +79,16 @@ class OffProduct {
   final double? protein; // g/100g (or g/serving when perServing=true)
   final double? carbs;
   final double? fat;
+  final double? servingGrams;
+}
+
+double? _parseServingGrams(String? s) {
+  if (s == null || s.isEmpty) return null;
+  // e.g. "57 g", "57g", "1 bagel (57 g)", "2 biscuits (28g)"
+  final matches = RegExp(r'(\d+(?:\.\d+)?)\s*g', caseSensitive: false).allMatches(s);
+  if (matches.isEmpty) return null;
+  final v = double.tryParse(matches.last.group(1) ?? '');
+  return (v != null && v > 0 && v < 2000) ? v : null;
 }
 
 // Common whole foods (kcal per 100g), shown instantly before API results
@@ -1640,7 +1651,7 @@ Future<OffProduct?> lookupBarcode(String barcode) async {
   try {
     final uri = Uri.https('world.openfoodfacts.org',
         '/api/v2/product/${barcode.trim()}',
-        {'fields': 'product_name,nutriments,image_thumb_url'});
+        {'fields': 'product_name,nutriments,image_thumb_url,serving_size'});
     final req = await client.getUrl(uri);
     req.headers.set('User-Agent', 'OrlinApp/1.0 - open source personal productivity app');
     final res = await req.close();
@@ -1662,6 +1673,7 @@ Future<OffProduct?> lookupBarcode(String barcode) async {
       protein: (nut['proteins_100g'] as num?)?.toDouble(),
       carbs: (nut['carbohydrates_100g'] as num?)?.toDouble(),
       fat: (nut['fat_100g'] as num?)?.toDouble(),
+      servingGrams: _parseServingGrams(p['serving_size'] as String?),
     );
   } catch (_) {
     return null;
@@ -1687,7 +1699,7 @@ Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
       'search_terms': query.trim(),
       'json': '1',
       'page_size': '100',
-      'fields': 'product_name,nutriments,image_thumb_url,image_front_small_url,languages_tags,brands',
+      'fields': 'product_name,nutriments,image_thumb_url,image_front_small_url,languages_tags,brands,serving_size',
       'sort_by': 'unique_scans_n',
       'lc': 'en',
     };
@@ -1723,6 +1735,7 @@ Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
         protein: (nut['proteins_100g'] as num?)?.toDouble(),
         carbs: (nut['carbohydrates_100g'] as num?)?.toDouble(),
         fat: (nut['fat_100g'] as num?)?.toDouble(),
+        servingGrams: _parseServingGrams(p['serving_size'] as String?),
       ));
     }
     return out;
