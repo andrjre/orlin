@@ -1461,20 +1461,26 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
             ),
           ),
         ],
-        // Daily macro totals
-        () {
+        // Macro targets
+        if (goal > 0) () {
           final tp = entries.fold<double>(0, (s, e) => s + (e.totalProtein ?? 0));
           final tc = entries.fold<double>(0, (s, e) => s + (e.totalCarbs ?? 0));
           final tf = entries.fold<double>(0, (s, e) => s + (e.totalFat ?? 0));
-          if (tp == 0 && tc == 0 && tf == 0) return const SizedBox.shrink();
+          // Targets: 2g protein/kg, 4g carbs/kg, 1g fat/kg (gym standards)
+          final latestKg = widget.state.weightEntries.isNotEmpty
+              ? (widget.state.weightEntries..sort((a, b) => a.date.compareTo(b.date))).last.kg
+              : 70.0;
+          final proteinTarget = (latestKg * 2.0).roundToDouble();
+          final carbsTarget   = (latestKg * 4.0).roundToDouble();
+          final fatTarget     = (latestKg * 1.0).roundToDouble();
           return Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: Row(children: [
-              _MacroChip(label: 'P', value: tp, color: const Color(0xFF4FC3F7)),
-              const SizedBox(width: 8),
-              _MacroChip(label: 'C', value: tc, color: const Color(0xFFFFB74D)),
-              const SizedBox(width: 8),
-              _MacroChip(label: 'F', value: tf, color: const Color(0xFFEF9A9A)),
+            child: Column(children: [
+              _MacroBar(label: 'P', current: tp, target: proteinTarget, color: const Color(0xFF4FC3F7)),
+              const SizedBox(height: 6),
+              _MacroBar(label: 'C', current: tc, target: carbsTarget,   color: const Color(0xFFFFB74D)),
+              const SizedBox(height: 6),
+              _MacroBar(label: 'F', current: tf, target: fatTarget,     color: const Color(0xFFEF9A9A)),
             ]),
           );
         }(),
@@ -1894,6 +1900,42 @@ class _SearchMacros extends StatelessWidget {
         if (p.fat != null)
           Text('F${p.fat!.round()}', style: const TextStyle(fontSize: 10, color: Color(0xFFEF9A9A))),
       ]),
+    ]);
+  }
+}
+
+class _MacroBar extends StatelessWidget {
+  const _MacroBar({required this.label, required this.current, required this.target, required this.color});
+  final String label;
+  final double current;
+  final double target;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = target > 0 ? (current / target).clamp(0.0, 1.0) : 0.0;
+    final over = current > target && target > 0;
+    final barColor = over ? Colors.redAccent : color;
+    return Row(children: [
+      SizedBox(width: 12, child: Text(label,
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color))),
+      const SizedBox(width: 6),
+      SizedBox(width: 36, child: Text('${current.round()}g',
+        style: TextStyle(fontSize: 11, color: over ? Colors.redAccent : Palette.text),
+        textAlign: TextAlign.right)),
+      const SizedBox(width: 4),
+      Text('/ ${target.round()}g',
+        style: const TextStyle(fontSize: 11, color: Palette.muted)),
+      const SizedBox(width: 10),
+      Expanded(child: ClipRRect(
+        borderRadius: BorderRadius.circular(2),
+        child: LinearProgressIndicator(
+          value: pct,
+          minHeight: 4,
+          backgroundColor: Palette.line,
+          valueColor: AlwaysStoppedAnimation(barColor),
+        ),
+      )),
     ]);
   }
 }
