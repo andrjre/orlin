@@ -760,10 +760,29 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
       icon = Icons.set_meal; bg = const Color(0xFF2D3A1F);
     } else if (n.contains('cake') || n.contains('biscuit') || n.contains('chocolate') ||
                n.contains('sweet') || n.contains('brownie') || n.contains('cookie') ||
-               n.contains('donut') || n.contains('ice cream') || n.contains('dessert') ||
-               n.contains('tiramisu') || n.contains('cheesecake') || n.contains('mars') ||
-               n.contains('kitkat') || n.contains('cadbury') || n.contains('haribo')) {
+               n.contains('donut') || n.contains('doughnut') || n.contains('ice cream') ||
+               n.contains('dessert') || n.contains('tiramisu') || n.contains('cheesecake') ||
+               n.contains('mars') || n.contains('kitkat') || n.contains('kit kat') ||
+               n.contains('cadbury') || n.contains('haribo') || n.contains('galaxy') ||
+               n.contains('twirl') || n.contains('wispa') || n.contains('flake') ||
+               n.contains('crunchie') || n.contains('boost') || n.contains('dairy milk') ||
+               n.contains('twix') || n.contains('snickers') || n.contains('bounty') ||
+               n.contains('milky way') || n.contains('maltesers') || n.contains('minstrel') ||
+               n.contains('celebrations') || n.contains('roses') || n.contains('heroes') ||
+               n.contains('kinder') || n.contains('ferrero') || n.contains('toblerone') ||
+               n.contains('lindt') || n.contains('ritter') || n.contains('after eight') ||
+               n.contains('skittles') || n.contains('starburst') || n.contains('jelly') ||
+               n.contains('wine gum') || n.contains('pastille') || n.contains('chewit') ||
+               n.contains('fudge') || n.contains('toffee') || n.contains('caramel') ||
+               n.contains('nougat') || n.contains('gummy') || n.contains('gummies') ||
+               n.contains('lollipop') || n.contains('percy pig') || n.contains('pick n mix')) {
       icon = Icons.cake; bg = const Color(0xFF3D1A3D);
+    } else if (n.contains('walkers') || n.contains('pringles') || n.contains('doritos') ||
+               n.contains('kettle chip') || n.contains('mccoy') || n.contains('quaver') ||
+               n.contains('wotsit') || n.contains('hula hoop') || n.contains('popchip') ||
+               n.contains('monster munch') || n.contains('skips') || n.contains('nik nak') ||
+               n.contains('twiglet') || n.contains('pringle')) {
+      icon = Icons.set_meal; bg = const Color(0xFFA07000);
     } else if (n.contains('salad') || n.contains('broccoli') || n.contains('spinach') ||
                n.contains('kale') || n.contains('lettuce') || n.contains('veg') ||
                n.contains('carrot') || n.contains('cucumber') || n.contains('tomato') ||
