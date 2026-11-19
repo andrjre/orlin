@@ -12,7 +12,7 @@ String money(double v) => '£${v.toStringAsFixed(2)}';
 
 String _date(DateTime? d) => d == null ? '' : '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
-const _statusOrder = ['put up', 'need 2 ship', 'shipped', 'delivered'];
+const _statusOrder = ['bought', 'drafted', 'put up', 'need 2 ship', 'shipped', 'delivered', 'saving'];
 
 int _statusRank(String s) {
   final i = _statusOrder.indexOf(s.toLowerCase());
@@ -149,9 +149,11 @@ const _rowHeight = 54.0;
 /// liyals Tracker.xlsm as a table: same columns, same order as the sheet.
 /// Read-only: edits still happen in Excel and show up here within seconds of a save.
 class TrackerTable extends StatefulWidget {
-  const TrackerTable({super.key, required this.state, this.onTapEntry});
+  const TrackerTable({super.key, required this.state, this.rows, this.onTapEntry});
 
   final AppState state;
+  /// Pre-filtered row list; defaults to state.allReselling if omitted.
+  final List<TrackerRow>? rows;
   final void Function(TrackerRow)? onTapEntry;
 
   @override
@@ -207,7 +209,7 @@ class _TrackerTableState extends State<TrackerTable> {
   Widget build(BuildContext context) {
     final s = widget.state;
     final today = s.today;
-    final all = s.allReselling;
+    final all = widget.rows ?? s.allReselling;
     final counts = <String, int>{};
     for (final r in all) {
       counts[r.status] = (counts[r.status] ?? 0) + 1;
@@ -413,14 +415,15 @@ class _TrackerTableState extends State<TrackerTable> {
             onSave: (v) => save(r.copyWith(name: v))),
         _InlineStatus(status: r.status,
             onSave: (v) {
-              final wasPutUp = r.status.toLowerCase() == 'put up';
-              final nowPutUp = v.toLowerCase() == 'put up';
+              final prev = r.status.toLowerCase();
+              final next = v.toLowerCase();
               save(r.copyWith(
                 status: v,
-                // Auto-set putUp to today when going live for the first time.
-                putUp: nowPutUp && r.putUp == null ? DateTime.now() : r.putUp,
-                // Auto-set sold date when marking as shipped/delivered.
-                sold: !nowPutUp && wasPutUp ? (r.sold ?? DateTime.now()) : r.sold,
+                // Auto-set date posted when first going live.
+                putUp: next == 'put up' && r.putUp == null ? DateTime.now() : r.putUp,
+                // Auto-set sold date when first selling (Put Up → something sold).
+                sold: prev == 'put up' && _platformStatuses.contains(next) && next != 'put up'
+                    ? (r.sold ?? DateTime.now()) : r.sold,
               ));
             }),
         _InlineDate(value: r.putUp, hint: 'Today',
@@ -440,7 +443,9 @@ class _TrackerTableState extends State<TrackerTable> {
           style: _num.copyWith(fontWeight: FontWeight.w600,
               color: profit < 0 ? Palette.warn : Palette.bright),
         ),
-        _InlinePlatform(value: r.platform, onSave: (v) => save(r.copyWith(platform: v))),
+        _platformStatuses.contains(r.status.toLowerCase())
+            ? _InlinePlatform(value: r.platform, onSave: (v) => save(r.copyWith(platform: v)))
+            : const SizedBox.shrink(),
         Text(r.margin == null ? '' : '${(r.margin! * 100).round()}%', style: _num),
       ],
     );
@@ -480,10 +485,14 @@ class _StatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (Color fg, Color? fill) = switch (status.toLowerCase()) {
-      'put up' => (Palette.bright, null),
+      'bought'      => (Palette.muted, null),
+      'drafted'     => (Palette.muted, Palette.panelHi),
+      'put up'      => (Palette.bright, null),
       'need 2 ship' => (Palette.bg, Palette.warn),
-      'shipped' => (Palette.accent, Palette.accent.withValues(alpha: 0.12)),
-      _ => (Palette.muted, null),
+      'shipped'     => (Palette.accent, Palette.accent.withValues(alpha: 0.12)),
+      'delivered'   => (Palette.bright, Palette.bright.withValues(alpha: 0.1)),
+      'saving'      => (Palette.muted, Palette.panelHi),
+      _             => (Palette.muted, null),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -499,7 +508,10 @@ class _StatusPill extends StatelessWidget {
 
 // ── inline cell editors ───────────────────────────────────────────────────────
 
-const _statuses = ['Put Up', 'Need 2 Ship', 'Shipped', 'Delivered'];
+const _statuses = ['Bought', 'Drafted', 'Put Up', 'Need 2 Ship', 'Shipped', 'Delivered', 'Saving'];
+
+// Statuses where platform is relevant (item is or was listed for sale).
+const _platformStatuses = {'put up', 'need 2 ship', 'shipped', 'delivered'};
 
 /// Tappable text that becomes a TextField on click; saves on Enter or blur.
 class _InlineText extends StatefulWidget {

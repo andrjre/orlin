@@ -49,8 +49,9 @@ class TrackerRow {
   final String platform;
 
   bool get isLive => status.toLowerCase() == 'put up';
-  bool get toShip => status.toLowerCase().contains('ship') && !status.toLowerCase().contains('shipped');
-  bool get isSold => !isLive;
+  bool get toShip => status.toLowerCase() == 'need 2 ship';
+  bool get isSold => ['need 2 ship', 'shipped', 'delivered'].contains(status.toLowerCase());
+  bool get isSaving => status.toLowerCase() == 'saving';
 
   double? get margin => (price != null && price! > 0 && profit != null) ? profit! / price! : null;
 

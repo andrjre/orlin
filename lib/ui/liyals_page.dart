@@ -12,17 +12,24 @@ import 'tracker_table.dart';
 
 String _money(double v) => money(v);
 
-class LiyalsPage extends StatelessWidget {
+class LiyalsPage extends StatefulWidget {
   const LiyalsPage({super.key, required this.state});
-
   final AppState state;
+  @override State<LiyalsPage> createState() => _LiyalsPageState();
+}
+
+class _LiyalsPageState extends State<LiyalsPage> {
+  bool _showSaving = false;
 
   @override
   Widget build(BuildContext context) {
-    final s = state;
+    final s = widget.state;
     final allRows = s.allReselling;
     final live = allRows.where((r) => r.isLive).length;
     final toShip = allRows.where((r) => r.toShip).toList();
+    final rows = _showSaving
+        ? allRows.where((r) => r.isSaving).toList()
+        : allRows.where((r) => !r.isSaving).toList();
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
@@ -45,7 +52,19 @@ class LiyalsPage extends StatelessWidget {
                 style: const TextStyle(fontSize: 11, color: Palette.muted)),
           ],
           const SizedBox(height: 14),
-          Expanded(child: TrackerTable(state: s, onTapEntry: (r) => _showEditEntryDialog(context, s, r))),
+          Row(children: [
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: false, label: Text('Tracker'), icon: Icon(Icons.table_rows_outlined, size: 16)),
+                ButtonSegment(value: true, label: Text('Saving'), icon: Icon(Icons.bookmark_outline, size: 16)),
+              ],
+              selected: {_showSaving},
+              onSelectionChanged: (v) => setState(() => _showSaving = v.first),
+            ),
+          ]),
+          const SizedBox(height: 14),
+          Expanded(child: TrackerTable(state: s, rows: rows, onTapEntry: (r) => _showEditEntryDialog(context, s, r))),
         ],
       ),
     );
@@ -110,12 +129,15 @@ class _Header extends StatelessWidget {
     final s = state;
     final today = s.today;
     final all = s.allReselling;
-    final sold = all.where((r) => r.isSold && r.sold != null).toList();
+    // Saving items are included in total costs but excluded from profit stats.
+    final active = all.where((r) => !r.isSaving).toList();
+    final sold = active.where((r) => r.isSold && r.sold != null).toList();
     final month = sold.where((r) => r.sold!.year == today.year && r.sold!.month == today.month).toList();
     final monthProfit = month.fold(0.0, (a, r) => a + (r.profit ?? 0));
     final net = sold.where((r) => r.status.toLowerCase() == 'delivered').fold(0.0, (a, r) => a + (r.profit ?? 0));
     final revenue = sold.fold(0.0, (a, r) => a + (r.price ?? 0));
     final profit = sold.fold(0.0, (a, r) => a + (r.profit ?? 0));
+    final savingCost = all.where((r) => r.isSaving).fold(0.0, (a, r) => a + (r.bought ?? 0));
 
     return GlowPanel(
       padding: const EdgeInsets.fromLTRB(22, 16, 14, 16),
@@ -135,6 +157,10 @@ class _Header extends StatelessWidget {
                   Stat(_money(net), 'NET PROFIT'),
                   const SizedBox(width: 44),
                   Stat(revenue > 0 ? '${(profit / revenue * 100).round()}%' : '-', 'MARGIN'),
+                  if (savingCost > 0) ...[
+                    const SizedBox(width: 44),
+                    Stat(_money(savingCost), 'IN SAVING', color: Palette.muted),
+                  ],
                 ],
               ),
             ),
@@ -176,7 +202,7 @@ class _Header extends StatelessWidget {
   }
 }
 
-const _statuses = ['Put Up', 'Need 2 Ship', 'Shipped', 'Delivered'];
+const _statuses = ['Bought', 'Drafted', 'Put Up', 'Need 2 Ship', 'Shipped', 'Delivered', 'Saving'];
 
 Future<void> _showEditEntryDialog(BuildContext context, AppState state, TrackerRow row) async {
   final nameCtrl = TextEditingController(text: row.name);
