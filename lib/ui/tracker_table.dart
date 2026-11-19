@@ -401,19 +401,30 @@ class _TrackerTableState extends State<TrackerTable> {
     final profit = r.profit ?? 0;
 
     void save(TrackerRow updated) => widget.state.updateResellingEntry(updated);
+    final picCell = r.isAppEntry
+        ? _AppPic(row: r, state: widget.state)
+        : _Pic(pics: pics, ref: r.picture);
     return _line(
       color: i.isOdd ? Palette.panelHi.withValues(alpha: 0.45) : null,
       border: const Border(bottom: BorderSide(color: Palette.line)),
       [
-        _Pic(pics: pics, ref: r.picture),
+        picCell,
         _InlineText(value: r.name, style: const TextStyle(fontSize: 13),
             onSave: (v) => save(r.copyWith(name: v))),
         _InlineStatus(status: r.status,
-            onSave: (v) => save(r.copyWith(
-              status: v,
-              sold: v.toLowerCase() != 'put up' ? (r.sold ?? DateTime.now()) : null,
-            ))),
-        Text(_date(r.putUp), style: _num),
+            onSave: (v) {
+              final wasPutUp = r.status.toLowerCase() == 'put up';
+              final nowPutUp = v.toLowerCase() == 'put up';
+              save(r.copyWith(
+                status: v,
+                // Auto-set putUp to today when going live for the first time.
+                putUp: nowPutUp && r.putUp == null ? DateTime.now() : r.putUp,
+                // Auto-set sold date when marking as shipped/delivered.
+                sold: !nowPutUp && wasPutUp ? (r.sold ?? DateTime.now()) : r.sold,
+              ));
+            }),
+        _InlineDate(value: r.putUp, hint: 'Today',
+            onSave: (d) => save(r.copyWith(putUp: d))),
         _InlineDate(value: r.sold, hint: '—',
             onSave: (d) => save(r.copyWith(sold: d))),
         Text(up == null ? '' : '$up', style: _num),
@@ -625,6 +636,51 @@ class _InlineDate extends StatelessWidget {
         child: Text(
           value == null ? hint : _date(value),
           style: num.copyWith(color: value == null ? Palette.muted : null),
+        ),
+      ),
+    );
+  }
+}
+
+/// Picture cell for app-managed rows: shows the image if one is set,
+/// otherwise a placeholder; tap to pick a new image via system file dialog.
+class _AppPic extends StatelessWidget {
+  const _AppPic({required this.row, required this.state});
+  final TrackerRow row;
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = row.picturePath;
+    final hasImage = path != null && File(path).existsSync();
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () => state.pickPictureForEntry(row),
+        child: Tooltip(
+          message: hasImage ? 'Tap to change picture' : 'Tap to add picture',
+          waitDuration: const Duration(milliseconds: 400),
+          child: hasImage
+              ? ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: ColoredBox(
+                    color: Colors.white,
+                    child: Image.file(
+                      File(path),
+                      width: 42, height: 42, fit: BoxFit.contain,
+                      cacheWidth: 96,
+                    ),
+                  ),
+                )
+              : Container(
+                  width: 42, height: 42,
+                  decoration: BoxDecoration(
+                    color: Palette.empty,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Palette.line),
+                  ),
+                  child: const Icon(Icons.add_photo_alternate_outlined, size: 18, color: Palette.muted),
+                ),
         ),
       ),
     );

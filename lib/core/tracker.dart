@@ -29,12 +29,15 @@ class TrackerRow {
     this.profit,
     this.platform = '',
     this.picture,
+    this.picturePath,
   });
 
   /// Row number in the sheet (2 = first data row).
   final int sheetRow;
   final String name;
   final PictureRef? picture;
+  /// Local file path for app-managed row pictures (copied into data/pictures/).
+  final String? picturePath;
 
   /// Put Up / Need 2 Ship / Shipped / Delivered
   final String status;
@@ -64,6 +67,7 @@ class TrackerRow {
   TrackerRow copyWith({
     String? name, String? status, DateTime? putUp, DateTime? sold,
     double? bought, double? price, double? profit, String? platform,
+    Object? picturePath = _sentinel,
   }) => TrackerRow(
     sheetRow: sheetRow,
     name: name ?? this.name,
@@ -75,6 +79,7 @@ class TrackerRow {
     profit: profit != null ? profit : this.profit,
     platform: platform ?? this.platform,
     picture: picture,
+    picturePath: picturePath == _sentinel ? this.picturePath : picturePath as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -86,6 +91,7 @@ class TrackerRow {
     if (price != null) 'price': price,
     if (profit != null) 'profit': profit,
     if (platform.isNotEmpty) 'platform': platform,
+    if (picturePath != null) 'picturePath': picturePath,
   };
 
   factory TrackerRow.app({
@@ -112,8 +118,11 @@ class TrackerRow {
     price: (j['price'] as num?)?.toDouble(),
     profit: (j['profit'] as num?)?.toDouble(),
     platform: j['platform'] as String? ?? '',
+    picturePath: j['picturePath'] as String?,
   );
 }
+
+const _sentinel = Object();
 
 const _sheetPart = 'xl/worksheets/sheet1.xml';
 const _stringsPart = 'xl/sharedStrings.xml';

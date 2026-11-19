@@ -633,13 +633,41 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// All rows for display: appEntries shadow any Excel rows with the same name.
+  /// All rows for display: appEntries shadow Excel rows with the same name,
+  /// sorted by putUp descending (most recently listed first).
   List<TrackerRow> get allReselling {
     final appNames = {for (final r in appEntries) r.name};
-    return [
+    final merged = [
       ...tracker.where((r) => !appNames.contains(r.name)),
       ...appEntries,
     ];
+    merged.sort((a, b) {
+      if (a.putUp == null && b.putUp == null) return 0;
+      if (a.putUp == null) return 1;
+      if (b.putUp == null) return -1;
+      return b.putUp!.compareTo(a.putUp!);
+    });
+    return merged;
+  }
+
+  /// Opens a macOS file picker, copies the chosen image into data/pictures/,
+  /// and saves the path on the row.
+  Future<void> pickPictureForEntry(TrackerRow row) async {
+    try {
+      final result = await Process.run('osascript', [
+        '-e',
+        'try\n  POSIX path of (choose file of type {"png","jpg","jpeg","gif","webp","PNG","JPG","JPEG"} with prompt "Choose picture for ${row.name}")\non error\n  ""\nend try',
+      ]);
+      final chosen = (result.stdout as String).trim();
+      if (chosen.isEmpty) return;
+      final slug = row.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+      final ext = chosen.split('.').last.toLowerCase();
+      final dir = Directory('${store.root}/data/pictures');
+      await dir.create(recursive: true);
+      final dest = File('${dir.path}/${slug}_${DateTime.now().millisecondsSinceEpoch}.$ext');
+      await File(chosen).copy(dest.path);
+      await updateResellingEntry(row.copyWith(picturePath: dest.path));
+    } catch (_) {}
   }
 
   Future<void> updateResellingEntry(TrackerRow updated) async {
