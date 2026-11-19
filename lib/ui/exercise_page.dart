@@ -857,6 +857,19 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     'tsp': 5.0, 'tbsp': 15.0, 'cup': 240.0,
   };
 
+  // Quick-pick chips: (display label, qty string)
+  static const _servingChips = [
+    ('¼', '0.25'), ('⅓', '0.33'), ('½', '0.5'), ('¾', '0.75'),
+    ('1', '1'), ('1½', '1.5'), ('2', '2'), ('3', '3'),
+  ];
+  static const _gramChips = [
+    ('25g', '25'), ('50g', '50'), ('75g', '75'), ('100g', '100'),
+    ('150g', '150'), ('200g', '200'), ('300g', '300'),
+  ];
+  static const _unitChips = [
+    ('½', '0.5'), ('1', '1'), ('1½', '1.5'), ('2', '2'), ('3', '3'),
+  ];
+
   FoodEntry _buildEntry(OffProduct p, double qty) {
     if (p.perServing) {
       return FoodEntry(
@@ -1160,6 +1173,45 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Quick-pick fraction/amount chips
+                  () {
+                    final p = _pending!;
+                    final chips = p.perServing ? _servingChips
+                        : _unit == 'g' ? _gramChips
+                        : _unitChips;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(children: [
+                          for (final (label, qty) in chips)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: GestureDetector(
+                                onTap: () => setState(() => _qtyCtrl.text = qty),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: _qtyCtrl.text == qty
+                                        ? Palette.accent.withValues(alpha: 0.15)
+                                        : Palette.line,
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: _qtyCtrl.text == qty ? Palette.accent : Colors.transparent,
+                                    ),
+                                  ),
+                                  child: Text(label, style: TextStyle(
+                                    fontSize: 12,
+                                    color: _qtyCtrl.text == qty ? Palette.accent : Palette.muted,
+                                    fontWeight: _qtyCtrl.text == qty ? FontWeight.w600 : FontWeight.w400,
+                                  )),
+                                ),
+                              ),
+                            ),
+                        ]),
+                      ),
+                    );
+                  }(),
                   Row(children: [
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
