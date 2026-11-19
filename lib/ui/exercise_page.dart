@@ -1466,13 +1466,14 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
           final tp = entries.fold<double>(0, (s, e) => s + (e.totalProtein ?? 0));
           final tc = entries.fold<double>(0, (s, e) => s + (e.totalCarbs ?? 0));
           final tf = entries.fold<double>(0, (s, e) => s + (e.totalFat ?? 0));
-          // Targets: 2g protein/kg, 4g carbs/kg, 1g fat/kg (gym standards)
+          // Protein from body weight; fat 25% of kcal; carbs fill the rest
+          // — so targets always add up to the calorie goal
           final latestKg = widget.state.weightEntries.isNotEmpty
               ? (widget.state.weightEntries..sort((a, b) => a.date.compareTo(b.date))).last.kg
               : 70.0;
           final proteinTarget = (latestKg * 2.0).roundToDouble();
-          final carbsTarget   = (latestKg * 4.0).roundToDouble();
-          final fatTarget     = (latestKg * 1.0).roundToDouble();
+          final fatTarget     = (goal * 0.25 / 9).roundToDouble();
+          final carbsTarget   = ((goal - proteinTarget * 4 - fatTarget * 9) / 4).clamp(0.0, double.infinity).roundToDouble();
           return Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Column(children: [

@@ -106,7 +106,7 @@ const _commonFoods = <OffProduct>[
   OffProduct(name: 'Bacon (grilled)',            kcalPer100g: 215, isLocal: true, protein: 25,   carbs: 0,    fat: 12),
   OffProduct(name: 'Turkey breast (cooked)',     kcalPer100g: 155, isLocal: true, protein: 30,   carbs: 0,    fat: 1),
   OffProduct(name: 'Prawns (cooked)',            kcalPer100g: 99,  isLocal: true, protein: 20,   carbs: 0,    fat: 1),
-  OffProduct(name: 'Smoked salmon',              kcalPer100g: 180, isLocal: true, protein: 20,   carbs: 0,    fat: 10),
+  OffProduct(name: 'Smoked salmon',              kcalPer100g: 170, isLocal: true, protein: 24,   carbs: 0,    fat: 8.1),
   // Eggs & dairy
   OffProduct(name: 'Egg (whole)',                kcalPer100g: 155, isLocal: true, protein: 12.6, carbs: 1.1,  fat: 9.5),
   OffProduct(name: 'Egg white',                  kcalPer100g: 52,  isLocal: true, protein: 11,   carbs: 1,    fat: 0),
@@ -159,9 +159,9 @@ const _commonFoods = <OffProduct>[
   OffProduct(name: 'Bagel, everything (1 medium)',    kcalPer100g: 257, isLocal: true, perServing: true, protein: 10,  carbs: 50, fat: 2),
   OffProduct(name: 'Bagel, cinnamon raisin (1)',      kcalPer100g: 275, isLocal: true, perServing: true, protein: 9,   carbs: 56, fat: 1.5),
   // Smoked salmon
-  OffProduct(name: 'Smoked salmon, 1 slice (~30g)',   kcalPer100g: 54,  isLocal: true, perServing: true, protein: 5.7, carbs: 0,  fat: 1.6),
-  OffProduct(name: 'Smoked salmon, 1 portion (~50g)', kcalPer100g: 90,  isLocal: true, perServing: true, protein: 9.5, carbs: 0,  fat: 2.7),
-  OffProduct(name: 'Smoked salmon, 1 pack (100g)',    kcalPer100g: 180, isLocal: true, perServing: true, protein: 19,  carbs: 0,  fat: 5.4),
+  OffProduct(name: 'Smoked salmon, 1 slice (~30g)',   kcalPer100g: 51,  isLocal: true, perServing: true, protein: 7.2, carbs: 0,  fat: 2.4),
+  OffProduct(name: 'Smoked salmon, 1 portion (~50g)', kcalPer100g: 85,  isLocal: true, perServing: true, protein: 12,  carbs: 0,  fat: 4.1),
+  OffProduct(name: 'Smoked salmon, 1 pack (100g)',    kcalPer100g: 170, isLocal: true, perServing: true, protein: 24,  carbs: 0,  fat: 8.1),
   // Cream cheese
   OffProduct(name: 'Cream cheese, 1 tsp (~5g)',       kcalPer100g: 17,  isLocal: true, perServing: true, protein: 0.3, carbs: 0.2, fat: 1.7),
   OffProduct(name: 'Cream cheese, 1 tbsp (~15g)',     kcalPer100g: 51,  isLocal: true, perServing: true, protein: 0.8, carbs: 0.6, fat: 5),
