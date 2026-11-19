@@ -831,11 +831,33 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     _debounce = Timer(const Duration(milliseconds: 300), () => _doSearch(q, local));
   }
 
+  static const _brandPrefixes = {
+    'sainsburys': "sainsbury's", "sainsbury's": "sainsbury's",
+    'lidl': 'lidl', 'tesco': 'tesco', 'asda': 'asda',
+    'waitrose': 'waitrose', 'm&s': 'marks-spencer',
+    'marks and spencer': 'marks-spencer', 'marks & spencer': 'marks-spencer',
+    'aldi': 'aldi', 'co-op': 'the-co-operative', 'coop': 'the-co-operative',
+  };
+
   Future<void> _doSearch(String q, List<OffProduct> local) async {
-    final off = await searchFood(q, brand: _brandFilter);
+    // Auto-detect brand name typed as a prefix ("Waitrose nduja" → brand=waitrose)
+    var searchQ = q.trim()
+        .replaceAll('‘', "'").replaceAll('’', "'") // curly ' ' → straight '
+        .replaceAll('“', '"').replaceAll('”', '"'); // curly " " → "
+    var brand = _brandFilter;
+    if (brand == null) {
+      final lower = searchQ.toLowerCase();
+      for (final kv in _brandPrefixes.entries) {
+        if (lower.startsWith('${kv.key} ')) {
+          brand = kv.value;
+          searchQ = searchQ.substring(kv.key.length).trim();
+          break;
+        }
+      }
+    }
+    final off = await searchFood(searchQ, brand: brand);
     if (!mounted) return;
-    // Drop stale results if the user typed something different while we were fetching
-    if (_searchCtrl.text.trim() != q.trim()) return;
+    if (_searchCtrl.text.trim() != q.trim()) return; // stale result guard
     final localNames = local.map((f) => f.name.toLowerCase()).toSet();
     final offExtra = off
         .where((p) => !localNames.contains(p.name.toLowerCase()))
