@@ -69,7 +69,8 @@ class OffProduct {
     this.protein,
     this.carbs,
     this.fat,
-    this.servingGrams, // grams per 1 serving, from OFF serving_size field
+    this.servingGrams,  // grams per 1 item, from OFF serving_size field
+    this.servingName,   // item name, e.g. "dipper", "biscuit", "finger"
   });
   final String name;
   final double kcalPer100g;  // kcal/100g, OR total kcal when perServing=true
@@ -80,15 +81,42 @@ class OffProduct {
   final double? carbs;
   final double? fat;
   final double? servingGrams;
+  final String? servingName;
 }
 
+// Parse "N name (Xg)" → grams per single item; falls back to last gram value.
 double? _parseServingGrams(String? s) {
   if (s == null || s.isEmpty) return null;
-  // e.g. "57 g", "57g", "1 bagel (57 g)", "2 biscuits (28g)"
+  // Handle "N items (Xg)" — Xg is total for N items, so divide
+  final countMatch = RegExp(
+    r'^(\d+(?:\.\d+)?)\s+[a-zA-Z].*?(\d+(?:\.\d+)?)\s*g',
+    caseSensitive: false,
+  ).firstMatch(s.trim());
+  if (countMatch != null) {
+    final count = double.tryParse(countMatch.group(1)!) ?? 1.0;
+    final totalG = double.tryParse(countMatch.group(2)!) ?? 0;
+    if (count > 0 && totalG > 0 && totalG < 2000) return totalG / count;
+  }
   final matches = RegExp(r'(\d+(?:\.\d+)?)\s*g', caseSensitive: false).allMatches(s);
   if (matches.isEmpty) return null;
   final v = double.tryParse(matches.last.group(1) ?? '');
   return (v != null && v > 0 && v < 2000) ? v : null;
+}
+
+// Parse item name from serving_size, e.g. "4 dippers (100g)" → "dipper".
+String? _parseServingName(String? s) {
+  if (s == null || s.isEmpty) return null;
+  final m = RegExp(r'^\d+\s+([a-zA-Z]{3,})', caseSensitive: false).firstMatch(s.trim());
+  if (m == null) return null;
+  var name = m.group(1)!.toLowerCase();
+  const skip = {'serving', 'servings', 'portion', 'portions', 'unit', 'units',
+                'piece', 'pieces', 'package', 'pack', 'sachet', 'tablet', 'capsule'};
+  if (skip.contains(name)) return null;
+  // Simple singularize
+  if (name.endsWith('ies') && name.length > 4) return '${name.substring(0, name.length - 3)}y';
+  if (name.endsWith('es') && name.length > 4) return name.substring(0, name.length - 2);
+  if (name.endsWith('s') && name.length > 3) return name.substring(0, name.length - 1);
+  return name;
 }
 
 // Common whole foods (kcal per 100g), shown instantly before API results
@@ -1759,12 +1787,14 @@ Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
           : (p['image_front_small_url'] as String?)?.isNotEmpty == true
               ? p['image_front_small_url'] as String
               : null;
+      final servingRaw = p['serving_size'] as String?;
       out.add(OffProduct(
         name: name, kcalPer100g: k, imageUrl: img,
         protein: (nut['proteins_100g'] as num?)?.toDouble(),
         carbs: (nut['carbohydrates_100g'] as num?)?.toDouble(),
         fat: (nut['fat_100g'] as num?)?.toDouble(),
-        servingGrams: _parseServingGrams(p['serving_size'] as String?),
+        servingGrams: _parseServingGrams(servingRaw),
+        servingName: _parseServingName(servingRaw),
       ));
     }
     return out;

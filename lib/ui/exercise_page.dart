@@ -871,13 +871,16 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   }
 
   String _unit = 'g'; // active measurement unit for non-serving foods
+  bool _itemMode = false; // true = quantity is item count, not grams
 
   void _selectProduct(OffProduct p) {
     setState(() {
       _pending = p;
       _unit = 'g';
-      // Default to 1 serving when serving size is known, otherwise 100g
+      _itemMode = !p.perServing && p.servingName != null && p.servingGrams != null;
       if (p.perServing) {
+        _qtyCtrl.text = '1';
+      } else if (_itemMode) {
         _qtyCtrl.text = '1';
       } else if (p.servingGrams != null) {
         _qtyCtrl.text = p.servingGrams!.round().toString();
@@ -913,6 +916,18 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
         date: _activeDate, name: p.name, meal: _activeMeal,
         kcal: p.kcalPer100g, quantity: qty, unit: 'serving',
         protein: p.protein, carbs: p.carbs, fat: p.fat,
+      );
+    }
+    if (_itemMode && p.servingGrams != null) {
+      final sg = p.servingGrams!;
+      return FoodEntry(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        date: _activeDate, name: p.name, meal: _activeMeal,
+        kcal: p.kcalPer100g * sg / 100.0,
+        quantity: qty, unit: p.servingName ?? 'item',
+        protein: p.protein != null ? p.protein! * sg / 100.0 : null,
+        carbs:   p.carbs   != null ? p.carbs!   * sg / 100.0 : null,
+        fat:     p.fat     != null ? p.fat!     * sg / 100.0 : null,
       );
     }
     final factor = _unitGrams[_unit] ?? 1.0;
@@ -1255,6 +1270,13 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     final List<(String, String)> chips;
                     if (p.perServing) {
                       chips = _servingChips;
+                    } else if (_itemMode && p.servingName != null) {
+                      final n = p.servingName!;
+                      chips = [
+                        ('1 $n', '1'), ('2 ${n}s', '2'), ('3 ${n}s', '3'),
+                        ('4 ${n}s', '4'), ('5 ${n}s', '5'), ('6 ${n}s', '6'),
+                        ('8 ${n}s', '8'), ('10 ${n}s', '10'),
+                      ];
                     } else if (p.servingGrams != null) {
                       final sg = p.servingGrams!;
                       chips = [
@@ -1318,17 +1340,38 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                           final macroStr = parts.isNotEmpty ? '  ·  ${parts.join('  ')}' : '';
                           final kcalLabel = p.perServing
                               ? '${p.kcalPer100g.round()} kcal/serving'
-                              : p.servingGrams != null
-                                  ? '${(p.kcalPer100g * p.servingGrams! / 100).round()} kcal/serving  ·  ${p.kcalPer100g.round()} kcal/100g'
-                                  : '${p.kcalPer100g.round()} kcal/100g';
+                              : _itemMode && p.servingName != null && p.servingGrams != null
+                                  ? '${(p.kcalPer100g * p.servingGrams! / 100).round()} kcal/${p.servingName}  ·  ${p.kcalPer100g.round()} kcal/100g'
+                                  : p.servingGrams != null
+                                      ? '${(p.kcalPer100g * p.servingGrams! / 100).round()} kcal/serving  ·  ${p.kcalPer100g.round()} kcal/100g'
+                                      : '${p.kcalPer100g.round()} kcal/100g';
                           return Text(kcalLabel + macroStr,
                             style: const TextStyle(fontSize: 11, color: Palette.muted));
                         }(),
                       ]),
                     ),
                     const SizedBox(width: 8),
-                    // Unit dropdown (only for per-100g foods)
-                    if (!_pending!.perServing)
+                    // Item/grams toggle when serving name known
+                    if (!_pending!.perServing && _pending!.servingName != null && _pending!.servingGrams != null)
+                      GestureDetector(
+                        onTap: () => setState(() {
+                          _itemMode = !_itemMode;
+                          _qtyCtrl.text = _itemMode ? '1' : _pending!.servingGrams!.round().toString();
+                        }),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Palette.line,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            _itemMode ? '/ ${_pending!.servingName}' : '/ g',
+                            style: const TextStyle(fontSize: 12, color: Palette.muted),
+                          ),
+                        ),
+                      ),
+                    // Unit dropdown (only for per-100g foods without a named serving)
+                    if (!_pending!.perServing && _pending!.servingName == null)
                       DropdownButton<String>(
                         value: _unit,
                         isDense: true,
