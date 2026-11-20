@@ -1474,6 +1474,8 @@ end try''';
                         onKeyEvent: _handleKey,
                         onSelectionChanged: _updateActiveFormats,
                         keywords: _selected != null ? widget.state.keywordsFor(_selected!) : const [],
+                        notes: widget.state.notes,
+                        onOpenNote: _select,
                       ),
               ),
               _KeywordsDivider(
@@ -1489,6 +1491,11 @@ end try''';
                 height: _keywordsHeight,
                 onToggle: () =>
                     setState(() => _keywordsExpanded = !_keywordsExpanded),
+              ),
+              _BacklinksSection(
+                currentNote: _selected!,
+                allNotes: widget.state.notes,
+                onOpen: _select,
               ),
             ],
           );
@@ -2491,6 +2498,71 @@ class _KeywordRow extends StatelessWidget {
   }
 }
 
+// ── backlinks panel ───────────────────────────────────────────────────────────
+
+class _BacklinksSection extends StatefulWidget {
+  const _BacklinksSection({
+    required this.currentNote,
+    required this.allNotes,
+    required this.onOpen,
+  });
+  final Note currentNote;
+  final List<Note> allNotes;
+  final void Function(Note) onOpen;
+
+  @override
+  State<_BacklinksSection> createState() => _BacklinksSectionState();
+}
+
+class _BacklinksSectionState extends State<_BacklinksSection> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final target = widget.currentNote.title.toLowerCase();
+    final backlinks = widget.allNotes.where((n) =>
+        n.id != widget.currentNote.id &&
+        n.body.toLowerCase().contains('[[${target}]]')).toList();
+
+    if (backlinks.isEmpty) return const SizedBox.shrink();
+
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      const Divider(height: 1, color: Palette.line),
+      InkWell(
+        onTap: () => setState(() => _expanded = !_expanded),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 6, 12, 6),
+          child: Row(children: [
+            Text(
+              'Linked from (${backlinks.length})',
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
+                  color: Palette.muted, letterSpacing: 0.5),
+            ),
+            const Spacer(),
+            Icon(_expanded ? Icons.expand_more : Icons.chevron_right,
+                size: 16, color: Palette.muted),
+          ]),
+        ),
+      ),
+      if (_expanded)
+        for (final n in backlinks)
+          InkWell(
+            onTap: () => widget.onOpen(n),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 3, 12, 3),
+              child: Row(children: [
+                const Icon(Icons.arrow_back_ios, size: 10, color: Palette.muted),
+                const SizedBox(width: 6),
+                Expanded(child: Text(n.title,
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: Palette.accent))),
+              ]),
+            ),
+          ),
+    ]);
+  }
+}
+
 // ── styled markdown text controller ──────────────────────────────────────────
 //
 // Renders formatting visually in the editor itself:
@@ -2507,6 +2579,8 @@ class _NoteBodyEditor extends StatefulWidget {
     required this.onKeyEvent,
     this.onSelectionChanged,
     this.keywords = const [],
+    this.notes = const [],
+    this.onOpenNote,
   });
 
   final _MdController controller;
@@ -2516,6 +2590,8 @@ class _NoteBodyEditor extends StatefulWidget {
   final KeyEventResult Function(FocusNode, KeyEvent) onKeyEvent;
   final VoidCallback? onSelectionChanged;
   final List<Keyword> keywords;
+  final List<Note> notes;
+  final void Function(Note)? onOpenNote;
 
   @override
   State<_NoteBodyEditor> createState() => _NoteBodyEditorState();
@@ -2597,6 +2673,7 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     _kwOverlay?.remove();
     _kwOverlay = null;
     _lastKwWord = null;
+    _lastLinkTitle = null;
   }
 
   static String? _kwWordAt(String text, int offset) {
@@ -2604,6 +2681,54 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
       if (offset >= m.start && offset < m.end) return m.group(1);
     }
     return null;
+  }
+
+  static String? _linkTitleAt(String text, int offset) {
+    for (final m in RegExp(r'\[\[(.+?)\]\]').allMatches(text)) {
+      if (offset >= m.start && offset < m.end) return m.group(1);
+    }
+    return null;
+  }
+
+  String? _lastLinkTitle;
+
+  void _showLinkTooltip(String title, Offset globalPos) {
+    if (_lastLinkTitle == title && _kwOverlay != null) return;
+    _lastLinkTitle = title;
+    _kwOverlay?.remove();
+    final target = widget.notes.where(
+        (n) => n.title.toLowerCase() == title.toLowerCase()).firstOrNull;
+    final screenH = WidgetsBinding.instance.renderViews.firstOrNull?.size.height ?? 1000;
+    final top = (globalPos.dy - 44).clamp(8.0, screenH - 80.0);
+    _kwOverlay = OverlayEntry(builder: (_) => Positioned(
+      left: globalPos.dx + 12,
+      top: top,
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: Palette.panel,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Palette.line),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Palette.accent)),
+            if (target != null) ...[
+              const SizedBox(width: 10),
+              GestureDetector(
+                onTap: () { _hideKwTooltip(); widget.onOpenNote?.call(target); },
+                child: const Text('Open →',
+                    style: TextStyle(fontSize: 11, color: Palette.accent,
+                        decoration: TextDecoration.underline)),
+              ),
+            ] else
+              const Text(' (not found)', style: TextStyle(fontSize: 11, color: Palette.muted)),
+          ]),
+        ),
+      ),
+    ));
+    Overlay.of(context).insert(_kwOverlay!);
   }
 
   void _onBlockHover(int ci, Offset localPos) {
@@ -2621,10 +2746,14 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     painter.layout(maxWidth: box.size.width);
 
     final pos = painter.getPositionForOffset(localPos);
+    final globalPos = box.localToGlobal(localPos);
+
+    final linkTitle = _linkTitleAt(_ctrls[ci].text, pos.offset);
+    if (linkTitle != null) { _showLinkTooltip(linkTitle, globalPos); return; }
+
     final word = _kwWordAt(_ctrls[ci].text, pos.offset);
     if (word == null) { _hideKwTooltip(); return; }
-
-    _showKwTooltip(word, box.localToGlobal(localPos));
+    _showKwTooltip(word, globalPos);
   }
 
   void _onExt() {

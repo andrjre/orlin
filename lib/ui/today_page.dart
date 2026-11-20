@@ -277,6 +277,8 @@ class _TodayPageState extends State<TodayPage> {
                 _FlashcardDueCard(state: s),
                 const SizedBox(height: 20),
                 _CalorieBudgetCard(state: s),
+                const SizedBox(height: 20),
+                _WeeklyHabitsCard(state: s),
               ],
             ],
           ),
@@ -295,6 +297,8 @@ class _TodayPageState extends State<TodayPage> {
               _FlashcardDueCard(state: s),
               const SizedBox(height: 20),
               _CalorieBudgetCard(state: s),
+              const SizedBox(height: 20),
+              _WeeklyHabitsCard(state: s),
             ],
           ),
         ),
@@ -1442,8 +1446,21 @@ class _FlashcardDueCard extends StatelessWidget {
     final total = due + newToday;
     if (total == 0 && state.ankiCards.isEmpty) return const SizedBox.shrink();
 
-    // 7-day forecast
+    // Review streak
     final today = DateTime.utc(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+    final log = state.reviewLog;
+    final todayKey = ymd(today);
+    final todayReviewed = (log[todayKey]?[1] ?? 0) > 0;
+    int streak = todayReviewed ? 1 : 0;
+    if (streak > 0) {
+      for (var i = 1; i <= 365; i++) {
+        final k = ymd(today.subtract(Duration(days: i)));
+        if ((log[k]?[1] ?? 0) > 0) streak++;
+        else break;
+      }
+    }
+
+    // 7-day forecast
     final forecastDays = List.generate(7, (i) => today.add(Duration(days: i)));
     final forecastCounts = {for (final d in forecastDays) d: 0};
     forecastCounts[today] = total;
@@ -1480,6 +1497,17 @@ class _FlashcardDueCard extends StatelessWidget {
                 const SizedBox(width: 6),
                 const Text('new', style: TextStyle(fontSize: 13, color: Palette.muted)),
               ],
+              const Spacer(),
+              if (streak > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Palette.accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text('$streak day streak',
+                      style: const TextStyle(fontSize: 11, color: Palette.accent, fontWeight: FontWeight.w600)),
+                ),
             ]),
           const SizedBox(height: 12),
           // 7-day forecast bars
@@ -1524,6 +1552,77 @@ class _FlashcardDueCard extends StatelessWidget {
 
 String _weekdayLetter(DateTime d) =>
     const ['M', 'T', 'W', 'T', 'F', 'S', 'S'][d.weekday - 1];
+
+// ── weekly habit summary ──────────────────────────────────────────────────────
+
+class _WeeklyHabitsCard extends StatelessWidget {
+  const _WeeklyHabitsCard({required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final habits = state.activeHabits;
+    if (habits.isEmpty) return const SizedBox.shrink();
+
+    final now = DateTime.now();
+    // Last 7 days ending today
+    final days = List.generate(7, (i) => DateTime(now.year, now.month, now.day - 6 + i));
+
+    // Build per-habit completion dots for the last 7 days
+    final rows = <({Habit h, int done, List<bool> dots})>[];
+    for (final h in habits) {
+      if (h.quit) continue;
+      final dots = days.map((d) => doneOn(h, d)).toList();
+      final done = dots.where((v) => v).length;
+      rows.add((h: h, done: done, dots: dots));
+    }
+    if (rows.isEmpty) return const SizedBox.shrink();
+
+    return GlowPanel(
+      glow: Palette.muted,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SectionTitle('Last 7 days'),
+        for (final row in rows)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(children: [
+              Expanded(
+                child: Text(row.h.emoji.isNotEmpty ? '${row.h.emoji} ${row.h.name}' : row.h.name,
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12)),
+              ),
+              const SizedBox(width: 10),
+              Row(children: [
+                for (final d in row.dots) ...[
+                  Container(
+                    width: 10, height: 10,
+                    margin: const EdgeInsets.only(left: 3),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: d
+                          ? Color(row.h.color).withValues(alpha: 0.85)
+                          : Palette.line,
+                    ),
+                  ),
+                ],
+              ]),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 32,
+                child: Text('${row.done}/7',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: row.done == 7 ? Palette.accent : Palette.muted,
+                      fontWeight: row.done == 7 ? FontWeight.w600 : FontWeight.w400,
+                    )),
+              ),
+            ]),
+          ),
+      ]),
+    );
+  }
+}
 
 // ── calorie budget nudge ──────────────────────────────────────────────────────
 

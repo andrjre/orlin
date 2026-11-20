@@ -19,9 +19,12 @@ enum _View { browse, study, stats }
 class _FlashcardsPageState extends State<FlashcardsPage> {
   _View _view = _View.browse;
   String? _filterDeck; // null = All
+  bool _filterLeeches = false;
   String _search = '';
   final _searchCtrl = TextEditingController();
   bool _cramMode = false;
+
+  static const int _preLeechThreshold = 4; // warn before auto-suspend at 8
 
   @override
   void dispose() {
@@ -32,6 +35,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
   List<Flashcard> get _cards {
     var cards = widget.state.ankiCards.toList();
     if (_filterDeck != null) cards = cards.where((c) => c.deck == _filterDeck).toList();
+    if (_filterLeeches) cards = cards.where((c) => c.lapses >= _preLeechThreshold).toList();
     if (_search.isNotEmpty) {
       final q = _search.toLowerCase();
       cards = cards.where((c) =>
@@ -62,6 +66,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
     final newCardsToday = math.max(0,
         AppState.newCardDailyLimit - s.newCardsStartedToday).clamp(0, newCardsTotal);
     final suspendedCount = s.ankiCards.where((c) => c.suspended).length;
+    final preLeechCount  = s.ankiCards.where((c) => c.lapses >= _preLeechThreshold && !c.suspended).length;
 
     return Row(children: [
       // ── left sidebar ──────────────────────────────────────────────
@@ -79,6 +84,10 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
               if (suspendedCount > 0) ...[
                 const SizedBox(height: 6),
                 _StatRow('Suspended', suspendedCount, Palette.muted),
+              ],
+              if (preLeechCount > 0) ...[
+                const SizedBox(height: 6),
+                _StatRow('Struggling', preLeechCount, Colors.orange),
               ],
               const SizedBox(height: 16),
               SizedBox(
@@ -186,9 +195,17 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                 _DeckTile(
                   label: 'All',
                   count: s.ankiCards.length,
-                  selected: _filterDeck == null,
-                  onTap: () => setState(() { _filterDeck = null; _view = _View.browse; }),
+                  selected: _filterDeck == null && !_filterLeeches,
+                  onTap: () => setState(() { _filterDeck = null; _filterLeeches = false; _view = _View.browse; }),
                 ),
+                if (preLeechCount > 0)
+                  _DeckTile(
+                    label: 'Struggling',
+                    count: preLeechCount,
+                    selected: _filterLeeches,
+                    color: Colors.orange,
+                    onTap: () => setState(() { _filterDeck = null; _filterLeeches = true; _view = _View.browse; }),
+                  ),
                 for (final deck in _allDecks)
                   _DeckTile(
                     label: deck,
@@ -395,6 +412,7 @@ class _DeckTile extends StatefulWidget {
     required this.onTap,
     this.onDelete,
     this.onRename,
+    this.color,
   });
   final String label;
   final int count;
@@ -402,6 +420,7 @@ class _DeckTile extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback? onDelete;
   final VoidCallback? onRename;
+  final Color? color;
 
   @override
   State<_DeckTile> createState() => _DeckTileState();
@@ -425,7 +444,9 @@ class _DeckTileState extends State<_DeckTile> {
             Expanded(
               child: Text(widget.label,
                   style: TextStyle(fontSize: 12,
-                      color: widget.selected ? Palette.accent : Palette.text,
+                      color: widget.selected
+                          ? (widget.color ?? Palette.accent)
+                          : (widget.color ?? Palette.text),
                       fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w400),
                   maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
@@ -474,7 +495,8 @@ class _StatsView extends StatelessWidget {
     final newCount       = cards.where((c) => c.isNew).length;
     final youngCount     = cards.where((c) => !c.isNew && c.learningStep == 0 && c.interval < 21).length;
     final matureCount    = cards.where((c) => !c.isNew && c.learningStep == 0 && c.interval >= 21).length;
-    final suspendedCount = cards.where((c) => c.suspended).length;
+    final suspendedCount  = cards.where((c) => c.suspended).length;
+    final strugglingCount = cards.where((c) => c.lapses >= _FlashcardsPageState._preLeechThreshold && !c.suspended).length;
 
     final reviewed = cards.where((c) => !c.isNew).toList();
     final avgInterval = reviewed.isEmpty ? 0.0
@@ -551,6 +573,11 @@ class _StatsView extends StatelessWidget {
           const SizedBox(width: 10),
           _StatTile('Suspended', suspendedCount > 0 ? suspendedCount : null, null,
               suffix: suspendedCount == 0 ? '—' : null),
+          const SizedBox(width: 10),
+          _StatTile('Struggling', strugglingCount > 0 ? strugglingCount : null,
+              strugglingCount > 0 ? Colors.orange : null,
+              suffix: strugglingCount == 0 ? '—' : null,
+              suffixLabel: strugglingCount > 0 ? (strugglingCount == 1 ? 'card' : 'cards') : null),
         ]),
 
         const SizedBox(height: 10),
@@ -1265,6 +1292,19 @@ class _BrowseRowState extends State<_BrowseRow> {
             Padding(
               padding: const EdgeInsets.only(right: 10),
               child: Text(card.deck, style: const TextStyle(fontSize: 10, color: Palette.muted)),
+            ),
+          if (!card.suspended && card.lapses >= _FlashcardsPageState._preLeechThreshold)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.orange.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text('${card.lapses} lapses',
+                    style: const TextStyle(fontSize: 10, color: Colors.orange, fontWeight: FontWeight.w600)),
+              ),
             ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
