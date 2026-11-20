@@ -510,12 +510,13 @@ end try''']);
         left: left,
         top: top,
         child: _FloatingFmtBar(
-          onBold:      () { _wrapSel('**', '**'); _removeOverlay(); },
-          onItalic:    () { _wrapSel('*', '*');   _removeOverlay(); },
-          onUnderline: () { _wrapSel('<u>', '</u>'); _removeOverlay(); },
-          onH:         (n) { _setHeading(n); },
-          onCode:      () { _wrapSelCode(); _removeOverlay(); },
-          onKeyword:   () { _addKeyword(); _removeOverlay(); },
+          onBold:       () { _wrapSel('**', '**'); _removeOverlay(); },
+          onItalic:     () { _wrapSel('*', '*');   _removeOverlay(); },
+          onUnderline:  () { _wrapSel('<u>', '</u>'); _removeOverlay(); },
+          onH:          (n) { _setHeading(n); },
+          onCode:       () { _wrapSelCode(); _removeOverlay(); },
+          onKeyword:    () { _addKeyword(); _removeOverlay(); },
+          onFlashcard:  () { _makeFlashcard(); _removeOverlay(); },
         ),
       ),
     );
@@ -1085,6 +1086,63 @@ end try''';
     }
   }
 
+  void _makeFlashcard() {
+    final ac = _activeCtrl;
+    final sel = ac.selection;
+    if (!sel.isValid || sel.isCollapsed) return;
+    final front = ac.text.substring(sel.start, sel.end).trim();
+    if (front.isEmpty) return;
+
+    final frontCtrl = TextEditingController(text: front);
+    final backCtrl  = TextEditingController();
+    final decks = widget.state.flashcardDecks.toList()..sort();
+
+    showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('New flashcard'),
+        content: SizedBox(
+          width: 440,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: frontCtrl,
+              maxLines: 3, minLines: 1,
+              decoration: const InputDecoration(labelText: 'Front', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: backCtrl,
+              autofocus: true,
+              maxLines: 3, minLines: 1,
+              decoration: const InputDecoration(labelText: 'Back (answer)', border: OutlineInputBorder()),
+              onSubmitted: (_) async {
+                final f = frontCtrl.text.trim();
+                final b = backCtrl.text.trim();
+                if (f.isNotEmpty && b.isNotEmpty) {
+                  await widget.state.addFlashcard(f, b, [], deck: '');
+                  if (mounted) Navigator.pop(context);
+                }
+              },
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              final f = frontCtrl.text.trim();
+              final b = backCtrl.text.trim();
+              if (f.isEmpty || b.isEmpty) return;
+              await widget.state.addFlashcard(f, b, [], deck: '');
+              if (mounted) Navigator.pop(context);
+            },
+            child: const Text('Add card'),
+          ),
+        ],
+      ),
+    ).then((_) { frontCtrl.dispose(); backCtrl.dispose(); });
+  }
+
   void _addKeyword() {
     final ac = _activeCtrl;
     var sel = ac.selection;
@@ -1631,6 +1689,7 @@ class _FloatingFmtBar extends StatelessWidget {
   const _FloatingFmtBar({
     required this.onBold, required this.onItalic, required this.onUnderline,
     required this.onH, required this.onCode, required this.onKeyword,
+    required this.onFlashcard,
   });
   final VoidCallback onBold;
   final VoidCallback onItalic;
@@ -1638,6 +1697,7 @@ class _FloatingFmtBar extends StatelessWidget {
   final void Function(int level) onH;
   final VoidCallback onCode;
   final VoidCallback onKeyword;
+  final VoidCallback onFlashcard;
 
   @override
   Widget build(BuildContext context) {
@@ -1663,6 +1723,7 @@ class _FloatingFmtBar extends StatelessWidget {
           _divider(),
           _FBtn(icon: Icons.code, label: '</>',  tip: 'Code (⌘E)',        onTap: onCode),
           _FBtn(icon: Icons.label_outline, label: 'Tag', tip: 'Keyword (⌘K)', onTap: onKeyword),
+          _FBtn(icon: Icons.style_outlined, label: 'Card', tip: 'Make flashcard', onTap: onFlashcard),
         ]),
       ),
     );

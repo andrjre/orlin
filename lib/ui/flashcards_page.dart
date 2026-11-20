@@ -730,6 +730,7 @@ class _StudyViewState extends State<_StudyView> {
   final _counts = [0, 0, 0, 0];
   late final List<Flashcard> _queue;
   late final FocusNode _focus;
+  late final DateTime _sessionStart;
   // undo stack: snapshot of card state + session state before each rating
   final _undo = <({int idx, List<int> counts, String cardId, Map<String, dynamic> snap, bool reinserted})>[];
 
@@ -737,6 +738,7 @@ class _StudyViewState extends State<_StudyView> {
   void initState() {
     super.initState();
     _focus = FocusNode();
+    _sessionStart = DateTime.now();
     _buildQueue();
   }
 
@@ -832,12 +834,18 @@ class _StudyViewState extends State<_StudyView> {
   Widget build(BuildContext context) {
     if (_idx >= _queue.length) {
       final total = _counts.fold(0, (a, b) => a + b);
+      final elapsed = DateTime.now().difference(_sessionStart);
+      final mins = elapsed.inMinutes;
+      final secs = elapsed.inSeconds % 60;
+      final timeLabel = mins > 0 ? '${mins}m ${secs}s' : '${secs}s';
       return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.auto_awesome, color: Palette.accent, size: 40),
           const SizedBox(height: 16),
           Text('Session done! $total cards reviewed.',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          Text('Time: $timeLabel', style: const TextStyle(fontSize: 13, color: Palette.muted)),
           const SizedBox(height: 20),
           _SessionStatsRow(counts: _counts),
           const SizedBox(height: 28),
@@ -1059,8 +1067,7 @@ class _CardFace extends StatelessWidget {
         Text(label.toUpperCase(),
             style: const TextStyle(fontSize: 10, letterSpacing: 2, color: Palette.muted)),
         const SizedBox(height: 20),
-        Text(text, textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 20, height: 1.5)),
+        _RichCardText(text: text),
       ]),
     );
   }
@@ -1557,6 +1564,51 @@ class _RatingDot extends StatelessWidget {
         color: colors[rating.clamp(0, 3)].withValues(alpha: 0.7),
         shape: BoxShape.circle,
       ),
+    );
+  }
+}
+
+// Renders card text with inline **bold**, *italic*, `code` markdown.
+class _RichCardText extends StatelessWidget {
+  const _RichCardText({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    const base = TextStyle(fontSize: 20, height: 1.5);
+    final spans = <InlineSpan>[];
+    final re = RegExp(r'\*\*(.+?)\*\*|\*(.+?)\*|`(.+?)`');
+    int pos = 0;
+    for (final m in re.allMatches(text)) {
+      if (m.start > pos) spans.add(TextSpan(text: text.substring(pos, m.start)));
+      if (m.group(1) != null) {
+        spans.add(TextSpan(text: m.group(1),
+            style: base.copyWith(fontWeight: FontWeight.bold)));
+      } else if (m.group(2) != null) {
+        spans.add(TextSpan(text: m.group(2),
+            style: base.copyWith(fontStyle: FontStyle.italic)));
+      } else {
+        spans.add(WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            margin: const EdgeInsets.symmetric(horizontal: 1),
+            decoration: BoxDecoration(
+              color: Palette.line,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(m.group(3)!,
+                style: base.copyWith(fontSize: 17, fontFamily: 'monospace')),
+          ),
+        ));
+      }
+      pos = m.end;
+    }
+    if (pos < text.length) spans.add(TextSpan(text: text.substring(pos)));
+    return RichText(
+      text: TextSpan(style: base.copyWith(color: Palette.text), children: spans),
+      textAlign: TextAlign.center,
     );
   }
 }

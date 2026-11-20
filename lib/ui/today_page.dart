@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
+import '../core/flashcard.dart';
 import '../core/habit_stats.dart';
 import '../core/models.dart';
 import '../core/study.dart';
@@ -271,6 +272,8 @@ class _TodayPageState extends State<TodayPage> {
                 _GymCard(state: s),
                 const SizedBox(height: 20),
                 _StudyTimerCard(state: s),
+                const SizedBox(height: 20),
+                _FlashcardDueCard(state: s),
               ],
             ],
           ),
@@ -285,6 +288,8 @@ class _TodayPageState extends State<TodayPage> {
               _GymCard(state: s),
               const SizedBox(height: 20),
               _StudyTimerCard(state: s),
+              const SizedBox(height: 20),
+              _FlashcardDueCard(state: s),
             ],
           ),
         ),
@@ -1402,6 +1407,56 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
           child: const Text('Add'),
         ),
       ],
+    );
+  }
+}
+
+// ── flashcard due nudge ───────────────────────────────────────────────────────
+
+class _FlashcardDueCard extends StatelessWidget {
+  const _FlashcardDueCard({required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final due = state.ankiCards.where((c) => c.isDue && !c.isNew).length;
+    final newAvail = state.ankiCards.where((c) => c.isNew).length;
+    final newToday = math.min(
+        math.max(0, AppState.newCardDailyLimit - state.newCardsStartedToday),
+        newAvail);
+    final total = due + newToday;
+    if (total == 0 && state.ankiCards.isEmpty) return const SizedBox.shrink();
+
+    final Color accent = total > 0 ? Palette.accent : Palette.muted;
+    return GlowPanel(
+      glow: total > 0 ? Palette.accent : Palette.muted,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SectionTitle('Flashcards'),
+        if (state.ankiCards.isEmpty)
+          const Text('No cards yet. Import an Anki deck or add cards.',
+              style: TextStyle(fontSize: 13, color: Palette.muted))
+        else if (total == 0)
+          const Text('All caught up — nothing due today.',
+              style: TextStyle(fontSize: 13, color: Palette.muted))
+        else ...[
+          Row(children: [
+            if (due > 0) ...[
+              Text('$due', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: accent)),
+              const SizedBox(width: 6),
+              const Text('due', style: TextStyle(fontSize: 13, color: Palette.muted)),
+              const SizedBox(width: 16),
+            ],
+            if (newToday > 0) ...[
+              Text('+$newToday', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: Palette.muted)),
+              const SizedBox(width: 6),
+              const Text('new', style: TextStyle(fontSize: 13, color: Palette.muted)),
+            ],
+          ]),
+          const SizedBox(height: 4),
+          Text('Open Cards to review',
+              style: const TextStyle(fontSize: 11, color: Palette.muted)),
+        ],
+      ]),
     );
   }
 }
