@@ -855,7 +855,11 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
         }
       }
     }
-    final off = await searchFood(searchQ, brand: brand);
+    var off = await searchFood(searchQ, brand: brand);
+    // If brand-filtered search returns nothing, retry without brand filter
+    if (off.isEmpty && brand != null) {
+      off = await searchFood(searchQ);
+    }
     if (!mounted) return;
     if (_searchCtrl.text.trim() != q.trim()) return; // stale result guard
     final localNames = local.map((f) => f.name.toLowerCase()).toSet();
@@ -1211,6 +1215,31 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               ]);
             }(),
           ],
+
+          // Empty state: searched but nothing found
+          if (!_searching && _results.isEmpty && _searchCtrl.text.trim().isNotEmpty && _pending == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Not found in database.', style: TextStyle(fontSize: 13, color: Palette.muted)),
+                const SizedBox(height: 6),
+                Row(children: [
+                  TextButton.icon(
+                    onPressed: () => setState(() { _barcodeMode = true; _manualMode = false; }),
+                    icon: const Icon(Icons.qr_code_scanner, size: 16),
+                    label: const Text('Scan barcode'),
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: Palette.accent),
+                  ),
+                  const SizedBox(width: 16),
+                  TextButton.icon(
+                    onPressed: () => setState(() { _manualMode = true; _barcodeMode = false; }),
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    label: const Text('Enter manually'),
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: Palette.muted),
+                  ),
+                ]),
+              ]),
+            ),
 
           // Pending: quantity entry
           if (_pending != null) ...[
