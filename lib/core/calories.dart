@@ -224,6 +224,9 @@ const _commonFoods = <OffProduct>[
   OffProduct(name: 'Tuna, 1 tin drained (112g)',      kcalPer100g: 130, isLocal: true, perServing: true, protein: 29,  carbs: 0, fat: 1.1),
   OffProduct(name: 'Prawn portion (100g)',            kcalPer100g: 99,  isLocal: true, perServing: true, protein: 20,  carbs: 0, fat: 1),
   // Dairy portions
+  OffProduct(name: 'Butter',                          kcalPer100g: 717, isLocal: true, protein: 0.9, carbs: 0.1, fat: 81,   servingGrams: 10,  servingName: 'tsp'),
+  OffProduct(name: 'Salted butter',                   kcalPer100g: 717, isLocal: true, protein: 0.9, carbs: 0.1, fat: 81,   servingGrams: 10,  servingName: 'tsp'),
+  OffProduct(name: 'Unsalted butter',                 kcalPer100g: 717, isLocal: true, protein: 0.9, carbs: 0.1, fat: 81,   servingGrams: 10,  servingName: 'tsp'),
   OffProduct(name: 'Butter, 1 tsp (5g)',              kcalPer100g: 36,  isLocal: true, perServing: true, protein: 0,   carbs: 0, fat: 4),
   OffProduct(name: 'Butter, 1 tbsp (15g)',            kcalPer100g: 108, isLocal: true, perServing: true, protein: 0.1, carbs: 0, fat: 12),
   OffProduct(name: 'Cheddar, 1 slice (20g)',          kcalPer100g: 81,  isLocal: true, perServing: true, protein: 5,   carbs: 0, fat: 6.6),
@@ -1747,27 +1750,32 @@ List<OffProduct> searchLocal(String query) {
   if (q.isEmpty) return [];
   final words = q.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
 
-  // Split the food name into clean tokens (letters/digits only).
   List<String> _tokens(String name) =>
       name.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((t) => t.isNotEmpty).toList();
 
-  bool matches(OffProduct f) {
+  // Count how many query words prefix-match a token in the food name.
+  int _matchCount(OffProduct f) {
     final name = f.name.toLowerCase();
-    // Fast path: direct substring (catches exact phrases).
-    if (name.contains(q)) return true;
-    // Each query word must be a prefix of at least one token in the food name.
+    if (name.contains(q)) return words.length + 1; // exact phrase bonus
     final tokens = _tokens(name);
-    return words.every((w) => tokens.any((t) => t.startsWith(w)));
+    return words.where((w) => tokens.any((t) => t.startsWith(w))).length;
   }
 
-  final results = _commonFoods.where(matches).toList();
+  // Require all words to match; if nothing found, fall back to any single word.
+  final threshold = words.length > 1 ? words.length : 1;
+  var results = _commonFoods.where((f) => _matchCount(f) >= threshold).toList();
+  if (results.isEmpty && words.length > 1) {
+    results = _commonFoods.where((f) => _matchCount(f) >= 1).toList();
+  }
+
   results.sort((a, b) {
+    final ma = _matchCount(a);
+    final mb = _matchCount(b);
+    if (ma != mb) return mb - ma; // more matched words first
     final an = a.name.toLowerCase();
     final bn = b.name.toLowerCase();
-    // Names that start with the query rank highest.
     if (an.startsWith(q) && !bn.startsWith(q)) return -1;
     if (bn.startsWith(q) && !an.startsWith(q)) return 1;
-    // Then names whose first token starts with the first query word.
     final at = _tokens(an); final bt = _tokens(bn);
     final aFirst = at.isNotEmpty && at[0].startsWith(words[0]) ? 0 : 1;
     final bFirst = bt.isNotEmpty && bt[0].startsWith(words[0]) ? 0 : 1;
