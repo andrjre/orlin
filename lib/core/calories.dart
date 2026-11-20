@@ -1745,9 +1745,6 @@ Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
     final products = (data['products'] as List?) ?? [];
     final out = <OffProduct>[];
     for (final p in products) {
-      // Skip non-English products (always, regardless of brand filter)
-      final langs = (p['languages_tags'] as List?)?.cast<String>() ?? [];
-      if (langs.isNotEmpty && !langs.contains('en:english')) continue;
       final name = (p['product_name'] as String?)?.trim() ?? '';
       if (name.isEmpty) continue;
       // Skip names containing non-Latin characters (Cyrillic, Arabic, CJK etc.)

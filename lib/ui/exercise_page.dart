@@ -865,7 +865,6 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     final localNames = local.map((f) => f.name.toLowerCase()).toSet();
     final offExtra = off
         .where((p) => !localNames.contains(p.name.toLowerCase()))
-        .take(20)
         .toList();
     final merged = [...local, ...offExtra];
     setState(() { _results = merged; _searching = false; });
