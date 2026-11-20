@@ -738,85 +738,211 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     super.dispose();
   }
 
-  Widget _foodIcon(OffProduct p) {
+  static String _foodEmoji(String n) {
+    if (n.contains('potato') || n.contains('chips') || n.contains('crisps') ||
+        n.contains('walkers') || n.contains('pringles') || n.contains('doritos') ||
+        n.contains('kettle') || n.contains('wedge')) return '🥔';
+    if (n.contains('chicken') || n.contains('kfc') || n.contains('nando') ||
+        n.contains('poultry') || n.contains('chickenjoy') || n.contains('katsu')) return '🍗';
+    if (n.contains('egg')) return '🥚';
+    if (n.contains('salmon') || n.contains('tuna') || n.contains('cod') ||
+        n.contains('haddock') || n.contains('mackerel') || n.contains('sardine') ||
+        n.contains('prawn') || n.contains('shrimp') || n.contains('seafood') ||
+        n.contains('fish')) return '🐟';
+    if (n.contains('steak') || n.contains('beef') || n.contains('lamb') ||
+        n.contains('venison') || n.contains('mince')) return '🥩';
+    if (n.contains('bacon') || n.contains('pork') || n.contains('ham') ||
+        n.contains('sausage') || n.contains('hot dog') || n.contains('chorizo')) return '🥓';
+    if (n.contains('turkey')) return '🦃';
+    if (n.contains('rice') || n.contains('biryani') || n.contains('jollof') ||
+        n.contains('risotto')) return '🍚';
+    if (n.contains('pasta') || n.contains('spaghetti') || n.contains('penne') ||
+        n.contains('lasagne') || n.contains('lasagna') || n.contains('mac') && n.contains('cheese')) return '🍝';
+    if (n.contains('noodle') || n.contains('ramen') || n.contains('udon') ||
+        n.contains('soba') || n.contains('pad thai')) return '🍜';
+    if (n.contains('bread') || n.contains('toast') || n.contains('bagel') ||
+        n.contains('baguette') || n.contains('roll') || n.contains('naan') ||
+        n.contains('pitta') || n.contains('wrap') || n.contains('tortilla')) return '🍞';
+    if (n.contains('oat') || n.contains('porridge') || n.contains('granola') ||
+        n.contains('cereal') || n.contains('muesli')) return '🥣';
+    if (n.contains('milk') || n.contains('yogurt') || n.contains('yoghurt') ||
+        n.contains('kefir')) return '🥛';
+    if (n.contains('cheese')) return '🧀';
+    if (n.contains('butter') || n.contains('cream')) return '🧈';
+    if (n.contains('avocado')) return '🥑';
+    if (n.contains('broccoli')) return '🥦';
+    if (n.contains('spinach') || n.contains('kale') || n.contains('lettuce') ||
+        n.contains('cabbage') || n.contains('chard')) return '🥬';
+    if (n.contains('carrot')) return '🥕';
+    if (n.contains('tomato')) return '🍅';
+    if (n.contains('pepper') && !n.contains('black pepper')) return '🫑';
+    if (n.contains('onion') || n.contains('garlic') || n.contains('leek')) return '🧅';
+    if (n.contains('mushroom')) return '🍄';
+    if (n.contains('sweetcorn') || n.contains('corn')) return '🌽';
+    if (n.contains('pea') || n.contains('edamame') || n.contains('bean') ||
+        n.contains('lentil') || n.contains('chickpea') || n.contains('tofu') ||
+        n.contains('hummus')) return '🫘';
+    if (n.contains('salad')) return '🥗';
+    if (n.contains('soup') || n.contains('stew') || n.contains('broth')) return '🍲';
+    if (n.contains('curry') || n.contains('tikka') || n.contains('korma') ||
+        n.contains('masala') || n.contains('dal') || n.contains('dhal')) return '🍛';
+    if (n.contains('sushi') || n.contains('maki') || n.contains('nigiri')) return '🍣';
+    if (n.contains('sandwich') || n.contains('sub') || n.contains('blt')) return '🥪';
+    if (n.contains('burger') || n.contains('mcdonald') || n.contains('five guys') ||
+        n.contains('byron') || n.contains('shake shack')) return '🍔';
+    if (n.contains('pizza') || n.contains('domino')) return '🍕';
+    if (n.contains('taco') || n.contains('burrito') || n.contains('fajita')) return '🌮';
+    if (n.contains('fries') || n.contains('chips')) return '🍟';
+    if (n.contains('banana')) return '🍌';
+    if (n.contains('apple')) return '🍎';
+    if (n.contains('orange') || n.contains('mandarin') || n.contains('clementine')) return '🍊';
+    if (n.contains('berry') || n.contains('strawberry') || n.contains('blueberry') ||
+        n.contains('raspberry') || n.contains('blackberry')) return '🍓';
+    if (n.contains('grape')) return '🍇';
+    if (n.contains('mango') || n.contains('peach') || n.contains('apricot')) return '🍑';
+    if (n.contains('pineapple')) return '🍍';
+    if (n.contains('watermelon') || n.contains('melon')) return '🍉';
+    if (n.contains('lemon') || n.contains('lime')) return '🍋';
+    if (n.contains('cherry')) return '🍒';
+    if (n.contains('kiwi')) return '🥝';
+    if (n.contains('nut') || n.contains('almond') || n.contains('cashew') ||
+        n.contains('walnut') || n.contains('pecan') || n.contains('pistachio') ||
+        n.contains('peanut') || n.contains('peanut butter')) return '🥜';
+    if (n.contains('chocolate') || n.contains('cadbury') || n.contains('mars') ||
+        n.contains('kitkat') || n.contains('twix') || n.contains('snickers') ||
+        n.contains('bounty') || n.contains('kinder') || n.contains('ferrero') ||
+        n.contains('toblerone') || n.contains('lindt') || n.contains('wispa') ||
+        n.contains('flake') || n.contains('dairy milk')) return '🍫';
+    if (n.contains('ice cream') || n.contains('gelato') || n.contains('sorbet')) return '🍦';
+    if (n.contains('cake') || n.contains('brownie') || n.contains('cheesecake') ||
+        n.contains('tiramisu') || n.contains('muffin') || n.contains('cupcake')) return '🎂';
+    if (n.contains('biscuit') || n.contains('cookie') || n.contains('cracker')) return '🍪';
+    if (n.contains('donut') || n.contains('doughnut') || n.contains('krispy')) return '🍩';
+    if (n.contains('candy') || n.contains('sweet') || n.contains('haribo') ||
+        n.contains('gummy') || n.contains('skittles') || n.contains('starburst') ||
+        n.contains('jelly') || n.contains('wine gum') || n.contains('lollipop') ||
+        n.contains('fudge') || n.contains('toffee')) return '🍬';
+    if (n.contains('protein') || n.contains('shake') || n.contains('whey') ||
+        n.contains('creatine') || n.contains('pre-workout') || n.contains('pre workout')) return '💪';
+    if (n.contains('coffee') || n.contains('latte') || n.contains('cappuccino') ||
+        n.contains('espresso') || n.contains('americano') || n.contains('macchiato') ||
+        n.contains('starbucks') || n.contains('costa') || n.contains('matcha')) return '☕';
+    if (n.contains('tea')) return '🍵';
+    if (n.contains('juice') || n.contains('smoothie') || n.contains('coca') ||
+        n.contains('pepsi') || n.contains('fanta') || n.contains('sprite') ||
+        n.contains('red bull') || n.contains('monster') || n.contains('lucozade') ||
+        n.contains('ribena')) return '🥤';
+    if (n.contains('water')) return '💧';
+    if (n.contains('beer') || n.contains('lager') || n.contains('cider') ||
+        n.contains('guinness')) return '🍺';
+    if (n.contains('wine') || n.contains('prosecco') || n.contains('champagne') ||
+        n.contains('aperol') || n.contains('rosé')) return '🍷';
+    if (n.contains('vodka') || n.contains('gin') || n.contains('whisky') ||
+        n.contains('rum') || n.contains('tequila') || n.contains('cocktail') ||
+        n.contains('mojito') || n.contains('baileys')) return '🍸';
+    return '🍽';
+  }
+
+  static Color _foodEmojiBackground(String emoji) {
+    switch (emoji) {
+      case '🥔': return const Color(0xFF3A2D00);
+      case '🍗': case '🦃': return const Color(0xFF2D3A1F);
+      case '🥚': return const Color(0xFF3A3000);
+      case '🐟': return const Color(0xFF1A2D3A);
+      case '🥩': case '🥓': return const Color(0xFF3A1A1A);
+      case '🍚': case '🍝': case '🍜': return const Color(0xFF2D2200);
+      case '🍞': case '🥣': return const Color(0xFF3A2800);
+      case '🥛': case '🧀': case '🧈': return const Color(0xFF3A3A2D);
+      case '🥑': case '🥦': case '🥬': case '🥕': case '🌽': case '🧅':
+      case '🍄': case '🫑': case '🫘': case '🥗': return const Color(0xFF1A3A1A);
+      case '🍅': return const Color(0xFF3A1A1A);
+      case '🍲': case '🍛': return const Color(0xFF2D2200);
+      case '🍣': case '🌮': return const Color(0xFF1A2D3A);
+      case '🥪': case '🍔': case '🍕': case '🍟': return const Color(0xFF3D2800);
+      case '🍌': case '🍎': case '🍊': case '🍓': case '🍇': case '🍑':
+      case '🍍': case '🍉': case '🍋': case '🍒': case '🥝': return const Color(0xFF1A3A1A);
+      case '🥜': return const Color(0xFF2D2200);
+      case '🍫': case '🍦': case '🎂': case '🍪': case '🍩': case '🍬': return const Color(0xFF3D1A3D);
+      case '💪': return const Color(0xFF1A1A3A);
+      case '☕': case '🍵': return const Color(0xFF3D2B1F);
+      case '🥤': case '💧': return const Color(0xFF1A3A4A);
+      case '🍺': case '🍷': case '🍸': return const Color(0xFF3D2B1F);
+      default: return Palette.line;
+    }
+  }
+
+  Widget _foodIcon(OffProduct p, {double size = 44}) {
     final n = p.name.toLowerCase();
+    if (p.isLocal) {
+      final emoji = _foodEmoji(n);
+      final bg = _foodEmojiBackground(emoji);
+      return Container(
+        width: size, height: size,
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
+        alignment: Alignment.center,
+        child: Text(emoji, style: TextStyle(fontSize: size * 0.46)),
+      );
+    }
+    // Branded / non-local fallback: material icon.
     final IconData icon;
     final Color bg;
-    if (n.contains('jollibee') || n.contains('chickenjoy') || n.contains('jolly')) {
-      icon = Icons.rice_bowl; bg = const Color(0xFF6B2D2D);
-    } else if (n.contains('beer') || n.contains('wine') || n.contains('vodka') ||
-               n.contains('gin') || n.contains('whisky') || n.contains('cider') ||
-               n.contains('lager') || n.contains('prosecco') || n.contains('guinness') ||
-               n.contains('mojito') || n.contains('aperol') || n.contains('baileys')) {
+    if (n.contains('beer') || n.contains('wine') || n.contains('vodka') ||
+        n.contains('gin') || n.contains('whisky') || n.contains('cider') ||
+        n.contains('lager') || n.contains('prosecco') || n.contains('guinness') ||
+        n.contains('mojito') || n.contains('aperol') || n.contains('baileys')) {
       icon = Icons.local_bar; bg = const Color(0xFF3D2B1F);
     } else if (n.contains('coffee') || n.contains('latte') || n.contains('starbucks') ||
-               n.contains('costa') || n.contains('cappuccino') || n.contains('espresso') ||
-               n.contains('americano') || n.contains('matcha') || n.contains('tim hortons')) {
+        n.contains('costa') || n.contains('cappuccino') || n.contains('espresso') ||
+        n.contains('americano') || n.contains('matcha')) {
       icon = Icons.local_cafe; bg = const Color(0xFF3D2B1F);
     } else if (n.contains('coca') || n.contains('pepsi') || n.contains('fanta') ||
-               n.contains('sprite') || n.contains('red bull') || n.contains('monster') ||
-               n.contains('lucozade') || n.contains('ribena') || n.contains('juice') ||
-               n.contains('smoothie')) {
+        n.contains('sprite') || n.contains('red bull') || n.contains('monster') ||
+        n.contains('lucozade') || n.contains('juice') || n.contains('smoothie')) {
       icon = Icons.local_drink; bg = const Color(0xFF1A3A4A);
     } else if (n.contains('mcdonald') || n.contains('burger') || n.contains('subway') ||
-               n.contains('greggs') || n.contains('domino') || n.contains('pizza') ||
-               n.contains('five guys') || n.contains('tim hortons') || n.contains('taco') ||
-               n.contains('popeyes') || n.contains('krispy') || n.contains('pret')) {
+        n.contains('greggs') || n.contains('domino') || n.contains('pizza') ||
+        n.contains('five guys') || n.contains('taco') || n.contains('popeyes') ||
+        n.contains('krispy') || n.contains('pret')) {
       icon = Icons.fastfood; bg = const Color(0xFF3D2800);
     } else if (n.contains('chicken') || n.contains('kfc') || n.contains('nando') ||
-               n.contains('wagamama') || n.contains('katsu')) {
+        n.contains('wagamama') || n.contains('katsu')) {
       icon = Icons.set_meal; bg = const Color(0xFF2D3A1F);
     } else if (n.contains('cake') || n.contains('biscuit') || n.contains('chocolate') ||
-               n.contains('sweet') || n.contains('brownie') || n.contains('cookie') ||
-               n.contains('donut') || n.contains('doughnut') || n.contains('ice cream') ||
-               n.contains('dessert') || n.contains('tiramisu') || n.contains('cheesecake') ||
-               n.contains('mars') || n.contains('kitkat') || n.contains('kit kat') ||
-               n.contains('cadbury') || n.contains('haribo') || n.contains('galaxy') ||
-               n.contains('twirl') || n.contains('wispa') || n.contains('flake') ||
-               n.contains('crunchie') || n.contains('boost') || n.contains('dairy milk') ||
-               n.contains('twix') || n.contains('snickers') || n.contains('bounty') ||
-               n.contains('milky way') || n.contains('maltesers') || n.contains('minstrel') ||
-               n.contains('celebrations') || n.contains('roses') || n.contains('heroes') ||
-               n.contains('kinder') || n.contains('ferrero') || n.contains('toblerone') ||
-               n.contains('lindt') || n.contains('ritter') || n.contains('after eight') ||
-               n.contains('skittles') || n.contains('starburst') || n.contains('jelly') ||
-               n.contains('wine gum') || n.contains('pastille') || n.contains('chewit') ||
-               n.contains('fudge') || n.contains('toffee') || n.contains('caramel') ||
-               n.contains('nougat') || n.contains('gummy') || n.contains('gummies') ||
-               n.contains('lollipop') || n.contains('percy pig') || n.contains('pick n mix')) {
+        n.contains('sweet') || n.contains('brownie') || n.contains('cookie') ||
+        n.contains('donut') || n.contains('ice cream') || n.contains('dessert')) {
       icon = Icons.cake; bg = const Color(0xFF3D1A3D);
-    } else if (n.contains('walkers') || n.contains('pringles') || n.contains('doritos') ||
-               n.contains('kettle chip') || n.contains('mccoy') || n.contains('quaver') ||
-               n.contains('wotsit') || n.contains('hula hoop') || n.contains('popchip') ||
-               n.contains('monster munch') || n.contains('skips') || n.contains('nik nak') ||
-               n.contains('twiglet') || n.contains('pringle')) {
-      icon = Icons.set_meal; bg = const Color(0xFFA07000);
     } else if (n.contains('salad') || n.contains('broccoli') || n.contains('spinach') ||
-               n.contains('kale') || n.contains('lettuce') || n.contains('veg') ||
-               n.contains('carrot') || n.contains('cucumber') || n.contains('tomato') ||
-               n.contains('banana') || n.contains('apple') || n.contains('fruit') ||
-               n.contains('berry') || n.contains('mango')) {
+        n.contains('kale') || n.contains('veg') || n.contains('carrot') ||
+        n.contains('banana') || n.contains('apple') || n.contains('fruit') ||
+        n.contains('berry') || n.contains('mango')) {
       icon = Icons.eco; bg = const Color(0xFF1A3A1A);
     } else if (n.contains('curry') || n.contains('rice') || n.contains('naan') ||
-               n.contains('tikka') || n.contains('biryani') || n.contains('korma') ||
-               n.contains('jollof') || n.contains('ramen') || n.contains('noodle') ||
-               n.contains('sushi') || n.contains('thai') || n.contains('pad')) {
+        n.contains('tikka') || n.contains('biryani') || n.contains('ramen') ||
+        n.contains('noodle') || n.contains('sushi')) {
       icon = Icons.rice_bowl; bg = const Color(0xFF2D2200);
     } else {
-      icon = p.isLocal ? Icons.eco : Icons.inventory_2;
-      bg = Palette.line;
+      icon = Icons.inventory_2; bg = Palette.line;
     }
     return Container(
-      width: 44, height: 44,
+      width: size, height: size,
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
-      child: Icon(icon, size: 20, color: Colors.white.withValues(alpha: 0.7)),
+      child: Icon(icon, size: size * 0.45, color: Colors.white.withValues(alpha: 0.7)),
     );
+  }
+
+  static bool _foodNameMatches(String name, String query) {
+    final n = name.toLowerCase();
+    final q = query.toLowerCase().trim();
+    if (n.contains(q)) return true;
+    final words = q.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final tokens = n.split(RegExp(r'[^a-z0-9]+')).where((t) => t.isNotEmpty).toList();
+    return words.every((w) => tokens.any((t) => t.startsWith(w)));
   }
 
   List<OffProduct> _searchLocalWithCustom(String q) {
     final built = searchLocal(q);
     final custom = widget.state.customFoods
-        .where((f) => f.name.toLowerCase().contains(q.toLowerCase().trim()))
+        .where((f) => _foodNameMatches(f.name, q))
         .toList();
     final builtNames = built.map((f) => f.name.toLowerCase()).toSet();
     return [...custom.where((f) => !builtNames.contains(f.name.toLowerCase())), ...built];
@@ -1249,8 +1375,8 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(6),
                     child: p.imageUrl != null
-                        ? _FoodImage(url: p.imageUrl!, size: 80, placeholder: _foodIcon(p))
-                        : SizedBox(width: 80, height: 80, child: _foodIcon(p)),
+                        ? _FoodImage(url: p.imageUrl!, size: 80, placeholder: _foodIcon(p, size: 80))
+                        : _foodIcon(p, size: 80),
                   ),
                   const SizedBox(height: 4),
                   Text(p.name,

@@ -1746,21 +1746,32 @@ List<OffProduct> searchLocal(String query) {
   final q = query.toLowerCase().trim();
   if (q.isEmpty) return [];
   final words = q.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+
+  // Split the food name into clean tokens (letters/digits only).
+  List<String> _tokens(String name) =>
+      name.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((t) => t.isNotEmpty).toList();
+
   bool matches(OffProduct f) {
     final name = f.name.toLowerCase();
-    // Fast path: direct substring.
+    // Fast path: direct substring (catches exact phrases).
     if (name.contains(q)) return true;
-    // All query words appear anywhere in the name (order-independent).
-    return words.every((w) => name.contains(w));
+    // Each query word must be a prefix of at least one token in the food name.
+    final tokens = _tokens(name);
+    return words.every((w) => tokens.any((t) => t.startsWith(w)));
   }
-  // Sort: entries where the name starts with the first query word rank higher.
+
   final results = _commonFoods.where(matches).toList();
   results.sort((a, b) {
     final an = a.name.toLowerCase();
     final bn = b.name.toLowerCase();
-    final aStarts = an.startsWith(words.first) ? 0 : 1;
-    final bStarts = bn.startsWith(words.first) ? 0 : 1;
-    if (aStarts != bStarts) return aStarts - bStarts;
+    // Names that start with the query rank highest.
+    if (an.startsWith(q) && !bn.startsWith(q)) return -1;
+    if (bn.startsWith(q) && !an.startsWith(q)) return 1;
+    // Then names whose first token starts with the first query word.
+    final at = _tokens(an); final bt = _tokens(bn);
+    final aFirst = at.isNotEmpty && at[0].startsWith(words[0]) ? 0 : 1;
+    final bFirst = bt.isNotEmpty && bt[0].startsWith(words[0]) ? 0 : 1;
+    if (aFirst != bFirst) return aFirst - bFirst;
     return an.compareTo(bn);
   });
   return results;
