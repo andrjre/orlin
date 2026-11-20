@@ -732,6 +732,8 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     _kcalTargetCtrl.dispose();
     _proteinTargetCtrl.dispose();
     _fatTargetCtrl.dispose();
+    _wholeWheelCtrl.dispose();
+    _fracWheelCtrl.dispose();
     _debounce?.cancel();
     super.dispose();
   }
@@ -873,11 +875,28 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   String _unit = 'g'; // active measurement unit for non-serving foods
   bool _itemMode = false; // true = quantity is item count, not grams
 
+  final _wholeWheelCtrl = FixedExtentScrollController(initialItem: 1);
+  final _fracWheelCtrl  = FixedExtentScrollController();
+  static const _fracValues = [
+    ('0', 0.0), ('¼', 0.25), ('⅓', 0.333), ('½', 0.5), ('¾', 0.75),
+  ];
+
+  void _updateQtyFromWheels() {
+    final whole = _wholeWheelCtrl.selectedItem;
+    final frac  = _fracValues[_fracWheelCtrl.selectedItem].$2;
+    final total = whole + frac;
+    if (total > 0) _qtyCtrl.text = total == total.truncateToDouble() ? total.toInt().toString() : total.toStringAsFixed(2).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
+  }
+
   void _selectProduct(OffProduct p) {
     setState(() {
       _pending = p;
       _unit = 'g';
       _itemMode = !p.perServing && p.servingName != null && p.servingGrams != null;
+      if (_itemMode) {
+        _wholeWheelCtrl.jumpToItem(1);
+        _fracWheelCtrl.jumpToItem(0);
+      }
       if (p.perServing) {
         _qtyCtrl.text = '1';
       } else if (_itemMode) {
@@ -1271,10 +1290,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     if (p.perServing) {
                       chips = _servingChips;
                     } else if (_itemMode && p.servingName != null) {
-                      chips = const [
-                        ('1', '1'), ('2', '2'), ('3', '3'), ('4', '4'),
-                        ('5', '5'), ('6', '6'), ('8', '8'), ('10', '10'),
-                      ];
+                      chips = const [];
                     } else if (p.servingGrams != null) {
                       final sg = p.servingGrams!;
                       chips = [
@@ -1288,6 +1304,35 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       chips = _gramChips;
                     } else {
                       chips = _unitChips;
+                    }
+                    if (_itemMode && p.servingName != null) {
+                      // Two drum wheels: whole numbers + fractions
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: SizedBox(
+                          height: 110,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              _WheelPicker(
+                                controller: _wholeWheelCtrl,
+                                items: [for (int i = 0; i <= 10; i++) '$i'],
+                                onChanged: (_) => setState(_updateQtyFromWheels),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                child: Text(p.servingName!,
+                                    style: const TextStyle(fontSize: 13, color: Palette.muted)),
+                              ),
+                              _WheelPicker(
+                                controller: _fracWheelCtrl,
+                                items: [for (final (label, _) in _fracValues) label],
+                                onChanged: (_) => setState(_updateQtyFromWheels),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
                     }
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -2399,4 +2444,49 @@ class _FoodTable extends StatelessWidget {
   );
 
   static const _hdr = TextStyle(fontSize: 10, letterSpacing: 1.1, color: Palette.muted, fontWeight: FontWeight.w700);
+}
+
+class _WheelPicker extends StatelessWidget {
+  const _WheelPicker({required this.controller, required this.items, required this.onChanged});
+  final FixedExtentScrollController controller;
+  final List<String> items;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 56,
+      height: 110,
+      child: Stack(children: [
+        // Selection highlight
+        Center(
+          child: Container(
+            height: 36,
+            decoration: BoxDecoration(
+              color: Palette.accent.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Palette.accent.withValues(alpha: 0.3)),
+            ),
+          ),
+        ),
+        ListWheelScrollView.useDelegate(
+          controller: controller,
+          itemExtent: 36,
+          diameterRatio: 1.4,
+          overAndUnderCenterOpacity: 0.3,
+          physics: const FixedExtentScrollPhysics(),
+          onSelectedItemChanged: onChanged,
+          childDelegate: ListWheelChildListDelegate(
+            children: [
+              for (final label in items)
+                Center(
+                  child: Text(label,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+                ),
+            ],
+          ),
+        ),
+      ]),
+    );
+  }
 }
