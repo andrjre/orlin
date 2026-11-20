@@ -1745,9 +1745,25 @@ Future<OffProduct?> lookupBarcode(String barcode) async {
 List<OffProduct> searchLocal(String query) {
   final q = query.toLowerCase().trim();
   if (q.isEmpty) return [];
-  return _commonFoods
-      .where((f) => f.name.toLowerCase().contains(q))
-      .toList();
+  final words = q.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  bool matches(OffProduct f) {
+    final name = f.name.toLowerCase();
+    // Fast path: direct substring.
+    if (name.contains(q)) return true;
+    // All query words appear anywhere in the name (order-independent).
+    return words.every((w) => name.contains(w));
+  }
+  // Sort: entries where the name starts with the first query word rank higher.
+  final results = _commonFoods.where(matches).toList();
+  results.sort((a, b) {
+    final an = a.name.toLowerCase();
+    final bn = b.name.toLowerCase();
+    final aStarts = an.startsWith(words.first) ? 0 : 1;
+    final bStarts = bn.startsWith(words.first) ? 0 : 1;
+    if (aStarts != bStarts) return aStarts - bStarts;
+    return an.compareTo(bn);
+  });
+  return results;
 }
 
 Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
