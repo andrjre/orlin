@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
+import '../core/calories.dart';
 import '../core/flashcard.dart';
 import '../core/habit_stats.dart';
 import '../core/models.dart';
@@ -274,6 +275,8 @@ class _TodayPageState extends State<TodayPage> {
                 _StudyTimerCard(state: s),
                 const SizedBox(height: 20),
                 _FlashcardDueCard(state: s),
+                const SizedBox(height: 20),
+                _CalorieBudgetCard(state: s),
               ],
             ],
           ),
@@ -290,6 +293,8 @@ class _TodayPageState extends State<TodayPage> {
               _StudyTimerCard(state: s),
               const SizedBox(height: 20),
               _FlashcardDueCard(state: s),
+              const SizedBox(height: 20),
+              _CalorieBudgetCard(state: s),
             ],
           ),
         ),
@@ -892,8 +897,10 @@ class _GymCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final plan = nextGym(state.gym, state.today);
     const red = Palette.accent;
+    final inactive = plan.lastDate != null && (plan.daysSince ?? 0) >= 5;
+    const warningOrange = Color(0xFFFF8C00);
     return GlowPanel(
-      glow: red,
+      glow: inactive ? warningOrange : red,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -901,6 +908,14 @@ class _GymCard extends StatelessWidget {
           if (plan.lastDate == null)
             const Text('Log a session with weights to get targets.', style: TextStyle(color: Palette.muted))
           else ...[
+            if (inactive)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  '${plan.daysSince} days since last session — time to go!',
+                  style: const TextStyle(fontSize: 12, color: warningOrange, fontWeight: FontWeight.w600),
+                ),
+              ),
             Text(
               'Last: ${prettyDate(plan.lastDate!)}'
               '${plan.daysSince == 0 ? ' (today)' : plan.daysSince == 1 ? ' (yesterday)' : ' (${plan.daysSince} days ago)'}',
@@ -1427,6 +1442,19 @@ class _FlashcardDueCard extends StatelessWidget {
     final total = due + newToday;
     if (total == 0 && state.ankiCards.isEmpty) return const SizedBox.shrink();
 
+    // 7-day forecast
+    final today = DateTime.utc(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+    final forecastDays = List.generate(7, (i) => today.add(Duration(days: i)));
+    final forecastCounts = {for (final d in forecastDays) d: 0};
+    forecastCounts[today] = total;
+    for (final c in state.ankiCards) {
+      if (c.due != null && !c.isDue) {
+        final d = DateTime.utc(c.due!.year, c.due!.month, c.due!.day);
+        if (forecastCounts.containsKey(d)) forecastCounts[d] = forecastCounts[d]! + 1;
+      }
+    }
+    final maxF = forecastCounts.values.fold(1, math.max);
+
     final Color accent = total > 0 ? Palette.accent : Palette.muted;
     return GlowPanel(
       glow: total > 0 ? Palette.accent : Palette.muted,
@@ -1435,27 +1463,125 @@ class _FlashcardDueCard extends StatelessWidget {
         if (state.ankiCards.isEmpty)
           const Text('No cards yet. Import an Anki deck or add cards.',
               style: TextStyle(fontSize: 13, color: Palette.muted))
-        else if (total == 0)
-          const Text('All caught up — nothing due today.',
-              style: TextStyle(fontSize: 13, color: Palette.muted))
         else ...[
-          Row(children: [
-            if (due > 0) ...[
-              Text('$due', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: accent)),
-              const SizedBox(width: 6),
-              const Text('due', style: TextStyle(fontSize: 13, color: Palette.muted)),
-              const SizedBox(width: 16),
+          if (total == 0)
+            const Text('All caught up — nothing due today.',
+                style: TextStyle(fontSize: 13, color: Palette.muted))
+          else
+            Row(children: [
+              if (due > 0) ...[
+                Text('$due', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: accent)),
+                const SizedBox(width: 6),
+                const Text('due', style: TextStyle(fontSize: 13, color: Palette.muted)),
+                const SizedBox(width: 16),
+              ],
+              if (newToday > 0) ...[
+                Text('+$newToday', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: Palette.muted)),
+                const SizedBox(width: 6),
+                const Text('new', style: TextStyle(fontSize: 13, color: Palette.muted)),
+              ],
+            ]),
+          const SizedBox(height: 12),
+          // 7-day forecast bars
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (var i = 0; i < 7; i++) ...[
+                if (i > 0) const SizedBox(width: 4),
+                Expanded(
+                  child: Column(children: [
+                    Container(
+                      height: 32 * (forecastCounts[forecastDays[i]]! / maxF),
+                      decoration: BoxDecoration(
+                        color: i == 0
+                            ? (total > 0 ? Palette.accent : Palette.muted)
+                            : Palette.line,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      i == 0 ? 'T' : _weekdayLetter(forecastDays[i]),
+                      style: const TextStyle(fontSize: 9, color: Palette.muted),
+                    ),
+                    Text(
+                      '${forecastCounts[forecastDays[i]]!}',
+                      style: TextStyle(
+                        fontSize: 9,
+                        color: i == 0 && total > 0 ? Palette.accent : Palette.muted,
+                      ),
+                    ),
+                  ]),
+                ),
+              ],
             ],
-            if (newToday > 0) ...[
-              Text('+$newToday', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: Palette.muted)),
-              const SizedBox(width: 6),
-              const Text('new', style: TextStyle(fontSize: 13, color: Palette.muted)),
-            ],
-          ]),
-          const SizedBox(height: 4),
-          Text('Open Cards to review',
-              style: const TextStyle(fontSize: 11, color: Palette.muted)),
+          ),
         ],
+      ]),
+    );
+  }
+}
+
+String _weekdayLetter(DateTime d) =>
+    const ['M', 'T', 'W', 'T', 'F', 'S', 'S'][d.weekday - 1];
+
+// ── calorie budget nudge ──────────────────────────────────────────────────────
+
+class _CalorieBudgetCard extends StatelessWidget {
+  const _CalorieBudgetCard({required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final hs   = state.healthSettings;
+    final goal = hs.kcalGoal;
+    if (goal == null || goal <= 0) return const SizedBox.shrink();
+
+    final todayKey = ymd(DateTime.now());
+    final total = state.foodLog
+        .where((e) => e.date == todayKey)
+        .fold(0, (s, e) => s + e.total.round());
+
+    final remaining = goal - total;
+    final over      = remaining < 0;
+    final pct       = (total / goal).clamp(0.0, 1.0);
+    const red       = Colors.redAccent;
+
+    return GlowPanel(
+      glow: over ? red : Palette.muted,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SectionTitle('Calories today'),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text('$total',
+                style: TextStyle(
+                  fontSize: 28, fontWeight: FontWeight.w700,
+                  color: over ? red : Palette.text,
+                )),
+            const SizedBox(width: 6),
+            Text('/ $goal kcal',
+                style: const TextStyle(fontSize: 13, color: Palette.muted)),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: LinearProgressIndicator(
+            value: pct,
+            minHeight: 5,
+            backgroundColor: Palette.line,
+            valueColor: AlwaysStoppedAnimation(over ? red : Palette.accent),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          over
+              ? '${(-remaining)} kcal over target'
+              : '$remaining kcal remaining',
+          style: TextStyle(fontSize: 11, color: over ? red : Palette.muted),
+        ),
       ]),
     );
   }

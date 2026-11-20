@@ -1705,6 +1705,17 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               ),
             ),
           ),
+          const SizedBox(height: 6),
+          () {
+            final remaining = goal.round() - total;
+            if (remaining > 0) {
+              return Text('$remaining kcal remaining',
+                  style: const TextStyle(fontSize: 11, color: Palette.muted));
+            } else {
+              return Text('${(-remaining)} kcal over target',
+                  style: const TextStyle(fontSize: 11, color: Colors.redAccent));
+            }
+          }(),
         ],
         // Macro targets
         if (goal > 0) () {

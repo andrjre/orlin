@@ -1225,7 +1225,7 @@ end try''';
     }
   }
 
-  Widget _draggableNote(Note note, {required int indent}) {
+  Widget _draggableNote(Note note, {required int indent, String? snippet}) {
     final s = widget.state;
     return Draggable<Note>(
       data: note,
@@ -1265,6 +1265,7 @@ end try''';
         openInTab: _selected?.id != note.id && _openTabs.any((t) => t.noteId == note.id),
         pinned: s.isNotePinned(note),
         indent: indent,
+        snippet: snippet,
         onTap: () => _select(note),
         onDelete: () => _deleteNote(note),
         onPin: () => s.toggleNotePin(note),
@@ -1289,13 +1290,31 @@ end try''';
       final q = _search.toLowerCase();
       final results = allNotes.where((n) =>
           n.title.toLowerCase().contains(q) || n.body.toLowerCase().contains(q)).toList();
+
+      String? _bodySnippet(Note n) {
+        final body = n.body;
+        final idx = body.toLowerCase().indexOf(q);
+        if (idx < 0) return null;
+        final start = (idx - 60).clamp(0, body.length);
+        final end   = (idx + q.length + 60).clamp(0, body.length);
+        final raw   = body.substring(start, end).replaceAll('\n', ' ')
+            .replaceAll(RegExp(r'\*\*|~~|</?u>|</?kw>|`'), '')
+            .replaceAll('*', '');
+        return '…${raw.trim()}…';
+      }
+
       return _buildShell(
         content: results.isEmpty
             ? const Center(child: Text('No results.', style: TextStyle(color: Palette.muted, fontSize: 12)))
             : ListView.separated(
                 itemCount: results.length,
                 separatorBuilder: (_, __) => const Divider(height: 1, color: Palette.line),
-                itemBuilder: (_, i) => _draggableNote(results[i], indent: 0),
+                itemBuilder: (_, i) {
+                  final n = results[i];
+                  final inBody = !n.title.toLowerCase().contains(q);
+                  return _draggableNote(n, indent: 0,
+                      snippet: inBody ? _bodySnippet(n) : null);
+                },
               ),
       );
     }
@@ -2076,6 +2095,7 @@ class _NoteRow extends StatelessWidget {
     required this.onPin,
     this.indent = 0,
     this.openInTab = false,
+    this.snippet,
   });
 
   final Note note;
@@ -2086,6 +2106,7 @@ class _NoteRow extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onPin;
   final int indent;
+  final String? snippet; // body excerpt shown in search results
 
   @override
   Widget build(BuildContext context) {
@@ -2122,13 +2143,17 @@ class _NoteRow extends StatelessWidget {
                       _fmtNoteDate(note.created.toLocal()),
                       style: const TextStyle(fontSize: 10, color: Palette.muted),
                     ),
-                    if (note.body.trim().isNotEmpty) ...[
+                    if (snippet != null) ...[
+                      const SizedBox(height: 1),
+                      Text(snippet!, maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11, color: Palette.muted, fontStyle: FontStyle.italic)),
+                    ] else if (note.body.trim().isNotEmpty) ...[
                       const SizedBox(height: 1),
                       Text(
                         note.body.trim().split('\n').first
-                            .replaceAll(RegExp(r'^#+\s*'), '')              // heading markers
-                            .replaceAll(RegExp(r'\*\*|~~|</?u>|</?kw>|`'), '')  // paired markers
-                            .replaceAll('*', ''),  // italic *
+                            .replaceAll(RegExp(r'^#+\s*'), '')
+                            .replaceAll(RegExp(r'\*\*|~~|</?u>|</?kw>|`'), '')
+                            .replaceAll('*', ''),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 11, color: Palette.muted),
