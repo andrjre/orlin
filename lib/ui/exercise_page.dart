@@ -1419,8 +1419,14 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       valueListenable: _qtyCtrl,
                       builder: (_, val, __) {
                         final q = double.tryParse(val.text) ?? 0;
-                        final factor = _pending!.perServing ? 1.0 : (_unitGrams[_unit] ?? 1.0);
-                        final k = (_pending!.kcalPer100g * factor / (_pending!.perServing ? 1.0 : 100.0) * q).round();
+                        final int k;
+                        if (_pending!.perServing) {
+                          k = (_pending!.kcalPer100g * q).round();
+                        } else if (_itemMode && _pending!.servingGrams != null) {
+                          k = (_pending!.kcalPer100g * _pending!.servingGrams! / 100.0 * q).round();
+                        } else {
+                          k = (_pending!.kcalPer100g * (_unitGrams[_unit] ?? 1.0) / 100.0 * q).round();
+                        }
                         return SizedBox(
                           width: 52,
                           child: Text(k > 0 ? '= $k' : '',
