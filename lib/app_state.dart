@@ -246,6 +246,20 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> addWater(String date, int ml) async {
+    waterLog[date] = (waterLog[date] ?? 0) + ml;
+    await store.saveWater(waterLog);
+    notifyListeners();
+  }
+
+  Future<void> removeWater(String date, int ml) async {
+    final cur = waterLog[date] ?? 0;
+    final next = (cur - ml).clamp(0, 99999);
+    if (next == 0) waterLog.remove(date); else waterLog[date] = next;
+    await store.saveWater(waterLog);
+    notifyListeners();
+  }
+
   // Notes & keywords
   List<Note> notes = [];
   List<Keyword> keywords = [];
@@ -262,6 +276,9 @@ class AppState extends ChangeNotifier {
 
   // Review log: date string → [correct, total]
   Map<String, List<int>> reviewLog = {};
+
+  // Water log: date string → ml logged
+  Map<String, int> waterLog = {};
 
   static const int newCardDailyLimit = 20;
 
@@ -299,6 +316,7 @@ class AppState extends ChangeNotifier {
       customFoods = await store.loadCustomFoods();
       healthSettings = await store.loadHealthSettings();
       reviewLog = await store.loadReviewLog();
+      waterLog = await store.loadWater();
       appEntries = (await store.loadReselling()).map(TrackerRow.fromJson).toList();
       if (habits.isEmpty) await importLatest();
       await _syncCaloriesHabit();
@@ -342,6 +360,7 @@ class AppState extends ChangeNotifier {
       customFoods = await store.loadCustomFoods();
       healthSettings = await store.loadHealthSettings();
       reviewLog = await store.loadReviewLog();
+      waterLog = await store.loadWater();
       await _syncCaloriesHabit();
       await _syncStudyHabit();
       await refreshCalendar();

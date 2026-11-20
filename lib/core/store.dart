@@ -318,6 +318,16 @@ class DataStore {
 
   Future<void> saveReviewLog(Map<String, List<int>> log) => _write(_reviewLog, log);
 
+  File get _water => File('$root/data/water.json');
+
+  Future<Map<String, int>> loadWater() async {
+    if (!await _water.exists()) return {};
+    final raw = jsonDecode(await _water.readAsString()) as Map<String, dynamic>;
+    return {for (final e in raw.entries) e.key: (e.value as num).toInt()};
+  }
+
+  Future<void> saveWater(Map<String, int> log) => _write(_water, log);
+
   File get _reselling => File('$root/data/reselling.json');
   Future<List<Map<String, dynamic>>> loadReselling() async {
     final f = _reselling;

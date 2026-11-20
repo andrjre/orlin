@@ -1311,6 +1311,75 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
             ),
           ],
 
+          // Recent foods (shown when search is empty)
+          if (_searchCtrl.text.trim().isEmpty && !_barcodeMode && !_manualMode && _pending == null) ...[
+            () {
+              // Build recency+frequency ranked list from food log
+              final log = widget.state.foodLog;
+              final freq = <String, int>{};
+              final lastEntry = <String, FoodEntry>{};
+              for (final e in log) {
+                freq[e.name] = (freq[e.name] ?? 0) + 1;
+                if (lastEntry[e.name] == null || e.date.compareTo(lastEntry[e.name]!.date) > 0) {
+                  lastEntry[e.name] = e;
+                }
+              }
+              final names = lastEntry.keys.toList()
+                ..sort((a, b) {
+                  final fd = lastEntry[b]!.date.compareTo(lastEntry[a]!.date);
+                  if (fd != 0) return fd;
+                  return (freq[b] ?? 0) - (freq[a] ?? 0);
+                });
+              final recent = names.take(10).map((n) => lastEntry[n]!).toList();
+              if (recent.isEmpty) return const SizedBox.shrink();
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const Divider(height: 1, color: Palette.line),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+                  child: Text('Recent', style: const TextStyle(
+                      fontSize: 11, color: Palette.muted, fontWeight: FontWeight.w600)),
+                ),
+                for (int i = 0; i < recent.length; i++) ...[
+                  if (i > 0) const Divider(height: 1, color: Palette.line),
+                  InkWell(
+                    onTap: () {
+                      final e = recent[i];
+                      final p = OffProduct(
+                        name: e.name,
+                        kcalPer100g: e.kcal,
+                        isLocal: true,
+                        perServing: true,
+                        protein: e.protein,
+                        carbs: e.carbs,
+                        fat: e.fat,
+                      );
+                      _selectProduct(p);
+                      final qty = e.quantity;
+                      _qtyCtrl.text = qty == qty.truncateToDouble()
+                          ? qty.toInt().toString()
+                          : qty.toStringAsFixed(1);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      child: Row(children: [
+                        _foodIcon(OffProduct(name: recent[i].name, kcalPer100g: 0, isLocal: true)),
+                        const SizedBox(width: 10),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(recent[i].name,
+                              style: const TextStyle(fontSize: 13),
+                              overflow: TextOverflow.ellipsis),
+                          Text('${recent[i].kcal.round()} kcal · last: ${recent[i].quantity % 1 == 0 ? recent[i].quantity.toInt() : recent[i].quantity} ${recent[i].unit}',
+                              style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                        ])),
+                        Icon(Icons.history, size: 14, color: Palette.muted.withValues(alpha: 0.5)),
+                      ]),
+                    ),
+                  ),
+                ],
+              ]);
+            }(),
+          ],
+
           // Search results: portions first, then per-100g, then branded (OFF photos)
           if (_results.isNotEmpty) ...[
             () {
@@ -1854,14 +1923,25 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
           final proteinTarget = (hs.proteinTarget ?? (latestKg * 2.0).round()).toDouble();
           final fatTarget     = (hs.fatTarget     ?? (goal * 0.25 / 9).round()).toDouble();
           final carbsTarget   = ((goal - proteinTarget * 4 - fatTarget * 9) / 4).clamp(0.0, double.infinity).roundToDouble();
+          final proteinRemaining = (proteinTarget - tp).round();
           return Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: Column(children: [
-              _MacroBar(label: 'P', current: tp, target: proteinTarget, color: const Color(0xFF4FC3F7)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _MacroBar(label: 'P', current: tp, target: proteinTarget,
+                  color: const Color(0xFF4FC3F7), barHeight: 7),
+              if (proteinRemaining > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3, left: 18),
+                  child: Text('${proteinRemaining}g protein to go',
+                      style: const TextStyle(fontSize: 11,
+                          color: Color(0xFF4FC3F7), fontWeight: FontWeight.w600)),
+                ),
               const SizedBox(height: 6),
-              _MacroBar(label: 'C', current: tc, target: carbsTarget,   color: const Color(0xFFFFB74D)),
+              _MacroBar(label: 'C', current: tc, target: carbsTarget,
+                  color: const Color(0xFFFFB74D)),
               const SizedBox(height: 6),
-              _MacroBar(label: 'F', current: tf, target: fatTarget,     color: const Color(0xFFEF9A9A)),
+              _MacroBar(label: 'F', current: tf, target: fatTarget,
+                  color: const Color(0xFFEF9A9A)),
             ]),
           );
         }(),
@@ -1869,22 +1949,39 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
 
         // ── Meal sections ─────────────────────────────────────────
         for (final mealKey in const ['breakfast', 'lunch', 'dinner', 'snack']) ...[
-          _MealSection(
-            label: mealKey == 'snack' ? 'Snacks' : '${mealKey[0].toUpperCase()}${mealKey.substring(1)}',
-            icon: mealKey == 'breakfast' ? Icons.wb_sunny_outlined
-                : mealKey == 'lunch' ? Icons.lunch_dining_outlined
-                : mealKey == 'dinner' ? Icons.dinner_dining_outlined
-                : Icons.cookie_outlined,
-            entries: entries.where((e) => e.meal == mealKey).toList(),
-            isActive: _activeMeal == mealKey,
-            onAdd: () => setState(() {
-              _activeMeal = _activeMeal == mealKey ? null : mealKey;
-              _pending = null; _results = []; _searchCtrl.clear();
-              _manualMode = false; _barcodeMode = false;
-            }),
-            onDelete: widget.state.deleteFoodEntry,
-            onEdit: widget.state.editFoodEntry,
-          ),
+          () {
+            final parts = activeDate.split('-');
+            final d = DateTime(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
+            final prevDate = ymd(d.subtract(const Duration(days: 1)));
+            final yesterdayEntries = widget.state.foodLog.where((e) => e.date == prevDate && e.meal == mealKey).toList();
+            return _MealSection(
+              label: mealKey == 'snack' ? 'Snacks' : '${mealKey[0].toUpperCase()}${mealKey.substring(1)}',
+              icon: mealKey == 'breakfast' ? Icons.wb_sunny_outlined
+                  : mealKey == 'lunch' ? Icons.lunch_dining_outlined
+                  : mealKey == 'dinner' ? Icons.dinner_dining_outlined
+                  : Icons.cookie_outlined,
+              entries: entries.where((e) => e.meal == mealKey).toList(),
+              isActive: _activeMeal == mealKey,
+              hasYesterday: yesterdayEntries.isNotEmpty,
+              onAdd: () => setState(() {
+                _activeMeal = _activeMeal == mealKey ? null : mealKey;
+                _pending = null; _results = []; _searchCtrl.clear();
+                _manualMode = false; _barcodeMode = false;
+              }),
+              onCopyYesterday: () async {
+                final now = DateTime.now().millisecondsSinceEpoch;
+                final copied = yesterdayEntries.asMap().entries.map((kv) => FoodEntry(
+                  id: '${now}_${kv.key}',
+                  date: activeDate, name: kv.value.name, meal: kv.value.meal,
+                  kcal: kv.value.kcal, quantity: kv.value.quantity, unit: kv.value.unit,
+                  protein: kv.value.protein, carbs: kv.value.carbs, fat: kv.value.fat,
+                )).toList();
+                await widget.state.addFoodEntries(copied);
+              },
+              onDelete: widget.state.deleteFoodEntry,
+              onEdit: widget.state.editFoodEntry,
+            );
+          }(),
           // Search box appears inline right below the section it belongs to
           if (_activeMeal == mealKey) ...[
             const SizedBox(height: 4),
@@ -2023,6 +2120,80 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
           const SizedBox(height: 10),
         ],
 
+        // ── Water tracking ────────────────────────────────────────
+        () {
+          const goalMl = 2000;
+          final logged = widget.state.waterLog[activeDate] ?? 0;
+          final pct = (logged / goalMl).clamp(0.0, 1.0);
+          final over = logged > goalMl;
+          return Container(
+            decoration: BoxDecoration(
+              color: Palette.panel,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Palette.line),
+            ),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Icon(Icons.water_drop_outlined, size: 15, color: Color(0xFF4FC3F7)),
+                const SizedBox(width: 6),
+                Text('Water', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                const Spacer(),
+                Text(
+                  logged >= 1000 ? '${(logged / 1000).toStringAsFixed(1)}L' : '${logged}ml',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: over ? Palette.accent : Palette.text,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(' / ${goalMl ~/ 1000}L', style: const TextStyle(fontSize: 12, color: Palette.muted)),
+              ]),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: LinearProgressIndicator(
+                  value: pct,
+                  minHeight: 5,
+                  backgroundColor: Palette.line,
+                  valueColor: const AlwaysStoppedAnimation(Color(0xFF4FC3F7)),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(children: [
+                for (final ml in const [150, 250, 500, 750]) ...[
+                  if (ml != 150) const SizedBox(width: 6),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => widget.state.addWater(activeDate, ml),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 30),
+                        padding: EdgeInsets.zero,
+                        foregroundColor: const Color(0xFF4FC3F7),
+                        side: const BorderSide(color: Color(0xFF4FC3F7), width: 0.5),
+                      ),
+                      child: Text(ml >= 1000 ? '${ml ~/ 1000}L' : '${ml}ml',
+                          style: const TextStyle(fontSize: 11)),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 6),
+                OutlinedButton(
+                  onPressed: logged > 0 ? () => widget.state.removeWater(activeDate, 250) : null,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(32, 30),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    foregroundColor: Palette.muted,
+                    side: const BorderSide(color: Palette.line),
+                  ),
+                  child: const Icon(Icons.remove, size: 14),
+                ),
+              ]),
+            ]),
+          );
+        }(),
+        const SizedBox(height: 20),
+
       ],
     );
   }
@@ -2039,6 +2210,8 @@ class _MealSection extends StatefulWidget {
     required this.onAdd,
     required this.onDelete,
     required this.onEdit,
+    this.onCopyYesterday,
+    this.hasYesterday = false,
   });
   final String label;
   final IconData icon;
@@ -2047,6 +2220,8 @@ class _MealSection extends StatefulWidget {
   final VoidCallback onAdd;
   final Future<void> Function(String id) onDelete;
   final Future<void> Function(String id, double qty) onEdit;
+  final VoidCallback? onCopyYesterday;
+  final bool hasYesterday;
 
   @override
   State<_MealSection> createState() => _MealSectionState();
@@ -2119,7 +2294,21 @@ class _MealSectionState extends State<_MealSection> {
                 const Spacer(),
                 if (total > 0)
                   Text('$total kcal', style: const TextStyle(fontSize: 12, color: Palette.muted)),
-                const SizedBox(width: 8),
+                if (widget.hasYesterday && !widget.isActive) ...[
+                  const SizedBox(width: 4),
+                  Tooltip(
+                    message: 'Copy from yesterday',
+                    child: InkWell(
+                      onTap: widget.onCopyYesterday,
+                      borderRadius: BorderRadius.circular(4),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(Icons.copy_all_outlined, size: 15, color: Palette.muted),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 4),
                 Icon(
                   widget.isActive ? Icons.close : Icons.add,
                   size: 18,
@@ -2436,11 +2625,12 @@ class _TargetsEditor extends StatelessWidget {
 }
 
 class _MacroBar extends StatelessWidget {
-  const _MacroBar({required this.label, required this.current, required this.target, required this.color});
+  const _MacroBar({required this.label, required this.current, required this.target, required this.color, this.barHeight = 4});
   final String label;
   final double current;
   final double target;
   final Color color;
+  final double barHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -2462,7 +2652,7 @@ class _MacroBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(2),
         child: LinearProgressIndicator(
           value: pct,
-          minHeight: 4,
+          minHeight: barHeight,
           backgroundColor: Palette.line,
           valueColor: AlwaysStoppedAnimation(barColor),
         ),
