@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../core/goals.dart';
 import '../core/habit_stats.dart';
 import '../core/models.dart';
 import 'charts.dart';
@@ -29,6 +30,8 @@ class HabitsPage extends StatelessWidget {
         const SizedBox(height: 20),
         SectionTitle('Active  ·  ${active.length}'),
         Wrap(spacing: 12, runSpacing: 10, children: [for (final h in active) HabitCard(habit: h, state: state)]),
+        const SizedBox(height: 32),
+        _GoalsSection(state: state),
         if (archived.isNotEmpty) ...[
           const SizedBox(height: 32),
           Theme(
@@ -360,4 +363,378 @@ String habitTip(Habit h, DateTime d) {
   final memo = e.memo.split('\n').map((l) => l.trim()).firstWhere((l) => l.isNotEmpty, orElse: () => '');
   final short = memo.length > 40 ? '${memo.substring(0, 40)}...' : memo;
   return '$date  ·  $body${short.isEmpty ? '' : '  ·  $short'}';
+}
+
+// ── Goals ─────────────────────────────────────────────────────────────────────
+
+class _GoalsSection extends StatelessWidget {
+  const _GoalsSection({required this.state});
+  final AppState state;
+
+  static const _months = ['Jan','Feb','Mar','Apr','May','Jun',
+                           'Jul','Aug','Sep','Oct','Nov','Dec'];
+
+  static String _fmtDate(DateTime d) => '${d.day} ${_months[d.month - 1]} ${d.year}';
+
+  Future<void> _showAddDialog(BuildContext context) async {
+    final titleCtrl = TextEditingController();
+    final metricCtrl = TextEditingController();
+    final targetCtrl = TextEditingController();
+    DateTime? dueDate;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('New goal'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(labelText: 'Title', isDense: true,
+                      hintText: 'e.g. Run a marathon'),
+                ),
+                const SizedBox(height: 14),
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: metricCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Unit (optional)', isDense: true,
+                          hintText: 'books, km, sessions…'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: targetCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Target (optional)', isDense: true,
+                          hintText: '12'),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.calendar_today, size: 15),
+                  label: Text(dueDate != null ? _fmtDate(dueDate!) : 'No deadline'),
+                  onPressed: () async {
+                    final p = await showDatePicker(
+                      context: ctx,
+                      initialDate: dueDate ?? DateTime.now().add(const Duration(days: 30)),
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 365 * 5)),
+                    );
+                    if (p != null) setS(() => dueDate = p);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
+            OutlinedButton(
+              onPressed: () {
+                final t = titleCtrl.text.trim();
+                if (t.isEmpty) return;
+                final tgt = double.tryParse(targetCtrl.text.trim());
+                state.addGoal(Goal(
+                  id: DateTime.now().millisecondsSinceEpoch.toString(),
+                  title: t,
+                  dueDate: dueDate,
+                  metric: metricCtrl.text.trim().isEmpty ? null : metricCtrl.text.trim(),
+                  target: tgt,
+                  current: 0,
+                  createdAt: DateTime.now(),
+                ));
+                Navigator.pop(ctx);
+              },
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+    titleCtrl.dispose();
+    metricCtrl.dispose();
+    targetCtrl.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = state.goals.where((g) => !g.done).toList()
+      ..sort((a, b) {
+        final ad = a.daysUntil, bd = b.daysUntil;
+        if (ad != null && bd != null) return ad.compareTo(bd);
+        if (ad != null) return -1;
+        if (bd != null) return 1;
+        return a.createdAt.compareTo(b.createdAt);
+      });
+    final done = state.goals.where((g) => g.done).toList();
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        const Text('GOALS', style: TextStyle(fontSize: 12, letterSpacing: 2,
+            color: Palette.muted, fontWeight: FontWeight.w600)),
+        const Spacer(),
+        TextButton.icon(
+          onPressed: () => _showAddDialog(context),
+          icon: const Icon(Icons.add, size: 16),
+          label: const Text('Add'),
+        ),
+      ]),
+      const SizedBox(height: 10),
+      if (active.isEmpty && done.isEmpty)
+        const Text('No goals yet. Add one to track your progress.',
+            style: TextStyle(fontSize: 13, color: Palette.muted)),
+      for (final g in active) ...[
+        _GoalTile(goal: g, state: state),
+        const SizedBox(height: 8),
+      ],
+      if (done.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            iconColor: Palette.muted,
+            collapsedIconColor: Palette.muted,
+            title: Text('COMPLETED  ·  ${done.length}',
+                style: const TextStyle(fontSize: 11, letterSpacing: 1.5,
+                    color: Palette.muted, fontWeight: FontWeight.w600)),
+            children: [
+              for (final g in done) ...[
+                _GoalTile(goal: g, state: state, dim: true),
+                const SizedBox(height: 6),
+              ],
+            ],
+          ),
+        ),
+      ],
+    ]);
+  }
+}
+
+class _GoalTile extends StatelessWidget {
+  const _GoalTile({required this.goal, required this.state, this.dim = false});
+  final Goal goal;
+  final AppState state;
+  final bool dim;
+
+  static const _months = ['Jan','Feb','Mar','Apr','May','Jun',
+                           'Jul','Aug','Sep','Oct','Nov','Dec'];
+
+  static String _fmtDate(DateTime d) => '${d.day} ${_months[d.month - 1]} ${d.year}';
+
+  Future<void> _showEditDialog(BuildContext context) async {
+    final titleCtrl = TextEditingController(text: goal.title);
+    final metricCtrl = TextEditingController(text: goal.metric ?? '');
+    final targetCtrl = TextEditingController(text: goal.target?.toString() ?? '');
+    final currentCtrl = TextEditingController(text: goal.current > 0 ? goal.current.toString() : '');
+    DateTime? dueDate = goal.dueDate;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Edit goal'),
+          content: SizedBox(
+            width: 360,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              TextField(controller: titleCtrl, autofocus: true,
+                  decoration: const InputDecoration(labelText: 'Title', isDense: true)),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(child: TextField(controller: metricCtrl,
+                    decoration: const InputDecoration(labelText: 'Unit', isDense: true))),
+                const SizedBox(width: 12),
+                Expanded(child: TextField(controller: targetCtrl,
+                    decoration: const InputDecoration(labelText: 'Target', isDense: true),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true))),
+              ]),
+              const SizedBox(height: 12),
+              TextField(controller: currentCtrl,
+                  decoration: const InputDecoration(labelText: 'Current progress', isDense: true),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true)),
+              const SizedBox(height: 14),
+              Row(children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.calendar_today, size: 15),
+                  label: Text(dueDate != null ? _fmtDate(dueDate!) : 'No deadline'),
+                  onPressed: () async {
+                    final p = await showDatePicker(
+                      context: ctx,
+                      initialDate: dueDate ?? DateTime.now().add(const Duration(days: 30)),
+                      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+                      lastDate: DateTime.now().add(const Duration(days: 365 * 5)),
+                    );
+                    if (p != null) setS(() => dueDate = p);
+                  },
+                ),
+                if (dueDate != null) ...[
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: () => setS(() => dueDate = null),
+                    child: const Text('Clear', style: TextStyle(color: Palette.muted)),
+                  ),
+                ],
+              ]),
+            ]),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () { state.deleteGoal(goal.id); Navigator.pop(ctx); },
+              child: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
+            ),
+            const Spacer(),
+            TextButton(onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
+            OutlinedButton(
+              onPressed: () {
+                final t = titleCtrl.text.trim();
+                if (t.isEmpty) return;
+                state.updateGoal(goal.copyWith(
+                  title: t,
+                  dueDate: dueDate,
+                  clearDueDate: dueDate == null,
+                  metric: metricCtrl.text.trim().isEmpty ? null : metricCtrl.text.trim(),
+                  clearMetric: metricCtrl.text.trim().isEmpty,
+                  target: double.tryParse(targetCtrl.text.trim()),
+                  clearTarget: targetCtrl.text.trim().isEmpty,
+                  current: double.tryParse(currentCtrl.text.trim()) ?? goal.current,
+                ));
+                Navigator.pop(ctx);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    titleCtrl.dispose(); metricCtrl.dispose();
+    targetCtrl.dispose(); currentCtrl.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final du = goal.daysUntil;
+    Color dueColor = Palette.muted;
+    String dueLabel = '';
+    if (goal.dueDate != null) {
+      if (du != null && du < 0) { dueLabel = 'Overdue'; dueColor = Colors.redAccent; }
+      else if (du == 0) { dueLabel = 'Due today'; dueColor = Colors.orangeAccent; }
+      else if (du! <= 7) { dueLabel = 'Due in $du days'; dueColor = Colors.orangeAccent; }
+      else { dueLabel = 'Due ${_fmtDate(goal.dueDate!)}'; }
+    }
+
+    return GestureDetector(
+      onTap: () => _showEditDialog(context),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Palette.panel,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: goal.done
+                ? Palette.line.withValues(alpha: 0.4)
+                : Palette.line),
+          ),
+          child: Row(children: [
+            // done toggle
+            GestureDetector(
+              onTap: () => state.updateGoal(goal.copyWith(done: !goal.done)),
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  width: 20, height: 20,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: goal.done ? Palette.accent.withValues(alpha: 0.2) : Colors.transparent,
+                    border: Border.all(
+                        color: goal.done ? Palette.accent : Palette.muted,
+                        width: 1.5),
+                  ),
+                  child: goal.done
+                      ? const Icon(Icons.check, size: 12, color: Palette.accent)
+                      : null,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(goal.title,
+                    style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: dim ? Palette.muted : Palette.text,
+                        decoration: goal.done ? TextDecoration.lineThrough : null)),
+                if (goal.target != null || dueLabel.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Row(children: [
+                    if (dueLabel.isNotEmpty)
+                      Text(dueLabel, style: TextStyle(fontSize: 11, color: dueColor)),
+                    if (goal.target != null && dueLabel.isNotEmpty)
+                      const Text('  ·  ', style: TextStyle(fontSize: 11, color: Palette.muted)),
+                    if (goal.target != null)
+                      Text(
+                        '${_fmtVal(goal.current)} / ${_fmtVal(goal.target!)}${goal.metric != null ? ' ${goal.metric}' : ''}',
+                        style: const TextStyle(fontSize: 11, color: Palette.muted),
+                      ),
+                  ]),
+                ],
+                if (goal.target != null && !goal.done) ...[
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: LinearProgressIndicator(
+                      value: goal.progress,
+                      minHeight: 4,
+                      backgroundColor: Palette.line,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                          goal.progress >= 1 ? const Color(0xFF72B584) : Palette.accent),
+                    ),
+                  ),
+                ],
+              ]),
+            ),
+            if (goal.target != null && !goal.done) ...[
+              const SizedBox(width: 10),
+              GestureDetector(
+                onTap: () {
+                  final inc = goal.target != null && goal.target! > 20 ? 1.0 : 0.5;
+                  state.updateGoal(goal.copyWith(
+                    current: (goal.current + inc).clamp(0, goal.target! * 2),
+                  ));
+                },
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Palette.accent.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Text('+1', style: TextStyle(fontSize: 12, color: Palette.accent)),
+                  ),
+                ),
+              ),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+
+  static String _fmtVal(double v) =>
+      v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(1);
 }

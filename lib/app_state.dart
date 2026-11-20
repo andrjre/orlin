@@ -9,6 +9,7 @@ import 'core/calendar.dart';
 import 'core/calories.dart';
 import 'core/finance.dart';
 import 'core/flashcard.dart';
+import 'core/goals.dart';
 import 'core/gym.dart';
 import 'core/local_event.dart';
 import 'core/habit_import.dart';
@@ -260,6 +261,26 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Goals
+  Future<void> addGoal(Goal g) async {
+    goals.add(g);
+    await store.saveGoals(goals);
+    notifyListeners();
+  }
+
+  Future<void> updateGoal(Goal g) async {
+    final i = goals.indexWhere((x) => x.id == g.id);
+    if (i >= 0) goals[i] = g;
+    await store.saveGoals(goals);
+    notifyListeners();
+  }
+
+  Future<void> deleteGoal(String id) async {
+    goals.removeWhere((g) => g.id == id);
+    await store.saveGoals(goals);
+    notifyListeners();
+  }
+
   // Notes & keywords
   List<Note> notes = [];
   List<Keyword> keywords = [];
@@ -279,6 +300,7 @@ class AppState extends ChangeNotifier {
 
   // Water log: date string → ml logged
   Map<String, int> waterLog = {};
+  List<Goal> goals = [];
 
   static const int newCardDailyLimit = 20;
 
@@ -317,6 +339,7 @@ class AppState extends ChangeNotifier {
       healthSettings = await store.loadHealthSettings();
       reviewLog = await store.loadReviewLog();
       waterLog = await store.loadWater();
+      goals = await store.loadGoals();
       appEntries = (await store.loadReselling()).map(TrackerRow.fromJson).toList();
       if (habits.isEmpty) await importLatest();
       await _syncCaloriesHabit();
@@ -361,6 +384,7 @@ class AppState extends ChangeNotifier {
       healthSettings = await store.loadHealthSettings();
       reviewLog = await store.loadReviewLog();
       waterLog = await store.loadWater();
+      goals = await store.loadGoals();
       await _syncCaloriesHabit();
       await _syncStudyHabit();
       await refreshCalendar();

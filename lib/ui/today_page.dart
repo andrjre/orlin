@@ -8,6 +8,7 @@ import '../app_state.dart';
 import '../core/calendar.dart';
 import '../core/calories.dart';
 import '../core/flashcard.dart';
+import '../core/goals.dart';
 import '../core/habit_stats.dart';
 import '../core/local_event.dart';
 import '../core/models.dart';
@@ -1931,6 +1932,19 @@ class _FocusPanel extends StatelessWidget {
         color: Palette.accent,
         priority: 11,
       ));
+    }
+
+    // Goals: overdue or expiring soon with little progress
+    for (final g in s.goals.where((g) => !g.done)) {
+      final du = g.daysUntil;
+      if (du == null) continue;
+      if (du < 0 && (g.target == null || g.progress < 1)) {
+        items.add(_FocusData(icon: Icons.flag_circle_outlined,
+            text: 'Goal overdue: ${g.title}', color: Colors.redAccent, priority: 13));
+      } else if (du <= 7 && g.target != null && g.progress < 0.8) {
+        items.add(_FocusData(icon: Icons.trending_up,
+            text: '${g.title} — $du days left', color: const Color(0xFFFFB74D), priority: 8));
+      }
     }
 
     // Deadlines: today, tomorrow, within 3 days
