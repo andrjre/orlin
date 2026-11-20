@@ -1245,25 +1245,21 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               Widget _brandCard(OffProduct p) => InkWell(
                 onTap: () => _selectProduct(p),
                 borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: p.imageUrl != null
-                          ? _FoodImage(url: p.imageUrl!, size: 72, placeholder: _foodIcon(p))
-                          : SizedBox(width: 72, height: 72, child: _foodIcon(p)),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(p.name,
-                      style: const TextStyle(fontSize: 11),
-                      maxLines: 2, overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center),
-                    const SizedBox(height: 2),
-                    Text('${p.kcalPer100g.round()} kcal/100g',
-                      style: const TextStyle(fontSize: 10, color: Palette.muted)),
-                  ]),
-                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: p.imageUrl != null
+                        ? _FoodImage(url: p.imageUrl!, size: 80, placeholder: _foodIcon(p))
+                        : SizedBox(width: 80, height: 80, child: _foodIcon(p)),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(p.name,
+                    style: const TextStyle(fontSize: 11),
+                    maxLines: 2, overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center),
+                  Text('${p.kcalPer100g.round()} kcal/100g',
+                    style: const TextStyle(fontSize: 10, color: Palette.muted)),
+                ]),
               );
 
               Widget _brandedGrid(List<OffProduct> items) {
@@ -1276,19 +1272,14 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                         style: const TextStyle(fontSize: 11, color: Palette.muted,
                             fontWeight: FontWeight.w600)),
                   ),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 340),
-                    child: GridView.builder(
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        childAspectRatio: 0.78,
-                        crossAxisSpacing: 2,
-                        mainAxisSpacing: 2,
-                      ),
+                  SizedBox(
+                    height: 148,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
                       itemCount: items.length,
-                      itemBuilder: (_, i) => _brandCard(items[i]),
+                      separatorBuilder: (_, __) => const SizedBox(width: 6),
+                      itemBuilder: (_, i) => SizedBox(width: 104, child: _brandCard(items[i])),
                     ),
                   ),
                 ]);
