@@ -1271,11 +1271,9 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     if (p.perServing) {
                       chips = _servingChips;
                     } else if (_itemMode && p.servingName != null) {
-                      final n = p.servingName!;
-                      chips = [
-                        ('1 $n', '1'), ('2 ${n}s', '2'), ('3 ${n}s', '3'),
-                        ('4 ${n}s', '4'), ('5 ${n}s', '5'), ('6 ${n}s', '6'),
-                        ('8 ${n}s', '8'), ('10 ${n}s', '10'),
+                      chips = const [
+                        ('1', '1'), ('2', '2'), ('3', '3'), ('4', '4'),
+                        ('5', '5'), ('6', '6'), ('8', '8'), ('10', '10'),
                       ];
                     } else if (p.servingGrams != null) {
                       final sg = p.servingGrams!;
