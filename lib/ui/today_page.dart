@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
+import '../core/calendar.dart';
 import '../core/calories.dart';
 import '../core/flashcard.dart';
 import '../core/habit_stats.dart';
+import '../core/local_event.dart';
 import '../core/models.dart';
 import '../core/study.dart';
 import '../core/suggest.dart';
@@ -274,6 +276,8 @@ class _TodayPageState extends State<TodayPage> {
                 const SizedBox(height: 28),
                 _WeekStrip(state: s, viewDate: _viewDate),
                 const SizedBox(height: 20),
+                _EventsCard(state: s),
+                const SizedBox(height: 20),
                 _GymCard(state: s),
                 const SizedBox(height: 20),
                 _StudyTimerCard(state: s),
@@ -293,6 +297,8 @@ class _TodayPageState extends State<TodayPage> {
             padding: const EdgeInsets.fromLTRB(8, 28, 28, 40),
             children: [
               _WeekStrip(state: s, viewDate: _viewDate),
+              const SizedBox(height: 20),
+              _EventsCard(state: s),
               const SizedBox(height: 20),
               _GymCard(state: s),
               const SizedBox(height: 20),
@@ -1690,6 +1696,129 @@ class _CalorieBudgetCard extends StatelessWidget {
   }
 }
 
+// ── Events card ──────────────────────────────────────────────────────────────
+
+class _EventsCard extends StatelessWidget {
+  const _EventsCard({required this.state});
+  final AppState state;
+
+  static String _fmt(DateTime d) =>
+      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  static String _dayLabel(DateTime d) {
+    const mo = ['Jan','Feb','Mar','Apr','May','Jun',
+                 'Jul','Aug','Sep','Oct','Nov','Dec'];
+    return '${d.day} ${mo[d.month - 1]}';
+  }
+
+  List<CalendarEvent> _eventsForDay(DateTime day) {
+    final lo = DateTime(day.year, day.month, day.day);
+    final hi = lo.add(const Duration(days: 1));
+    return state.allEvents.where((e) {
+      final s = e.start.toLocal();
+      final en = (e.end ?? e.start.add(const Duration(hours: 1))).toLocal();
+      return s.isBefore(hi) && en.isAfter(lo);
+    }).toList()
+      ..sort((a, b) {
+        if (a.allDay && !b.allDay) return -1;
+        if (!a.allDay && b.allDay) return 1;
+        return a.start.compareTo(b.start);
+      });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final tomorrow = today.add(const Duration(days: 1));
+    final todayEvents = _eventsForDay(today);
+    final showTomorrow = now.hour >= 18;
+    final tomorrowEvents = showTomorrow ? _eventsForDay(tomorrow) : <CalendarEvent>[];
+
+    if (todayEvents.isEmpty && tomorrowEvents.isEmpty) return const SizedBox.shrink();
+
+    // deadline color lookup
+    Color _dlColor(CalendarEvent e) {
+      if (e.calendarId != 'local') return const Color(0xFFE25C5C);
+      final l = state.localEvents.where((x) => x.id == e.uid).firstOrNull;
+      return l?.color != null ? Color(l!.color!) : const Color(0xFFE25C5C);
+    }
+
+    Widget _eventRow(CalendarEvent e, {bool dim = false}) {
+      final isDeadline = e.calendarId == 'local' &&
+          (state.localEvents.where((x) => x.id == e.uid).firstOrNull?.isDeadline ?? false);
+      final color = isDeadline ? _dlColor(e) : Palette.accent;
+      final timeStr = e.allDay
+          ? (isDeadline ? 'deadline' : 'all-day')
+          : _fmt(e.start.toLocal());
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 5),
+        child: Row(children: [
+          if (isDeadline)
+            Icon(Icons.flag, size: 13, color: color)
+          else
+            Container(width: 3, height: 24, decoration: BoxDecoration(
+              color: dim ? color.withValues(alpha: 0.5) : color,
+              borderRadius: BorderRadius.circular(2))),
+          SizedBox(width: isDeadline ? 6 : 8),
+          SizedBox(
+            width: 38,
+            child: Text(timeStr,
+                style: TextStyle(fontSize: 10,
+                    color: dim ? Palette.muted.withValues(alpha: 0.6) : Palette.muted)),
+          ),
+          Expanded(child: Text(
+            e.title.startsWith('⚑ ') ? e.title.substring(2) : e.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: 12,
+                color: dim ? Palette.text.withValues(alpha: 0.5) : Palette.text),
+          )),
+        ]),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Palette.panel,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Palette.line),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.calendar_today_outlined, size: 13, color: Palette.muted),
+          const SizedBox(width: 6),
+          Text('TODAY — ${_dayLabel(today).toUpperCase()}',
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
+                  color: Palette.muted, letterSpacing: 0.8)),
+        ]),
+        const SizedBox(height: 10),
+        if (todayEvents.isEmpty)
+          const Text('Nothing scheduled', style: TextStyle(fontSize: 12, color: Palette.muted))
+        else
+          for (final e in todayEvents) _eventRow(e),
+        if (tomorrowEvents.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Divider(height: 1, color: Palette.line),
+          ),
+          Row(children: [
+            const Icon(Icons.arrow_forward, size: 11, color: Palette.muted),
+            const SizedBox(width: 5),
+            Text('TOMORROW — ${_dayLabel(tomorrow).toUpperCase()}',
+                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600,
+                    color: Palette.muted, letterSpacing: 0.8)),
+          ]),
+          const SizedBox(height: 8),
+          for (final e in tomorrowEvents) _eventRow(e, dim: true),
+        ],
+      ]),
+    );
+  }
+}
+
 // ── Focus panel ──────────────────────────────────────────────────────────────
 
 class _FocusPanel extends StatelessWidget {
@@ -1801,6 +1930,28 @@ class _FocusPanel extends StatelessWidget {
         text: '$unticked habit${unticked == 1 ? '' : 's'} left to tick',
         color: Palette.accent,
         priority: 11,
+      ));
+    }
+
+    // Deadlines: today, tomorrow, within 3 days
+    final deadlines = s.localEvents
+        .where((e) => e.isDeadline)
+        .toList();
+    for (final d in deadlines) {
+      final dl = DateTime(d.start.year, d.start.month, d.start.day);
+      final daysUntil = dl.difference(DateTime(now.year, now.month, now.day)).inDays;
+      if (daysUntil < 0) continue; // past
+      String label;
+      int prio;
+      if (daysUntil == 0) { label = 'Deadline today: ${d.title}'; prio = 15; }
+      else if (daysUntil == 1) { label = 'Deadline tomorrow: ${d.title}'; prio = 12; }
+      else if (daysUntil <= 3) { label = '${d.title} due in $daysUntil days'; prio = 7; }
+      else continue;
+      items.add(_FocusData(
+        icon: Icons.flag,
+        text: label,
+        color: d.color != null ? Color(d.color!) : const Color(0xFFE25C5C),
+        priority: prio,
       ));
     }
 

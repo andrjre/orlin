@@ -206,6 +206,75 @@ class _CalendarPageState extends State<CalendarPage> {
     Navigator.pop(ctx);
   }
 
+  Future<void> _showDeadlineDialog({DateTime? initial}) async {
+    final titleCtrl = TextEditingController();
+    var date = initial ?? DateTime.now();
+    Color pickedColor = const Color(0xFFE25C5C); // red default for deadlines
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('New deadline'),
+          content: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(labelText: 'Title', isDense: true),
+                  onSubmitted: (_) => _saveDeadline(ctx, titleCtrl, date, pickedColor),
+                ),
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.calendar_today, size: 15),
+                  label: Text(_fmtDate(date)),
+                  onPressed: () async {
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: date,
+                      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+                      lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
+                    );
+                    if (picked != null) setS(() => date = picked);
+                  },
+                ),
+                const SizedBox(height: 10),
+                _ColorRow(selected: pickedColor, onSelect: (c) => setS(() => pickedColor = c)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
+            OutlinedButton(
+              onPressed: () => _saveDeadline(ctx, titleCtrl, date, pickedColor),
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+    titleCtrl.dispose();
+  }
+
+  void _saveDeadline(BuildContext ctx, TextEditingController titleCtrl, DateTime date, Color color) {
+    final title = titleCtrl.text.trim();
+    if (title.isEmpty) return;
+    final d = DateTime(date.year, date.month, date.day);
+    widget.state.createLocalEvent(LocalEvent(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      title: title,
+      start: d,
+      color: color.toARGB32(),
+      isDeadline: true,
+    ));
+    Navigator.pop(ctx);
+  }
+
   Future<void> _showEditDialog(CalendarEvent event) async {
     final local = widget.state.localEvents.firstWhere((e) => e.id == event.uid);
     final titleCtrl = TextEditingController(text: local.title);
@@ -436,6 +505,12 @@ class _CalendarPageState extends State<CalendarPage> {
                 const Text('Add calendars in Settings.',
                     style: TextStyle(fontSize: 11, color: Palette.muted)),
               const Spacer(),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.flag_outlined, size: 16),
+                label: const Text('Deadline'),
+                onPressed: () => _showDeadlineDialog(),
+              ),
+              const SizedBox(width: 8),
               OutlinedButton(
                 onPressed: () {
                   setState(() => _weekStart = _monday(now));

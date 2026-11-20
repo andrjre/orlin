@@ -8,6 +8,7 @@ class LocalEvent {
     this.end,
     this.note = '',
     this.color,
+    this.isDeadline = false,
   });
 
   final String id;
@@ -16,14 +17,15 @@ class LocalEvent {
   DateTime? end;
   String note;
   int? color; // ARGB int, null = use calendar default
+  bool isDeadline;
 
   CalendarEvent toCalendarEvent() => CalendarEvent(
         uid: id,
-        title: title,
+        title: isDeadline ? '⚑ $title' : title,
         start: start,
         end: end,
         description: note.isEmpty ? null : note,
-        allDay: false,
+        allDay: isDeadline,
         calendarName: '',
         calendarId: 'local',
       );
@@ -35,6 +37,7 @@ class LocalEvent {
         if (end != null) 'end': end!.toIso8601String(),
         if (note.isNotEmpty) 'note': note,
         if (color != null) 'color': color,
+        if (isDeadline) 'isDeadline': true,
       };
 
   factory LocalEvent.fromJson(Map<String, dynamic> j) => LocalEvent(
@@ -44,5 +47,6 @@ class LocalEvent {
         end: j['end'] != null ? DateTime.parse(j['end'] as String) : null,
         note: (j['note'] as String?) ?? '',
         color: j['color'] as int?,
+        isDeadline: (j['isDeadline'] as bool?) ?? false,
       );
 }
