@@ -876,6 +876,24 @@ class _StudyViewState extends State<_StudyView> {
           if (_idx > 0) _MiniStats(counts: _counts),
           const Spacer(),
           if (_idx < _queue.length) ...[
+            // Source note badge
+            () {
+              final noteTag = card.tags
+                  .where((t) => t.startsWith('note:'))
+                  .map((t) => t.substring(5))
+                  .firstOrNull;
+              if (noteTag == null) return const SizedBox.shrink();
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                margin: const EdgeInsets.only(right: 10),
+                decoration: BoxDecoration(
+                  color: Palette.line,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(noteTag,
+                    style: const TextStyle(fontSize: 10, color: Palette.muted)),
+              );
+            }(),
             IconButton(
               icon: const Icon(Icons.edit_outlined, size: 16, color: Palette.muted),
               padding: EdgeInsets.zero, constraints: const BoxConstraints(),

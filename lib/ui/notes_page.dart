@@ -510,13 +510,12 @@ end try''']);
         left: left,
         top: top,
         child: _FloatingFmtBar(
-          onBold:       () { _wrapSel('**', '**'); _removeOverlay(); },
-          onItalic:     () { _wrapSel('*', '*');   _removeOverlay(); },
-          onUnderline:  () { _wrapSel('<u>', '</u>'); _removeOverlay(); },
-          onH:          (n) { _setHeading(n); },
-          onCode:       () { _wrapSelCode(); _removeOverlay(); },
-          onKeyword:    () { _addKeyword(); _removeOverlay(); },
-          onFlashcard:  () { _makeFlashcard(); _removeOverlay(); },
+          onBold:    () { _wrapSel('**', '**'); _removeOverlay(); },
+          onItalic:  () { _wrapSel('*', '*');   _removeOverlay(); },
+          onUnderline: () { _wrapSel('<u>', '</u>'); _removeOverlay(); },
+          onH:       (n) { _setHeading(n); },
+          onCode:    () { _wrapSelCode(); _removeOverlay(); },
+          onKeyword: () { _addKeyword(); _removeOverlay(); },
         ),
       ),
     );
@@ -1086,63 +1085,6 @@ end try''';
     }
   }
 
-  void _makeFlashcard() {
-    final ac = _activeCtrl;
-    final sel = ac.selection;
-    if (!sel.isValid || sel.isCollapsed) return;
-    final front = ac.text.substring(sel.start, sel.end).trim();
-    if (front.isEmpty) return;
-
-    final frontCtrl = TextEditingController(text: front);
-    final backCtrl  = TextEditingController();
-    final decks = widget.state.flashcardDecks.toList()..sort();
-
-    showDialog<void>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('New flashcard'),
-        content: SizedBox(
-          width: 440,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(
-              controller: frontCtrl,
-              maxLines: 3, minLines: 1,
-              decoration: const InputDecoration(labelText: 'Front', border: OutlineInputBorder()),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: backCtrl,
-              autofocus: true,
-              maxLines: 3, minLines: 1,
-              decoration: const InputDecoration(labelText: 'Back (answer)', border: OutlineInputBorder()),
-              onSubmitted: (_) async {
-                final f = frontCtrl.text.trim();
-                final b = backCtrl.text.trim();
-                if (f.isNotEmpty && b.isNotEmpty) {
-                  await widget.state.addFlashcard(f, b, [], deck: '');
-                  if (mounted) Navigator.pop(context);
-                }
-              },
-            ),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              final f = frontCtrl.text.trim();
-              final b = backCtrl.text.trim();
-              if (f.isEmpty || b.isEmpty) return;
-              await widget.state.addFlashcard(f, b, [], deck: '');
-              if (mounted) Navigator.pop(context);
-            },
-            child: const Text('Add card'),
-          ),
-        ],
-      ),
-    ).then((_) { frontCtrl.dispose(); backCtrl.dispose(); });
-  }
-
   void _addKeyword() {
     final ac = _activeCtrl;
     var sel = ac.selection;
@@ -1213,17 +1155,20 @@ end try''';
     final ctxStart = (kwStart - 60).clamp(0, text.length);
     final ctxEnd   = (kwEnd   + 60).clamp(0, text.length);
     final ctxStr   = text.substring(ctxStart, ctxEnd).replaceAll('\n', ' ');
-    widget.state.addKeyword(word, context: ctxStr, noteId: n.id);
+    widget.state.addKeyword(word, context: ctxStr, noteId: n.id, noteTitle: n.title);
 
-    // Wrap in <kw>...</kw>, removing any surrounding backticks.
-    final replacement = '<kw>$word</kw>';
-    final newText = text.replaceRange(kwStart, kwEnd, replacement);
-    ac.value = TextEditingValue(
-      text: newText,
-      selection: TextSelection.collapsed(offset: kwStart + replacement.length),
-    );
-    _bodyEditorKey.currentState?.syncFromCtrl(ac);
-    _scheduleSave();
+    // For short selections wrap in <kw>...</kw>; for long ones (paragraphs/sentences)
+    // just add to the keyword list without cluttering the note text.
+    if (word.length <= 80) {
+      final replacement = '<kw>$word</kw>';
+      final newText = text.replaceRange(kwStart, kwEnd, replacement);
+      ac.value = TextEditingValue(
+        text: newText,
+        selection: TextSelection.collapsed(offset: kwStart + replacement.length),
+      );
+      _bodyEditorKey.currentState?.syncFromCtrl(ac);
+      _scheduleSave();
+    }
   }
 
   void _buildFolderWidgets(
@@ -1689,7 +1634,6 @@ class _FloatingFmtBar extends StatelessWidget {
   const _FloatingFmtBar({
     required this.onBold, required this.onItalic, required this.onUnderline,
     required this.onH, required this.onCode, required this.onKeyword,
-    required this.onFlashcard,
   });
   final VoidCallback onBold;
   final VoidCallback onItalic;
@@ -1697,7 +1641,6 @@ class _FloatingFmtBar extends StatelessWidget {
   final void Function(int level) onH;
   final VoidCallback onCode;
   final VoidCallback onKeyword;
-  final VoidCallback onFlashcard;
 
   @override
   Widget build(BuildContext context) {
@@ -1723,7 +1666,6 @@ class _FloatingFmtBar extends StatelessWidget {
           _divider(),
           _FBtn(icon: Icons.code, label: '</>',  tip: 'Code (⌘E)',        onTap: onCode),
           _FBtn(icon: Icons.label_outline, label: 'Tag', tip: 'Keyword (⌘K)', onTap: onKeyword),
-          _FBtn(icon: Icons.style_outlined, label: 'Card', tip: 'Make flashcard', onTap: onFlashcard),
         ]),
       ),
     );
@@ -2310,6 +2252,7 @@ class _KeywordsSection extends StatefulWidget {
 
 class _KeywordsSectionState extends State<_KeywordsSection> {
   String? _editingId;
+  String _editingDeck = '';
   final _defCtrl = TextEditingController();
 
   @override
@@ -2359,12 +2302,15 @@ class _KeywordsSectionState extends State<_KeywordsSection> {
                 keyword: kws[i],
                 editing: _editingId == kws[i].id,
                 defCtrl: _defCtrl,
+                deckValue: _editingId == kws[i].id ? _editingDeck : kws[i].deck,
+                decks: widget.state.flashcardDecks,
                 onEdit: () {
                   _defCtrl.text = kws[i].definition ?? '';
-                  setState(() => _editingId = kws[i].id);
+                  setState(() { _editingId = kws[i].id; _editingDeck = kws[i].deck; });
                 },
+                onDeckChanged: (d) => setState(() => _editingDeck = d),
                 onSave: () {
-                  widget.state.setDefinition(kws[i], _defCtrl.text);
+                  widget.state.setDefinition(kws[i], _defCtrl.text, deck: _editingDeck);
                   setState(() => _editingId = null);
                 },
                 onCancel: () => setState(() => _editingId = null),
@@ -2391,7 +2337,10 @@ class _KeywordRow extends StatelessWidget {
     required this.keyword,
     required this.editing,
     required this.defCtrl,
+    required this.deckValue,
+    required this.decks,
     required this.onEdit,
+    required this.onDeckChanged,
     required this.onSave,
     required this.onCancel,
     required this.onDelete,
@@ -2400,7 +2349,10 @@ class _KeywordRow extends StatelessWidget {
   final Keyword keyword;
   final bool editing;
   final TextEditingController defCtrl;
+  final String deckValue;
+  final List<String> decks;
   final VoidCallback onEdit;
+  final ValueChanged<String> onDeckChanged;
   final VoidCallback onSave;
   final VoidCallback onCancel;
   final VoidCallback onDelete;
@@ -2426,10 +2378,20 @@ class _KeywordRow extends StatelessWidget {
                 Text(keyword.word,
                     style: const TextStyle(
                         fontSize: 12, fontWeight: FontWeight.w600)),
-                if (!editing && keyword.definition != null)
-                  Text(keyword.definition!,
-                      style: const TextStyle(fontSize: 11, color: Palette.muted)),
-                if (editing)
+                if (!editing) ...[
+                  if (keyword.definition != null)
+                    Text(keyword.definition!,
+                        style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                  if (keyword.noteTitle != null || keyword.deck.isNotEmpty)
+                    Text(
+                      [
+                        if (keyword.deck.isNotEmpty) keyword.deck,
+                        if (keyword.noteTitle != null) '← ${keyword.noteTitle}',
+                      ].join('  '),
+                      style: const TextStyle(fontSize: 10, color: Palette.muted),
+                    ),
+                ],
+                if (editing) ...[
                   Row(
                     children: [
                       Expanded(
@@ -2458,6 +2420,24 @@ class _KeywordRow extends StatelessWidget {
                                   fontSize: 11, color: Palette.muted))),
                     ],
                   ),
+                  if (decks.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: DropdownButton<String>(
+                        value: decks.contains(deckValue) ? deckValue : null,
+                        hint: const Text('No deck', style: TextStyle(fontSize: 11)),
+                        style: const TextStyle(fontSize: 11, color: Palette.text),
+                        isDense: true,
+                        underline: const SizedBox(),
+                        items: [
+                          const DropdownMenuItem(value: '', child: Text('No deck')),
+                          for (final d in decks)
+                            DropdownMenuItem(value: d, child: Text(d)),
+                        ],
+                        onChanged: (v) => onDeckChanged(v ?? ''),
+                      ),
+                    ),
+                ],
               ],
             ),
           ),

@@ -978,12 +978,13 @@ class AppState extends ChangeNotifier {
 
   // ---------------------------------------------------------------- keywords / flashcards
 
-  Future<Keyword> addKeyword(String word, {String? context, String? noteId}) async {
+  Future<Keyword> addKeyword(String word, {String? context, String? noteId, String? noteTitle}) async {
     final k = Keyword(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       word: word.trim(),
       context: context,
       noteId: noteId,
+      noteTitle: noteTitle,
     );
     keywords.add(k);
     await store.saveKeywords(keywords);
@@ -991,8 +992,9 @@ class AppState extends ChangeNotifier {
     return k;
   }
 
-  Future<void> setDefinition(Keyword k, String definition) async {
+  Future<void> setDefinition(Keyword k, String definition, {String? deck}) async {
     k.definition = definition.trim().isEmpty ? null : definition.trim();
+    if (deck != null) k.deck = deck;
     await store.saveKeywords(keywords);
     // Keep ankiCards in sync: add/update/remove the keyword-sourced card.
     final cardId = 'kw_${k.id}';
@@ -1000,8 +1002,13 @@ class AppState extends ChangeNotifier {
       final idx = ankiCards.indexWhere((c) => c.id == cardId);
       if (idx >= 0) {
         ankiCards[idx].back = k.definition!;
+        ankiCards[idx].deck = k.deck;
       } else {
-        ankiCards.add(Flashcard(id: cardId, front: k.word, back: k.definition!, source: 'keyword'));
+        ankiCards.add(Flashcard(
+          id: cardId, front: k.word, back: k.definition!,
+          source: 'keyword', deck: k.deck,
+          tags: k.noteTitle != null ? ['note:${k.noteTitle}'] : [],
+        ));
       }
     } else {
       ankiCards.removeWhere((c) => c.id == cardId);
