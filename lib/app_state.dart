@@ -739,7 +739,8 @@ class AppState extends ChangeNotifier {
 
   Future<void> updateResellingEntry(TrackerRow updated) async {
     // Force sheetRow=0 so it's always treated as app-managed after promotion.
-    final promoted = TrackerRow.fromJson(updated.toJson());
+    // Use copyWith instead of fromJson(toJson()) to preserve in-memory picture bytes.
+    final promoted = updated.copyWith(sheetRow: 0);
     final idx = appEntries.indexWhere((r) => r.name == promoted.name);
     if (idx >= 0) {
       appEntries[idx] = promoted;

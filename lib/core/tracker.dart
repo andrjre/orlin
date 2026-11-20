@@ -66,11 +66,12 @@ class TrackerRow {
   bool get isAppEntry => sheetRow == 0;
 
   TrackerRow copyWith({
+    int? sheetRow,
     String? name, String? status, DateTime? putUp, DateTime? sold,
     double? bought, double? price, double? profit, String? platform,
     Object? picturePath = _sentinel,
   }) => TrackerRow(
-    sheetRow: sheetRow,
+    sheetRow: sheetRow ?? this.sheetRow,
     name: name ?? this.name,
     status: status ?? this.status,
     putUp: putUp ?? this.putUp,
