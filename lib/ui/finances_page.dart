@@ -6,6 +6,7 @@ import '../core/calendar.dart';
 import '../core/finance.dart';
 import '../core/models.dart';
 import '../core/tracker.dart';
+import 'liyals_page.dart';
 import 'theme.dart';
 
 class FinancesPage extends StatefulWidget {
@@ -17,6 +18,7 @@ class FinancesPage extends StatefulWidget {
 }
 
 class _FinancesPageState extends State<FinancesPage> {
+  int _tab = 0; // 0 = Finance, 1 = Reselling
   DateTime _month = _firstOfMonth(DateTime.now());
 
   static DateTime _firstOfMonth(DateTime d) =>
@@ -99,6 +101,30 @@ class _FinancesPageState extends State<FinancesPage> {
 
   @override
   Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Tab switcher
+        Padding(
+          padding: const EdgeInsets.fromLTRB(28, 16, 28, 0),
+          child: Row(children: [
+            _TabChip(label: 'Finance',   selected: _tab == 0, onTap: () => setState(() => _tab = 0)),
+            const SizedBox(width: 8),
+            _TabChip(label: 'Reselling', selected: _tab == 1, onTap: () {
+              setState(() => _tab = 1);
+              widget.state.refreshLiyals();
+            }),
+          ]),
+        ),
+        const Divider(height: 17, color: Palette.line),
+        Expanded(child: _tab == 1
+            ? LiyalsPage(state: widget.state)
+            : _financeBody()),
+      ],
+    );
+  }
+
+  Widget _financeBody() {
     return ListenableBuilder(
       listenable: widget.state,
       builder: (context, _) {
@@ -170,6 +196,33 @@ class _FinancesPageState extends State<FinancesPage> {
       },
     );
   }
+}
+
+// ── tab chip ─────────────────────────────────────────────────────────────────
+
+class _TabChip extends StatelessWidget {
+  const _TabChip({required this.label, required this.selected, required this.onTap});
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: selected ? Palette.accent.withValues(alpha: 0.15) : Colors.transparent,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: selected ? Palette.accent : Palette.line),
+      ),
+      child: Text(label, style: TextStyle(
+        fontSize: 13, fontWeight: FontWeight.w600,
+        color: selected ? Palette.accent : Palette.muted,
+      )),
+    ),
+  );
 }
 
 // ── rate field ────────────────────────────────────────────────────────────────

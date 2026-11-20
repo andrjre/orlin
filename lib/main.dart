@@ -12,7 +12,6 @@ import 'ui/exercise_page.dart';
 import 'ui/finances_page.dart';
 import 'ui/flashcards_page.dart';
 import 'ui/habits_page.dart';
-import 'ui/liyals_page.dart';
 import 'ui/notes_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/theme.dart';
@@ -232,7 +231,6 @@ class _ShellState extends State<Shell> {
     (Icons.notes_outlined, 'Notes'),
     (Icons.style_outlined, 'Cards'),
     (Icons.calendar_today_outlined, 'Calendar'),
-    (Icons.checkroom, 'Reselling'),
     (Icons.account_balance_wallet_outlined, 'Finances'),
   ];
 
@@ -251,10 +249,7 @@ class _ShellState extends State<Shell> {
                 children: [
                   _SideNav(
                     index: index,
-                    onSelect: (i) {
-                      setState(() => index = i);
-                      if (i == 6) widget.state.refreshLiyals();
-                    },
+                    onSelect: (i) => setState(() => index = i),
                     dests: _mainDests,
                     settingsIndex: settingsIndex,
                   ),
@@ -298,7 +293,6 @@ class _ShellState extends State<Shell> {
         ),
         FlashcardsPage(state: s),
         CalendarPage(state: s),
-        LiyalsPage(state: s),
         FinancesPage(state: s),
         SettingsPage(state: s),
       ],

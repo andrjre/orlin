@@ -160,6 +160,10 @@ class _TodayPageState extends State<TodayPage> {
                       )
                     : const SizedBox.shrink(key: ValueKey('open')),
               ),
+              if (_isToday) ...[
+                const SizedBox(height: 28),
+                _FocusPanel(state: s),
+              ],
               const SizedBox(height: 28),
               SectionTitle(
                 'Habits',
@@ -1681,6 +1685,156 @@ class _CalorieBudgetCard extends StatelessWidget {
               : '$remaining kcal remaining',
           style: TextStyle(fontSize: 11, color: over ? red : Palette.muted),
         ),
+      ]),
+    );
+  }
+}
+
+// ── Focus panel ──────────────────────────────────────────────────────────────
+
+class _FocusPanel extends StatelessWidget {
+  const _FocusPanel({required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _buildItems();
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('FOCUS', style: TextStyle(
+            fontSize: 11, fontWeight: FontWeight.w700,
+            color: Palette.muted, letterSpacing: 1.2)),
+        const SizedBox(height: 8),
+        for (final item in items) ...[
+          _FocusRow(item: item),
+          const SizedBox(height: 6),
+        ],
+      ],
+    );
+  }
+
+  List<_FocusData> _buildItems() {
+    final s = state;
+    final todayKey = ymd(DateTime.now());
+    final now = DateTime.now();
+    final items = <_FocusData>[];
+
+    // Flashcards due
+    final dueCards = s.ankiCards.where((c) => c.isDue && !c.suspended).length;
+    if (dueCards > 0) {
+      items.add(_FocusData(
+        icon: Icons.style_outlined,
+        text: '$dueCards flashcard${dueCards == 1 ? '' : 's'} due',
+        color: Palette.accent,
+        priority: dueCards > 10 ? 10 : dueCards,
+      ));
+    }
+
+    // Gym: days since last session
+    final sortedGym = [...s.gym]..sort((a, b) => b.date.compareTo(a.date));
+    final lastSession = sortedGym.isNotEmpty ? sortedGym.first : null;
+    final daysSince = lastSession != null
+        ? DateTime.now().difference(DateTime.parse(lastSession.date)).inDays
+        : null;
+    if (daysSince != null && daysSince >= 3) {
+      items.add(_FocusData(
+        icon: Icons.fitness_center,
+        text: daysSince >= 7
+            ? 'No gym in $daysSince days — time to go'
+            : 'Last trained $daysSince days ago',
+        color: daysSince >= 5 ? const Color(0xFFFF8C00) : Palette.muted,
+        priority: daysSince >= 7 ? 9 : daysSince >= 5 ? 6 : 2,
+      ));
+    }
+
+    // Food: nothing logged today
+    final foodToday = s.foodLog.where((e) => e.date == todayKey).toList();
+    if (foodToday.isEmpty && now.hour >= 10) {
+      items.add(_FocusData(
+        icon: Icons.restaurant_outlined,
+        text: "No food logged today",
+        color: Palette.muted,
+        priority: now.hour >= 14 ? 7 : 3,
+      ));
+    }
+
+    // Protein: under goal past midday
+    if (foodToday.isNotEmpty && now.hour >= 13) {
+      final tp = foodToday.fold<double>(0, (sum, e) => sum + (e.totalProtein ?? 0));
+      final hs = s.healthSettings;
+      final latestKg = s.weightEntries.isNotEmpty
+          ? (s.weightEntries..sort((a, b) => a.date.compareTo(b.date))).last.kg
+          : null;
+      final proteinTarget = (hs.proteinTarget ?? (latestKg != null ? latestKg * 2.0 : null))?.toDouble();
+      if (proteinTarget != null && tp < proteinTarget * 0.4) {
+        items.add(_FocusData(
+          icon: Icons.set_meal_outlined,
+          text: '${(proteinTarget - tp).round()}g protein still to hit',
+          color: const Color(0xFF4FC3F7),
+          priority: 8,
+        ));
+      }
+    }
+
+    // Water: under 1L past midday
+    final waterMl = s.waterLog[todayKey] ?? 0;
+    if (waterMl < 1000 && now.hour >= 13) {
+      items.add(_FocusData(
+        icon: Icons.water_drop_outlined,
+        text: waterMl == 0
+            ? 'No water logged today'
+            : 'Only ${waterMl}ml water — keep drinking',
+        color: const Color(0xFF64B5F6),
+        priority: waterMl == 0 ? 5 : 3,
+      ));
+    }
+
+    // Habits: unticked streak-critical habits
+    final unticked = s.todayHabits
+        .where((h) => !isDone(h, s.entryOn(h, todayKey)))
+        .length;
+    if (unticked > 0 && now.hour >= 20) {
+      items.add(_FocusData(
+        icon: Icons.grid_view_rounded,
+        text: '$unticked habit${unticked == 1 ? '' : 's'} left to tick',
+        color: Palette.accent,
+        priority: 11,
+      ));
+    }
+
+    items.sort((a, b) => b.priority - a.priority);
+    return items.take(4).toList();
+  }
+}
+
+class _FocusData {
+  const _FocusData({required this.icon, required this.text, required this.color, required this.priority});
+  final IconData icon;
+  final String text;
+  final Color color;
+  final int priority;
+}
+
+class _FocusRow extends StatelessWidget {
+  const _FocusRow({required this.item});
+  final _FocusData item;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: Palette.panel,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: item.color.withValues(alpha: 0.25)),
+      ),
+      child: Row(children: [
+        Icon(item.icon, size: 15, color: item.color),
+        const SizedBox(width: 10),
+        Expanded(child: Text(item.text,
+            style: TextStyle(fontSize: 13, color: item.color == Palette.muted ? Palette.text : item.color))),
       ]),
     );
   }
