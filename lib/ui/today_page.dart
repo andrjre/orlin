@@ -73,12 +73,15 @@ class _TodayPageState extends State<TodayPage> {
 
     return LayoutBuilder(builder: (context, constraints) {
       final wide = constraints.maxWidth >= 820;
+      final narrow = constraints.maxWidth < 480;
       return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(32, 28, 20, 40),
+            padding: narrow
+                ? const EdgeInsets.fromLTRB(16, 20, 16, 40)
+                : const EdgeInsets.fromLTRB(32, 28, 20, 40),
             children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
@@ -263,11 +266,46 @@ class _TodayPageState extends State<TodayPage> {
                 },
               ),
               const SizedBox(height: 12),
-              for (final t in s.todayTasks)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: _TaskTile(key: ValueKey(t.id), task: t, state: s),
-                ),
+              () {
+                final allTasks = s.todayTasks;
+                final undone = allTasks.where((t) => !t.done).toList();
+                final done   = allTasks.where((t) =>  t.done).toList();
+                return Column(children: [
+                  if (undone.isNotEmpty)
+                    ReorderableListView(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      buildDefaultDragHandles: false,
+                      onReorder: (o, n) => s.reorderTasks(o, n),
+                      children: [
+                        for (var i = 0; i < undone.length; i++)
+                          Padding(
+                            key: ValueKey(undone[i].id),
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(children: [
+                              ReorderableDragStartListener(
+                                index: i,
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.grab,
+                                  child: const Padding(
+                                    padding: EdgeInsets.fromLTRB(0, 0, 6, 0),
+                                    child: Icon(Icons.drag_handle, size: 18, color: Palette.muted),
+                                  ),
+                                ),
+                              ),
+                              Expanded(child: _TaskTile(task: undone[i], state: s)),
+                            ]),
+                          ),
+                      ],
+                    ),
+                  for (final t in done)
+                    Padding(
+                      key: ValueKey(t.id),
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _TaskTile(task: t, state: s),
+                    ),
+                ]);
+              }(),
               _TaskArchive(state: s),
               if (!wide) ...[
                 const SizedBox(height: 28),

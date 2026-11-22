@@ -127,7 +127,7 @@ class _Header extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           OutlinedButton.icon(
-            onPressed: () => _showAddEntryDialog(context, s),
+            onPressed: () => showAddListingDialog(context, s),
             icon: const Icon(Icons.add, size: 16),
             label: const Text('Add item'),
           ),
@@ -255,7 +255,7 @@ Future<void> _showEditEntryDialog(BuildContext context, AppState state, TrackerR
   nameCtrl.dispose(); boughtCtrl.dispose(); priceCtrl.dispose(); platformCtrl.dispose();
 }
 
-Future<void> _showAddEntryDialog(BuildContext context, AppState state) async {
+Future<void> showAddListingDialog(BuildContext context, AppState state) async {
   final nameCtrl = TextEditingController();
   final boughtCtrl = TextEditingController();
   final platformCtrl = TextEditingController();

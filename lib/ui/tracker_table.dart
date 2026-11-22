@@ -730,6 +730,20 @@ class _AppPic extends StatelessWidget {
   Widget build(BuildContext context) {
     final path = row.picturePath;
     final hasImage = path != null && File(path).existsSync();
+
+    // When promoted from Excel (sheetRow=0 but picture ref still set), fall back
+    // to the Excel in-cell thumbnail until a local picture is chosen.
+    if (!hasImage && row.picture != null) {
+      return GestureDetector(
+        onTap: () => state.pickPictureForEntry(row),
+        child: Tooltip(
+          message: 'Tap to replace with local picture',
+          waitDuration: const Duration(milliseconds: 400),
+          child: _Pic(pics: TrackerPics.of(state), ref: row.picture),
+        ),
+      );
+    }
+
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(

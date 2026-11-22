@@ -60,6 +60,7 @@ class DataStore {
   File get _flashcards => File('$root/data/flashcards.json');
   File get _flashcardDecks => File('$root/data/flashcard_decks.json');
   File get _habitOrder => File('$root/data/habit_order.json');
+  File get _taskOrder  => File('$root/data/task_order.json');
   File get _weight => File('$root/data/weight.json');
   File get _study     => File('$root/data/study_sessions.json');
   File get _paychecks => File('$root/data/paychecks.json');
@@ -90,6 +91,14 @@ class DataStore {
   }
 
   Future<void> saveHabitOrder(List<String> order) => _write(_habitOrder, order);
+
+  Future<List<String>> loadTaskOrder() async {
+    if (!await _taskOrder.exists()) return [];
+    final list = jsonDecode(await _taskOrder.readAsString()) as List;
+    return [for (final s in list) s as String];
+  }
+
+  Future<void> saveTaskOrder(List<String> order) => _write(_taskOrder, order);
 
   Future<List<GymSession>> loadGym() async {
     if (!await _gym.exists()) return [];

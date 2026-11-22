@@ -311,6 +311,7 @@ class AppState extends ChangeNotifier {
 
   // Habit ordering (names in display order; habits not in list keep auto-sort)
   List<String> _habitOrder = [];
+  List<String> _taskOrder  = [];
 
   // Calendar
   List<CalendarEvent> calendarEvents = [];
@@ -333,6 +334,7 @@ class AppState extends ChangeNotifier {
       keywords = await store.loadKeywords();
       localEvents = await store.loadLocalEvents();
       _habitOrder = await store.loadHabitOrder();
+      _taskOrder  = await store.loadTaskOrder();
       ankiCards = await store.loadFlashcards();
       flashcardDecks = await store.loadFlashcardDecks();
       weightEntries = await store.loadWeight();
@@ -378,6 +380,7 @@ class AppState extends ChangeNotifier {
       keywords = await store.loadKeywords();
       localEvents = await store.loadLocalEvents();
       _habitOrder = await store.loadHabitOrder();
+      _taskOrder  = await store.loadTaskOrder();
       ankiCards = await store.loadFlashcards();
       flashcardDecks = await store.loadFlashcardDecks();
       weightEntries = await store.loadWeight();
@@ -555,12 +558,33 @@ class AppState extends ChangeNotifier {
   // ---------------------------------------------------------------- tasks
 
   List<Task> get todayTasks {
-    final t = tasks.where((t) => t.visibleOn(todayKey)).toList()
-      ..sort((a, b) {
-        if (a.done != b.done) return a.done ? 1 : -1;
-        return a.created.compareTo(b.created);
-      });
-    return t;
+    final base = tasks.where((t) => t.visibleOn(todayKey)).toList();
+    final undone = base.where((t) => !t.done).toList();
+    final done   = base.where((t) =>  t.done).toList();
+    // Apply user-defined order to undone tasks; new tasks append at end.
+    if (_taskOrder.isNotEmpty) {
+      final ordered = <Task>[];
+      for (final id in _taskOrder) {
+        final t = undone.firstWhere((x) => x.id == id, orElse: () => Task(id: '', title: '', created: ''));
+        if (t.id.isNotEmpty) ordered.add(t);
+      }
+      for (final t in undone) {
+        if (!_taskOrder.contains(t.id)) ordered.add(t);
+      }
+      return [...ordered, ...done..sort((a, b) => (b.doneOn ?? '').compareTo(a.doneOn ?? ''))];
+    }
+    return [...undone..sort((a, b) => a.created.compareTo(b.created)),
+            ...done..sort((a, b) => (b.doneOn ?? '').compareTo(a.doneOn ?? ''))];
+  }
+
+  Future<void> reorderTasks(int oldIndex, int newIndex) {
+    if (newIndex > oldIndex) newIndex--;
+    final undone = todayTasks.where((t) => !t.done).toList();
+    final item = undone.removeAt(oldIndex);
+    undone.insert(newIndex, item);
+    _taskOrder = undone.map((t) => t.id).toList();
+    notifyListeners();
+    return store.saveTaskOrder(_taskOrder);
   }
 
   Future<void> addTask(String title) async {

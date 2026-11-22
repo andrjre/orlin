@@ -1244,54 +1244,76 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Search row
+          // Search row — collapses Manual/Barcode to icons at narrow widths
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-            child: Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchCtrl,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    hintText: _mealMode
-                        ? 'Add item to meal…'
-                        : _activeMeal != null
-                            ? 'Add to ${_activeMeal == "snack" ? "snacks" : _activeMeal}…'
-                            : 'Search food…',
-                    hintStyle: const TextStyle(fontSize: 13, color: Palette.muted),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.zero,
-                    prefixIcon: _searching
-                        ? const Padding(
-                            padding: EdgeInsets.only(right: 10),
-                            child: SizedBox(width: 16, height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Palette.muted)),
-                          )
-                        : const Icon(Icons.search, size: 18, color: Palette.muted),
-                    prefixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 0),
+            child: LayoutBuilder(builder: (ctx, bc) {
+              final narrow = bc.maxWidth < 380;
+              return Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _searchCtrl,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      hintText: _mealMode
+                          ? 'Add item to meal…'
+                          : _activeMeal != null
+                              ? 'Add to ${_activeMeal == "snack" ? "snacks" : _activeMeal}…'
+                              : 'Search food…',
+                      hintStyle: const TextStyle(fontSize: 13, color: Palette.muted),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                      prefixIcon: _searching
+                          ? const Padding(
+                              padding: EdgeInsets.only(right: 10),
+                              child: SizedBox(width: 16, height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Palette.muted)),
+                            )
+                          : const Icon(Icons.search, size: 18, color: Palette.muted),
+                      prefixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 0),
+                    ),
+                    style: const TextStyle(fontSize: 13),
+                    onChanged: _onSearchChanged,
+                    onSubmitted: (q) { if (q.trim().isNotEmpty) { _debounce?.cancel(); _doSearch(q, _searchLocalWithCustom(q)); } },
                   ),
-                  style: const TextStyle(fontSize: 13),
-                  onChanged: _onSearchChanged,
-                  onSubmitted: (q) { if (q.trim().isNotEmpty) { _debounce?.cancel(); _doSearch(q, _searchLocalWithCustom(q)); } },
                 ),
-              ),
-              const SizedBox(width: 6),
-              TextButton(
-                onPressed: () => setState(() { _manualMode = !_manualMode; _results = []; _pending = null; }),
-                style: TextButton.styleFrom(minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    foregroundColor: _manualMode ? Palette.accent : Palette.muted),
-                child: const Text('Manual', style: TextStyle(fontSize: 12)),
-              ),
-              TextButton(
-                onPressed: () => setState(() { _barcodeMode = !_barcodeMode; _barcodeCtrl.clear(); }),
-                style: TextButton.styleFrom(minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    foregroundColor: _barcodeMode ? Palette.accent : Palette.muted),
-                child: const Text('Barcode', style: TextStyle(fontSize: 12)),
-              ),
-            ]),
+                const SizedBox(width: 4),
+                if (narrow) ...[
+                  IconButton(
+                    onPressed: () => setState(() { _manualMode = !_manualMode; _results = []; _pending = null; }),
+                    icon: Icon(Icons.edit_note, size: 20,
+                        color: _manualMode ? Palette.accent : Palette.muted),
+                    tooltip: 'Manual entry',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  ),
+                  IconButton(
+                    onPressed: () => setState(() { _barcodeMode = !_barcodeMode; _barcodeCtrl.clear(); }),
+                    icon: Icon(Icons.qr_code_scanner, size: 20,
+                        color: _barcodeMode ? Palette.accent : Palette.muted),
+                    tooltip: 'Barcode',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  ),
+                ] else ...[
+                  TextButton(
+                    onPressed: () => setState(() { _manualMode = !_manualMode; _results = []; _pending = null; }),
+                    style: TextButton.styleFrom(minimumSize: const Size(0, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        foregroundColor: _manualMode ? Palette.accent : Palette.muted),
+                    child: const Text('Manual', style: TextStyle(fontSize: 12)),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() { _barcodeMode = !_barcodeMode; _barcodeCtrl.clear(); }),
+                    style: TextButton.styleFrom(minimumSize: const Size(0, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        foregroundColor: _barcodeMode ? Palette.accent : Palette.muted),
+                    child: const Text('Barcode', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ]);
+            }),
           ),
 
           // Brand filter chips

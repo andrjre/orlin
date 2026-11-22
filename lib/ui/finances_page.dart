@@ -189,6 +189,8 @@ class _FinancesPageState extends State<FinancesPage> {
               paychecksTotal: mpays.fold(0.0, (s, p) => s + p.amount),
               liyals: liyals,
               fmtGbp: _fmtGbp,
+              state: s,
+              onViewReselling: () => setState(() { _tab = 1; s.refreshLiyals(); }),
             ),
           ]),
         );
@@ -592,45 +594,73 @@ class _SummaryPanel extends StatelessWidget {
     required this.paychecksTotal,
     required this.liyals,
     required this.fmtGbp,
+    required this.state,
+    required this.onViewReselling,
   });
 
   final double? cexEst;
   final double paychecksTotal;
   final double liyals;
   final String Function(double) fmtGbp;
+  final AppState state;
+  final VoidCallback onViewReselling;
 
   @override
   Widget build(BuildContext context) {
     final hasAny = (cexEst != null && cexEst! > 0) || paychecksTotal > 0 || liyals > 0;
-    if (!hasAny) return const SizedBox.shrink();
-
-    // "Received" = money actually in hand (paychecks + liyals)
+    // Always show if no data yet — we still want the Add listing button
     final received = paychecksTotal + liyals;
-    // Only show CeX estimate when no paycheck logged yet — once paid, shifts are covered
     final showCexPending = cexEst != null && cexEst! > 0 && paychecksTotal == 0;
 
     return GlowPanel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const SectionTitle('Monthly summary'),
-        const SizedBox(height: 12),
-        if (paychecksTotal > 0)
-          _SumRow('Paychecks logged', fmtGbp(paychecksTotal)),
-        if (liyals > 0)
-          _SumRow('Liyals profit', fmtGbp(liyals)),
-        if (received > 0) ...[
-          const SizedBox(height: 6),
-          const Divider(height: 1, color: Palette.line),
-          const SizedBox(height: 6),
-          _SumRow('Total received', fmtGbp(received), bold: true),
-        ],
-        if (showCexPending) ...[
-          const SizedBox(height: 10),
-          _SumRow(
-            'CeX shifts pending',
-            fmtGbp(cexEst!),
-            muted: true,
-            suffix: 'est.',
+        Row(children: [
+          const Expanded(child: SectionTitle('Monthly summary')),
+          TextButton.icon(
+            onPressed: () => showAddListingDialog(context, state),
+            icon: const Icon(Icons.add, size: 14),
+            label: const Text('Add listing', style: TextStyle(fontSize: 12)),
+            style: TextButton.styleFrom(
+              foregroundColor: Palette.accent,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              minimumSize: const Size(0, 28),
+            ),
           ),
+          const SizedBox(width: 4),
+          TextButton(
+            onPressed: onViewReselling,
+            style: TextButton.styleFrom(
+              foregroundColor: Palette.muted,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              minimumSize: const Size(0, 28),
+            ),
+            child: const Text('View all', style: TextStyle(fontSize: 12)),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        if (!hasAny)
+          const Text('No income logged this month.',
+              style: TextStyle(fontSize: 13, color: Palette.muted))
+        else ...[
+          if (paychecksTotal > 0)
+            _SumRow('Paychecks logged', fmtGbp(paychecksTotal)),
+          if (liyals > 0)
+            _SumRow('Liyals profit', fmtGbp(liyals)),
+          if (received > 0) ...[
+            const SizedBox(height: 6),
+            const Divider(height: 1, color: Palette.line),
+            const SizedBox(height: 6),
+            _SumRow('Total received', fmtGbp(received), bold: true),
+          ],
+          if (showCexPending) ...[
+            const SizedBox(height: 10),
+            _SumRow(
+              'CeX shifts pending',
+              fmtGbp(cexEst!),
+              muted: true,
+              suffix: 'est.',
+            ),
+          ],
         ],
       ]),
     );
