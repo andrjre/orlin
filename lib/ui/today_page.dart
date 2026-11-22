@@ -1209,6 +1209,7 @@ class _GymCard extends StatelessWidget {
                 child: Text(
                   '${plan.daysSince} days since last session — time to go!',
                   style: const TextStyle(fontSize: 12, color: warningOrange, fontWeight: FontWeight.w600),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             Text(
