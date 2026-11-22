@@ -930,8 +930,8 @@ class _TaskTile extends StatelessWidget {
                   child: Text('from ${shortDate(parseYmd(t.created))}',
                       style: const TextStyle(fontSize: 10, color: Palette.muted)),
                 ),
-              // Up / down reorder arrows (undone tasks only)
-              if (canMoveUp || canMoveDown) ...[
+              // Up / down reorder arrows (always shown for undone tasks)
+              if (!t.done) ...[
                 _MoveBtn(icon: Icons.keyboard_arrow_up, enabled: canMoveUp, onTap: onMoveUp),
                 _MoveBtn(icon: Icons.keyboard_arrow_down, enabled: canMoveDown, onTap: onMoveDown),
               ],
@@ -1015,10 +1015,12 @@ class _MoveBtn extends StatelessWidget {
     cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
     child: GestureDetector(
       onTap: enabled ? onTap : null,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 4),
-        child: Icon(icon, size: 16,
-            color: enabled ? Palette.muted : Palette.muted.withValues(alpha: 0.2)),
+      child: SizedBox(
+        width: 20, height: 32,
+        child: Center(
+          child: Icon(icon, size: 18,
+              color: enabled ? Palette.text.withValues(alpha: 0.6) : Palette.muted.withValues(alpha: 0.15)),
+        ),
       ),
     ),
   );
@@ -2300,15 +2302,15 @@ class _FocusRow extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color: Palette.panel,
+        color: c.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: c.withValues(alpha: 0.3)),
+        border: Border.all(color: c.withValues(alpha: 0.35)),
       ),
       child: Row(children: [
         Icon(item.icon, size: 15, color: c),
         const SizedBox(width: 10),
         Expanded(child: Text(item.text,
-            style: TextStyle(fontSize: 13, color: c))),
+            style: const TextStyle(fontSize: 13, color: Palette.text))),
       ]),
     );
   }
