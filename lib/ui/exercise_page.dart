@@ -691,6 +691,9 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   final _qtyCtrl       = TextEditingController();
   final _manNameCtrl   = TextEditingController();
   final _manKcalCtrl   = TextEditingController();
+  final _manProtCtrl   = TextEditingController();
+  final _manCarbCtrl   = TextEditingController();
+  final _manFatCtrl    = TextEditingController();
   final _mealNameCtrl  = TextEditingController();
   final _barcodeCtrl   = TextEditingController();
   List<OffProduct> _results = [];
@@ -727,6 +730,9 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     _qtyCtrl.dispose();
     _manNameCtrl.dispose();
     _manKcalCtrl.dispose();
+    _manProtCtrl.dispose();
+    _manCarbCtrl.dispose();
+    _manFatCtrl.dispose();
     _mealNameCtrl.dispose();
     _barcodeCtrl.dispose();
     _kcalTargetCtrl.dispose();
@@ -1015,6 +1021,9 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   }
 
   void _selectProduct(OffProduct p) {
+    _manProtCtrl.clear();
+    _manCarbCtrl.clear();
+    _manFatCtrl.clear();
     setState(() {
       _pending = p;
       _unit = 'g';
@@ -1092,7 +1101,20 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     if (p == null) return;
     final qty = double.tryParse(_qtyCtrl.text.trim());
     if (qty == null || qty <= 0) return;
-    final entry = _buildEntry(p, qty);
+    var entry = _buildEntry(p, qty);
+    // Apply manually-entered macros when the product had none
+    if (p.protein == null) {
+      final prot = double.tryParse(_manProtCtrl.text.trim());
+      final carb = double.tryParse(_manCarbCtrl.text.trim());
+      final fat  = double.tryParse(_manFatCtrl.text.trim());
+      if (prot != null || carb != null || fat != null) {
+        entry = FoodEntry(
+          id: entry.id, date: entry.date, name: entry.name,
+          kcal: entry.kcal, quantity: entry.quantity, unit: entry.unit, meal: entry.meal,
+          protein: prot, carbs: carb, fat: fat,
+        );
+      }
+    }
     // Save OFF items to local custom foods so they appear instantly next time
     if (!p.isLocal) unawaited(widget.state.saveCustomFood(p));
     if (_mealMode) {
@@ -1180,14 +1202,38 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       date: _activeDate,
       name: name, kcal: kcal, quantity: 1.0, unit: 'kcal',
+      protein: double.tryParse(_manProtCtrl.text.trim()),
+      carbs:   double.tryParse(_manCarbCtrl.text.trim()),
+      fat:     double.tryParse(_manFatCtrl.text.trim()),
     );
     if (_mealMode) {
-      setState(() { _mealItems.add(entry); _manNameCtrl.clear(); _manKcalCtrl.clear(); });
+      setState(() {
+        _mealItems.add(entry);
+        _manNameCtrl.clear(); _manKcalCtrl.clear();
+        _manProtCtrl.clear(); _manCarbCtrl.clear(); _manFatCtrl.clear();
+      });
     } else {
       await widget.state.addFoodEntry(entry);
-      setState(() { _manNameCtrl.clear(); _manKcalCtrl.clear(); _manualMode = false; });
+      setState(() {
+        _manNameCtrl.clear(); _manKcalCtrl.clear();
+        _manProtCtrl.clear(); _manCarbCtrl.clear(); _manFatCtrl.clear();
+        _manualMode = false;
+      });
     }
   }
+
+  Widget _macroField(TextEditingController ctrl, String label) => SizedBox(
+    width: 58,
+    child: TextField(
+      controller: ctrl,
+      decoration: InputDecoration(
+        labelText: label, isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      ),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      style: const TextStyle(fontSize: 12),
+    ),
+  );
 
   Widget _searchBox() {
     return Container(
@@ -1732,6 +1778,19 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       child: const Text('×'),
                     ),
                   ]),
+                  // Macro override row: shown when product has no macro data
+                  if (_pending!.protein == null) ...[
+                    const SizedBox(height: 6),
+                    Row(children: [
+                      Text('Macros (optional)  ',
+                          style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                      _macroField(_manProtCtrl, 'P g'),
+                      const SizedBox(width: 6),
+                      _macroField(_manCarbCtrl, 'C g'),
+                      const SizedBox(width: 6),
+                      _macroField(_manFatCtrl, 'F g'),
+                    ]),
+                  ],
                 ],
               ),
             ),
@@ -1742,41 +1801,53 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
             const Divider(height: 1, color: Palette.line),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-              child: Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: _manNameCtrl,
-                    decoration: const InputDecoration(
-                      hintText: 'Food name', isDense: true,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 0, vertical: 6),
-                      border: InputBorder.none,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _manNameCtrl,
+                      decoration: const InputDecoration(
+                        hintText: 'Food name', isDense: true,
+                        contentPadding: EdgeInsets.symmetric(horizontal: 0, vertical: 6),
+                        border: InputBorder.none,
+                      ),
+                      style: const TextStyle(fontSize: 13),
+                      autofocus: true,
+                      onSubmitted: (_) => _addManual(),
                     ),
-                    style: const TextStyle(fontSize: 13),
-                    autofocus: true,
-                    onSubmitted: (_) => _addManual(),
                   ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 80,
-                  child: TextField(
-                    controller: _manKcalCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'kcal', isDense: true,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: 70,
+                    child: TextField(
+                      controller: _manKcalCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'kcal', isDense: true,
+                        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      ),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      onSubmitted: (_) => _addManual(),
+                      style: const TextStyle(fontSize: 13),
                     ),
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    onSubmitted: (_) => _addManual(),
-                    style: const TextStyle(fontSize: 13),
                   ),
-                ),
-                const SizedBox(width: 6),
-                FilledButton(
-                  onPressed: _addManual,
-                  style: FilledButton.styleFrom(minimumSize: const Size(60, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 14)),
-                  child: Text(_mealMode ? 'Add to meal' : 'Add'),
-                ),
+                  const SizedBox(width: 6),
+                  FilledButton(
+                    onPressed: _addManual,
+                    style: FilledButton.styleFrom(minimumSize: const Size(60, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 14)),
+                    child: Text(_mealMode ? 'Add to meal' : 'Add'),
+                  ),
+                ]),
+                const SizedBox(height: 6),
+                Row(children: [
+                  Text('Macros (optional)  ',
+                      style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                  _macroField(_manProtCtrl, 'P g'),
+                  const SizedBox(width: 6),
+                  _macroField(_manCarbCtrl, 'C g'),
+                  const SizedBox(width: 6),
+                  _macroField(_manFatCtrl, 'F g'),
+                ]),
               ]),
             ),
           ],
