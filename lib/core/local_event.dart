@@ -19,13 +19,15 @@ class LocalEvent {
   int? color; // ARGB int, null = use calendar default
   bool isDeadline;
 
+  bool get hasTime => start.hour != 0 || start.minute != 0;
+
   CalendarEvent toCalendarEvent() => CalendarEvent(
         uid: id,
         title: isDeadline ? '⚑ $title' : title,
         start: start,
-        end: end,
+        end: end ?? (isDeadline && hasTime ? start.add(const Duration(minutes: 30)) : null),
         description: note.isEmpty ? null : note,
-        allDay: isDeadline,
+        allDay: isDeadline && !hasTime,
         calendarName: '',
         calendarId: 'local',
       );

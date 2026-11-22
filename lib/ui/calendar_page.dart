@@ -199,7 +199,8 @@ class _CalendarPageState extends State<CalendarPage> {
   Future<void> _showDeadlineDialog({DateTime? initial}) async {
     final titleCtrl = TextEditingController();
     var date = initial ?? DateTime.now();
-    Color pickedColor = const Color(0xFFE25C5C); // red default for deadlines
+    TimeOfDay? time;
+    Color pickedColor = const Color(0xFFE25C5C);
 
     await showDialog<void>(
       context: context,
@@ -216,22 +217,45 @@ class _CalendarPageState extends State<CalendarPage> {
                   controller: titleCtrl,
                   autofocus: true,
                   decoration: const InputDecoration(labelText: 'Title', isDense: true),
-                  onSubmitted: (_) => _saveDeadline(ctx, titleCtrl, date, pickedColor),
+                  onSubmitted: (_) => _saveDeadline(ctx, titleCtrl, date, time, pickedColor),
                 ),
                 const SizedBox(height: 14),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.calendar_today, size: 15),
-                  label: Text(_fmtDate(date)),
-                  onPressed: () async {
-                    final picked = await showDatePicker(
-                      context: ctx,
-                      initialDate: date,
-                      firstDate: DateTime.now().subtract(const Duration(days: 365)),
-                      lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
-                    );
-                    if (picked != null) setS(() => date = picked);
-                  },
-                ),
+                Row(children: [
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.calendar_today, size: 15),
+                    label: Text(_fmtDate(date)),
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: date,
+                        firstDate: DateTime.now().subtract(const Duration(days: 365)),
+                        lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
+                      );
+                      if (picked != null) setS(() => date = picked);
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    icon: Icon(time != null ? Icons.access_time : Icons.add, size: 15),
+                    label: Text(time != null ? time!.format(ctx) : 'Time'),
+                    style: time != null ? OutlinedButton.styleFrom(foregroundColor: Palette.accent) : null,
+                    onPressed: () async {
+                      final picked = await showTimePicker(
+                        context: ctx,
+                        initialTime: time ?? TimeOfDay.now(),
+                      );
+                      if (picked != null) setS(() => time = picked);
+                    },
+                  ),
+                  if (time != null) ...[
+                    const SizedBox(width: 4),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.close, size: 14, color: Palette.muted),
+                      onPressed: () => setS(() => time = null),
+                    ),
+                  ],
+                ]),
                 const SizedBox(height: 10),
                 _ColorRow(selected: pickedColor, onSelect: (c) => setS(() => pickedColor = c)),
               ],
@@ -241,7 +265,7 @@ class _CalendarPageState extends State<CalendarPage> {
             TextButton(onPressed: () => Navigator.pop(ctx),
                 child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
             OutlinedButton(
-              onPressed: () => _saveDeadline(ctx, titleCtrl, date, pickedColor),
+              onPressed: () => _saveDeadline(ctx, titleCtrl, date, time, pickedColor),
               child: const Text('Add'),
             ),
           ],
@@ -251,14 +275,16 @@ class _CalendarPageState extends State<CalendarPage> {
     titleCtrl.dispose();
   }
 
-  void _saveDeadline(BuildContext ctx, TextEditingController titleCtrl, DateTime date, Color color) {
+  void _saveDeadline(BuildContext ctx, TextEditingController titleCtrl, DateTime date, TimeOfDay? time, Color color) {
     final title = titleCtrl.text.trim();
     if (title.isEmpty) return;
-    final d = DateTime(date.year, date.month, date.day);
+    final start = time != null
+        ? DateTime(date.year, date.month, date.day, time.hour, time.minute)
+        : DateTime(date.year, date.month, date.day);
     widget.state.createLocalEvent(LocalEvent(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       title: title,
-      start: d,
+      start: start,
       color: color.toARGB32(),
       isDeadline: true,
     ));

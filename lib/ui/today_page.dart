@@ -691,51 +691,129 @@ class _TaskTile extends StatelessWidget {
   final Task task;
   final AppState state;
 
+  String _fmtDeadline(DateTime dl) {
+    final now = DateTime.now();
+    final d = DateTime(dl.year, dl.month, dl.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final diff = d.difference(today).inDays;
+    final hasTime = dl.hour != 0 || dl.minute != 0;
+    String timeStr = '';
+    if (hasTime) {
+      final h = dl.hour > 12 ? dl.hour - 12 : (dl.hour == 0 ? 12 : dl.hour);
+      final m = dl.minute.toString().padLeft(2, '0');
+      final ampm = dl.hour >= 12 ? 'pm' : 'am';
+      timeStr = ' $h:$m$ampm';
+    }
+    if (diff == 0) return 'Today$timeStr';
+    if (diff == 1) return 'Tomorrow$timeStr';
+    if (diff == -1) return 'Yesterday$timeStr';
+    return '${shortDate(d)}$timeStr';
+  }
+
+  Future<void> _pickDeadline(BuildContext context) async {
+    final t = task;
+    final initial = t.deadline ?? DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
+    );
+    if (date == null || !context.mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: t.deadline != null
+          ? TimeOfDay(hour: t.deadline!.hour, minute: t.deadline!.minute)
+          : TimeOfDay.now(),
+      helpText: 'Time (optional — cancel to skip)',
+    );
+    if (!context.mounted) return;
+    final deadline = time != null
+        ? DateTime(date.year, date.month, date.day, time.hour, time.minute)
+        : DateTime(date.year, date.month, date.day);
+    await state.setTaskDeadline(t, deadline);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = task;
     final carried = !t.done && t.created != state.todayKey;
+    final overdue = t.isOverdue;
+    final dlColor = overdue ? Palette.warn : Palette.muted;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 240),
       padding: const EdgeInsets.fromLTRB(6, 2, 4, 2),
       decoration: BoxDecoration(
         color: t.done ? Color.lerp(Palette.panel, Palette.accent, 0.08) : Palette.panel,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: t.done ? Palette.accent.withValues(alpha: 0.5) : Palette.line),
+        border: Border.all(color: t.done
+            ? Palette.accent.withValues(alpha: 0.5)
+            : overdue ? Palette.warn.withValues(alpha: 0.4) : Palette.line),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          CheckOrb(done: t.done, color: Palette.accent, size: 24, onTap: () => state.toggleTask(t)),
-          const SizedBox(width: 6),
-          Expanded(
-            child: AnimatedDefaultTextStyle(
-              duration: const Duration(milliseconds: 240),
-              style: TextStyle(
-                fontSize: 15,
-                color: t.done ? Palette.muted : Palette.text,
-                decoration: t.done ? TextDecoration.lineThrough : TextDecoration.none,
-                decorationColor: Palette.muted,
+          Row(
+            children: [
+              CheckOrb(done: t.done, color: Palette.accent, size: 24, onTap: () => state.toggleTask(t)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 240),
+                  style: TextStyle(
+                    fontSize: 15,
+                    color: t.done ? Palette.muted : Palette.text,
+                    decoration: t.done ? TextDecoration.lineThrough : TextDecoration.none,
+                    decorationColor: Palette.muted,
+                  ),
+                  child: Text(t.title),
+                ),
               ),
-              child: Text(t.title),
-            ),
-          ),
-          if (carried)
-            Container(
-              margin: const EdgeInsets.only(right: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Palette.muted.withValues(alpha: 0.5)),
+              if (carried)
+                Container(
+                  margin: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Palette.muted.withValues(alpha: 0.5)),
+                  ),
+                  child: Text('from ${shortDate(parseYmd(t.created))}',
+                      style: const TextStyle(fontSize: 10, color: Palette.muted)),
+                ),
+              IconButton(
+                tooltip: t.deadline != null ? 'Change deadline' : 'Set deadline',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.schedule, size: 16,
+                    color: t.deadline != null ? dlColor : Palette.muted.withValues(alpha: 0.4)),
+                onPressed: () => _pickDeadline(context),
               ),
-              child: Text('from ${shortDate(parseYmd(t.created))}',
-                  style: const TextStyle(fontSize: 10, color: Palette.muted)),
-            ),
-          IconButton(
-            tooltip: 'Delete task',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.close, size: 16, color: Palette.muted),
-            onPressed: () => state.deleteTask(t),
+              IconButton(
+                tooltip: 'Delete task',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close, size: 16, color: Palette.muted),
+                onPressed: () => state.deleteTask(t),
+              ),
+            ],
           ),
+          if (t.deadline != null && !t.done)
+            Padding(
+              padding: const EdgeInsets.only(left: 36, bottom: 4),
+              child: GestureDetector(
+                onTap: () => _pickDeadline(context),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.flag_outlined, size: 11, color: dlColor),
+                  const SizedBox(width: 3),
+                  Text(_fmtDeadline(t.deadline!),
+                      style: TextStyle(fontSize: 11, color: dlColor)),
+                  const SizedBox(width: 6),
+                  GestureDetector(
+                    onTap: () => state.setTaskDeadline(t, null),
+                    child: Icon(Icons.close, size: 11, color: Palette.muted.withValues(alpha: 0.5)),
+                  ),
+                ]),
+              ),
+            ),
         ],
       ),
     );

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show Color;
 
 import 'core/calendar.dart';
 import 'core/calories.dart';
@@ -577,8 +578,45 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteTask(Task t) async {
+    if (t.deadlineEventId != null) await deleteLocalEvent(t.deadlineEventId!);
     tasks.removeWhere((x) => x.id == t.id);
     await store.saveTasks(tasks);
+    notifyListeners();
+  }
+
+  Future<void> setTaskDeadline(Task t, DateTime? deadline) async {
+    if (deadline == null) {
+      if (t.deadlineEventId != null) {
+        await deleteLocalEvent(t.deadlineEventId!);
+        t.deadlineEventId = null;
+      }
+      t.deadline = null;
+    } else {
+      t.deadline = deadline;
+      final event = LocalEvent(
+        id: t.deadlineEventId ?? 'td_${t.id}',
+        title: t.title,
+        start: deadline,
+        color: const Color(0xFFE25C5C).toARGB32(),
+        isDeadline: true,
+      );
+      if (t.deadlineEventId == null) {
+        t.deadlineEventId = event.id;
+        await createLocalEvent(event);
+      } else {
+        await updateLocalEvent(event);
+      }
+    }
+    await store.saveTasks(tasks);
+    notifyListeners();
+  }
+
+  Future<void> addStudySession(DateTime start, int minutes) async {
+    if (minutes <= 0) return;
+    studySessions.add(StudySession(start: start.toUtc(), minutes: minutes));
+    studySessions.sort((a, b) => b.start.compareTo(a.start));
+    await store.saveStudySessions(studySessions);
+    await _addStudyMinutesToHabit(minutes);
     notifyListeners();
   }
 

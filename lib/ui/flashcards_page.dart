@@ -742,6 +742,7 @@ class _StudyViewState extends State<_StudyView> {
   late final List<Flashcard> _queue;
   late final FocusNode _focus;
   late final DateTime _sessionStart;
+  bool _sessionSaved = false;
   // undo stack: snapshot of card state + session state before each rating
   final _undo = <({int idx, List<int> counts, String cardId, Map<String, dynamic> snap, bool reinserted})>[];
 
@@ -849,6 +850,12 @@ class _StudyViewState extends State<_StudyView> {
       final mins = elapsed.inMinutes;
       final secs = elapsed.inSeconds % 60;
       final timeLabel = mins > 0 ? '${mins}m ${secs}s' : '${secs}s';
+      if (!_sessionSaved && mins > 0) {
+        _sessionSaved = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          widget.state.addStudySession(_sessionStart, mins);
+        });
+      }
       return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.auto_awesome, color: Palette.accent, size: 40),

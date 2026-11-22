@@ -1,7 +1,7 @@
 /// One-off to-dos. Unfinished tasks roll over to the next day; finished ones
 /// stay visible on the day they were ticked, then drop out of Today.
 class Task {
-  Task({required this.id, required this.title, required this.created, this.doneOn});
+  Task({required this.id, required this.title, required this.created, this.doneOn, this.deadline, this.deadlineEventId});
 
   final String id;
   String title;
@@ -12,7 +12,18 @@ class Task {
   /// yyyy-mm-dd it was ticked, or null.
   String? doneOn;
 
+  /// Optional deadline datetime (UTC). Stored as ISO8601.
+  DateTime? deadline;
+
+  /// ID of the linked LocalEvent, if one was auto-created for this deadline.
+  String? deadlineEventId;
+
   bool get done => doneOn != null;
+
+  bool get isOverdue {
+    if (deadline == null || done) return false;
+    return deadline!.isBefore(DateTime.now());
+  }
 
   /// True if this task should appear in the main Today list.
   /// Undone tasks always show; done tasks show only on the day they were ticked.
@@ -23,6 +34,8 @@ class Task {
         'title': title,
         'created': created,
         if (doneOn != null) 'doneOn': doneOn,
+        if (deadline != null) 'deadline': deadline!.toIso8601String(),
+        if (deadlineEventId != null) 'deadlineEventId': deadlineEventId,
       };
 
   factory Task.fromJson(Map<String, dynamic> j) => Task(
@@ -30,6 +43,8 @@ class Task {
         title: j['title'] as String,
         created: j['created'] as String,
         doneOn: j['doneOn'] as String?,
+        deadline: j['deadline'] != null ? DateTime.parse(j['deadline'] as String) : null,
+        deadlineEventId: j['deadlineEventId'] as String?,
       );
 }
 
