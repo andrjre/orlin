@@ -34,6 +34,7 @@ class _TodayPageState extends State<TodayPage> {
   late DateTime _viewDate;
   final _taskCtl = TextEditingController();
   final _taskFocus = FocusNode();
+  String? _activeTag; // tag filter for tasks
 
   @override
   void initState() {
@@ -265,44 +266,68 @@ class _TodayPageState extends State<TodayPage> {
                   _taskFocus.requestFocus();
                 },
               ),
+              // Tag filter chips
+              if (s.settings.taskTags.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(children: [
+                    if (_activeTag != null)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ActionChip(
+                          label: const Text('All', style: TextStyle(fontSize: 11)),
+                          onPressed: () => setState(() => _activeTag = null),
+                          backgroundColor: Palette.panel,
+                          side: BorderSide(color: Palette.line),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                    for (final tag in s.settings.taskTags.toList()..sort())
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: FilterChip(
+                          label: Text(tag, style: const TextStyle(fontSize: 11)),
+                          selected: _activeTag == tag,
+                          onSelected: (_) => setState(() => _activeTag = _activeTag == tag ? null : tag),
+                          selectedColor: Palette.accent.withValues(alpha: 0.15),
+                          checkmarkColor: Palette.accent,
+                          side: BorderSide(color: _activeTag == tag ? Palette.accent : Palette.line),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          visualDensity: VisualDensity.compact,
+                          showCheckmark: false,
+                        ),
+                      ),
+                  ]),
+                ),
+              ],
               const SizedBox(height: 12),
               () {
                 final allTasks = s.todayTasks;
                 final undone = allTasks.where((t) => !t.done).toList();
                 final done   = allTasks.where((t) =>  t.done).toList();
+                final filtered = _activeTag == null
+                    ? undone
+                    : undone.where((t) => t.tags.contains(_activeTag)).toList();
                 return Column(children: [
-                  if (undone.isNotEmpty)
-                    ReorderableListView(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      buildDefaultDragHandles: false,
-                      onReorder: (o, n) => s.reorderTasks(o, n),
-                      children: [
-                        for (var i = 0; i < undone.length; i++)
-                          Padding(
-                            key: ValueKey(undone[i].id),
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Row(children: [
-                              ReorderableDragStartListener(
-                                index: i,
-                                child: MouseRegion(
-                                  cursor: SystemMouseCursors.grab,
-                                  child: const Padding(
-                                    padding: EdgeInsets.fromLTRB(0, 0, 6, 0),
-                                    child: Icon(Icons.drag_handle, size: 18, color: Palette.muted),
-                                  ),
-                                ),
-                              ),
-                              Expanded(child: _TaskTile(task: undone[i], state: s)),
-                            ]),
-                          ),
-                      ],
+                  for (var i = 0; i < filtered.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _TaskTile(
+                        task: filtered[i],
+                        state: s,
+                        allTags: s.settings.taskTags.toList()..sort(),
+                        canMoveUp: _activeTag == null && i > 0,
+                        canMoveDown: _activeTag == null && i < filtered.length - 1,
+                        onMoveUp: () => s.swapTasks(i, i - 1),
+                        onMoveDown: () => s.swapTasks(i, i + 1),
+                      ),
                     ),
                   for (final t in done)
                     Padding(
-                      key: ValueKey(t.id),
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: _TaskTile(task: t, state: s),
+                      child: _TaskTile(task: t, state: s, allTags: s.settings.taskTags.toList()..sort()),
                     ),
                 ]);
               }(),
@@ -724,10 +749,24 @@ Future<double?> _askValue(BuildContext context, Habit h, double? current) {
 // ------------------------------------------------------------------ tasks
 
 class _TaskTile extends StatelessWidget {
-  const _TaskTile({super.key, required this.task, required this.state});
+  const _TaskTile({
+    super.key,
+    required this.task,
+    required this.state,
+    this.allTags = const [],
+    this.canMoveUp = false,
+    this.canMoveDown = false,
+    this.onMoveUp,
+    this.onMoveDown,
+  });
 
   final Task task;
   final AppState state;
+  final List<String> allTags;
+  final bool canMoveUp;
+  final bool canMoveDown;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
 
   String _fmtDeadline(DateTime dl) {
     final now = DateTime.now();
@@ -746,6 +785,78 @@ class _TaskTile extends StatelessWidget {
     if (diff == 1) return 'Tomorrow$timeStr';
     if (diff == -1) return 'Yesterday$timeStr';
     return '${shortDate(d)}$timeStr';
+  }
+
+  Future<void> _showTagsDialog(BuildContext context) async {
+    final t = task;
+    final ctrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        return AlertDialog(
+          title: const Text('Tags'),
+          content: SizedBox(
+            width: 280,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (allTags.isEmpty && t.tags.isEmpty)
+                const Text('No tags yet — create one below.',
+                    style: TextStyle(color: Palette.muted, fontSize: 13)),
+              for (final tag in allTags)
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: t.tags.contains(tag),
+                  title: Text(tag, style: const TextStyle(fontSize: 13)),
+                  onChanged: (v) async {
+                    if (v == true) {
+                      await state.addTagToTask(t, tag);
+                    } else {
+                      await state.removeTagFromTask(t, tag);
+                    }
+                    setS(() {});
+                  },
+                ),
+              const Divider(height: 16),
+              Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: ctrl,
+                    autofocus: allTags.isEmpty,
+                    decoration: const InputDecoration(
+                      hintText: 'New tag…',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    ),
+                    style: const TextStyle(fontSize: 13),
+                    onSubmitted: (v) async {
+                      if (v.trim().isEmpty) return;
+                      await state.addTagToTask(t, v.trim());
+                      ctrl.clear();
+                      setS(() {});
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  icon: const Icon(Icons.add, size: 20),
+                  onPressed: () async {
+                    if (ctrl.text.trim().isEmpty) return;
+                    await state.addTagToTask(t, ctrl.text.trim());
+                    ctrl.clear();
+                    setS(() {});
+                  },
+                ),
+              ]),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
+          ],
+        );
+      }),
+    );
+    ctrl.dispose();
   }
 
   Future<void> _pickDeadline(BuildContext context) async {
@@ -819,6 +930,18 @@ class _TaskTile extends StatelessWidget {
                   child: Text('from ${shortDate(parseYmd(t.created))}',
                       style: const TextStyle(fontSize: 10, color: Palette.muted)),
                 ),
+              // Up / down reorder arrows (undone tasks only)
+              if (canMoveUp || canMoveDown) ...[
+                _MoveBtn(icon: Icons.keyboard_arrow_up, enabled: canMoveUp, onTap: onMoveUp),
+                _MoveBtn(icon: Icons.keyboard_arrow_down, enabled: canMoveDown, onTap: onMoveDown),
+              ],
+              IconButton(
+                tooltip: 'Tags',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.label_outline, size: 15,
+                    color: t.tags.isNotEmpty ? Palette.accent.withValues(alpha: 0.7) : Palette.muted.withValues(alpha: 0.4)),
+                onPressed: () => _showTagsDialog(context),
+              ),
               IconButton(
                 tooltip: t.deadline != null ? 'Change deadline' : 'Set deadline',
                 visualDensity: VisualDensity.compact,
@@ -834,6 +957,27 @@ class _TaskTile extends StatelessWidget {
               ),
             ],
           ),
+          // Tags row
+          if (t.tags.isNotEmpty && !t.done)
+            Padding(
+              padding: const EdgeInsets.only(left: 36, bottom: 4),
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 2,
+                children: [
+                  for (final tag in t.tags)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: Palette.accent.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Palette.accent.withValues(alpha: 0.3)),
+                      ),
+                      child: Text(tag, style: const TextStyle(fontSize: 10, color: Palette.accent)),
+                    ),
+                ],
+              ),
+            ),
           if (t.deadline != null && !t.done)
             Padding(
               padding: const EdgeInsets.only(left: 36, bottom: 4),
@@ -856,6 +1000,28 @@ class _TaskTile extends StatelessWidget {
       ),
     );
   }
+}
+
+// ------------------------------------------------------------------ move button
+
+class _MoveBtn extends StatelessWidget {
+  const _MoveBtn({required this.icon, required this.enabled, this.onTap});
+  final IconData icon;
+  final bool enabled;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+    child: GestureDetector(
+      onTap: enabled ? onTap : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 4),
+        child: Icon(icon, size: 16,
+            color: enabled ? Palette.muted : Palette.muted.withValues(alpha: 0.2)),
+      ),
+    ),
+  );
 }
 
 // ------------------------------------------------------------------ task archive
@@ -1961,20 +2127,40 @@ class _FocusPanel extends StatelessWidget {
     final s = state;
     final todayKey = ymd(DateTime.now());
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final items = <_FocusData>[];
 
-    // Flashcards due
+    // Overdue task deadlines → RED
+    final overdueTasks = s.todayTasks.where((t) => t.isOverdue).toList();
+    for (final t in overdueTasks.take(2)) {
+      items.add(_FocusData(
+        icon: Icons.assignment_late_outlined,
+        text: 'Overdue: ${t.title}',
+        priority: 20,
+        tier: 4,
+      ));
+    }
+    if (overdueTasks.length > 2) {
+      items.add(_FocusData(
+        icon: Icons.assignment_late_outlined,
+        text: '${overdueTasks.length} overdue tasks',
+        priority: 20,
+        tier: 4,
+      ));
+    }
+
+    // Flashcards due → YELLOW (many) or GREEN (few)
     final dueCards = s.ankiCards.where((c) => c.isDue && !c.suspended).length;
     if (dueCards > 0) {
       items.add(_FocusData(
         icon: Icons.style_outlined,
         text: '$dueCards flashcard${dueCards == 1 ? '' : 's'} due',
-        color: Palette.accent,
         priority: dueCards > 10 ? 10 : dueCards,
+        tier: dueCards > 10 ? 2 : 1,
       ));
     }
 
-    // Gym: days since last session
+    // Gym: days since last session → ORANGE (7+) or YELLOW (5-6) or GREEN (3-4)
     final sortedGym = [...s.gym]..sort((a, b) => b.date.compareTo(a.date));
     final lastSession = sortedGym.isNotEmpty ? sortedGym.first : null;
     final daysSince = lastSession != null
@@ -1986,23 +2172,23 @@ class _FocusPanel extends StatelessWidget {
         text: daysSince >= 7
             ? 'No gym in $daysSince days — time to go'
             : 'Last trained $daysSince days ago',
-        color: daysSince >= 5 ? const Color(0xFFFF8C00) : Palette.muted,
         priority: daysSince >= 7 ? 9 : daysSince >= 5 ? 6 : 2,
+        tier: daysSince >= 7 ? 3 : daysSince >= 5 ? 2 : 1,
       ));
     }
 
-    // Food: nothing logged today
+    // Food: nothing logged today → ORANGE (past 2pm) or YELLOW (10am-2pm)
     final foodToday = s.foodLog.where((e) => e.date == todayKey).toList();
     if (foodToday.isEmpty && now.hour >= 10) {
       items.add(_FocusData(
         icon: Icons.restaurant_outlined,
-        text: "No food logged today",
-        color: Palette.muted,
+        text: 'No food logged today',
         priority: now.hour >= 14 ? 7 : 3,
+        tier: now.hour >= 14 ? 3 : 2,
       ));
     }
 
-    // Protein: under goal past midday
+    // Protein: under goal past midday → YELLOW
     if (foodToday.isNotEmpty && now.hour >= 13) {
       final tp = foodToday.fold<double>(0, (sum, e) => sum + (e.totalProtein ?? 0));
       final hs = s.healthSettings;
@@ -2014,13 +2200,13 @@ class _FocusPanel extends StatelessWidget {
         items.add(_FocusData(
           icon: Icons.set_meal_outlined,
           text: '${(proteinTarget - tp).round()}g protein still to hit',
-          color: const Color(0xFF4FC3F7),
           priority: 8,
+          tier: 2,
         ));
       }
     }
 
-    // Water: under 1L past midday
+    // Water: under 1L past midday → GREEN
     final waterMl = s.waterLog[todayKey] ?? 0;
     if (waterMl < 1000 && now.hour >= 13) {
       items.add(_FocusData(
@@ -2028,12 +2214,12 @@ class _FocusPanel extends StatelessWidget {
         text: waterMl == 0
             ? 'No water logged today'
             : 'Only ${waterMl}ml water — keep drinking',
-        color: const Color(0xFF64B5F6),
         priority: waterMl == 0 ? 5 : 3,
+        tier: 1,
       ));
     }
 
-    // Habits: unticked streak-critical habits
+    // Habits: unticked streak-critical habits → ORANGE (10pm+) or YELLOW (8pm+)
     final unticked = s.todayHabits
         .where((h) => !isDone(h, s.entryOn(h, todayKey)))
         .length;
@@ -2041,57 +2227,67 @@ class _FocusPanel extends StatelessWidget {
       items.add(_FocusData(
         icon: Icons.grid_view_rounded,
         text: '$unticked habit${unticked == 1 ? '' : 's'} left to tick',
-        color: Palette.accent,
         priority: 11,
+        tier: now.hour >= 22 ? 3 : 2,
       ));
     }
 
-    // Goals: overdue or expiring soon with little progress
+    // Goals: overdue → RED, expiring → ORANGE
     for (final g in s.goals.where((g) => !g.done)) {
       final du = g.daysUntil;
       if (du == null) continue;
       if (du < 0 && (g.target == null || g.progress < 1)) {
         items.add(_FocusData(icon: Icons.flag_circle_outlined,
-            text: 'Goal overdue: ${g.title}', color: Colors.redAccent, priority: 13));
+            text: 'Goal overdue: ${g.title}', priority: 13, tier: 4));
       } else if (du <= 7 && g.target != null && g.progress < 0.8) {
         items.add(_FocusData(icon: Icons.trending_up,
-            text: '${g.title} — $du days left', color: const Color(0xFFFFB74D), priority: 8));
+            text: '${g.title} — $du days left', priority: 8, tier: 3));
       }
     }
 
-    // Deadlines: today, tomorrow, within 3 days
-    final deadlines = s.localEvents
-        .where((e) => e.isDeadline)
-        .toList();
-    for (final d in deadlines) {
+    // Deadlines: today → RED, tomorrow → ORANGE, 2-3 days → YELLOW
+    for (final d in s.localEvents.where((e) => e.isDeadline)) {
       final dl = DateTime(d.start.year, d.start.month, d.start.day);
-      final daysUntil = dl.difference(DateTime(now.year, now.month, now.day)).inDays;
-      if (daysUntil < 0) continue; // past
+      final daysUntil = dl.difference(today).inDays;
+      if (daysUntil < 0) continue;
       String label;
       int prio;
-      if (daysUntil == 0) { label = 'Deadline today: ${d.title}'; prio = 15; }
-      else if (daysUntil == 1) { label = 'Deadline tomorrow: ${d.title}'; prio = 12; }
-      else if (daysUntil <= 3) { label = '${d.title} due in $daysUntil days'; prio = 7; }
+      int tier;
+      if (daysUntil == 0)      { label = 'Deadline today: ${d.title}';          prio = 15; tier = 4; }
+      else if (daysUntil == 1) { label = 'Deadline tomorrow: ${d.title}';       prio = 12; tier = 3; }
+      else if (daysUntil <= 3) { label = '${d.title} due in $daysUntil days';   prio =  7; tier = 2; }
       else continue;
-      items.add(_FocusData(
-        icon: Icons.flag,
-        text: label,
-        color: d.color != null ? Color(d.color!) : const Color(0xFFE25C5C),
-        priority: prio,
-      ));
+      items.add(_FocusData(icon: Icons.flag, text: label, priority: prio, tier: tier));
     }
 
-    items.sort((a, b) => b.priority - a.priority);
-    return items.take(4).toList();
+    items.sort((a, b) {
+      final ts = b.tier - a.tier;
+      return ts != 0 ? ts : b.priority - a.priority;
+    });
+    return items.take(5).toList();
   }
 }
 
 class _FocusData {
-  const _FocusData({required this.icon, required this.text, required this.color, required this.priority});
+  const _FocusData({required this.icon, required this.text, required this.priority,
+      this.tier = 1});
   final IconData icon;
   final String text;
-  final Color color;
   final int priority;
+  /// 4 = red, 3 = orange, 2 = yellow, 1 = green
+  final int tier;
+
+  static const _red    = Color(0xFFE25C5C);
+  static const _orange = Color(0xFFFF8C00);
+  static const _yellow = Color(0xFFFFD54F);
+  static const _green  = Color(0xFF66BB6A);
+
+  Color get resolvedColor => switch (tier) {
+    4 => _red,
+    3 => _orange,
+    2 => _yellow,
+    _ => _green,
+  };
 }
 
 class _FocusRow extends StatelessWidget {
@@ -2100,18 +2296,19 @@ class _FocusRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = item.resolvedColor;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
         color: Palette.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: item.color.withValues(alpha: 0.25)),
+        border: Border.all(color: c.withValues(alpha: 0.3)),
       ),
       child: Row(children: [
-        Icon(item.icon, size: 15, color: item.color),
+        Icon(item.icon, size: 15, color: c),
         const SizedBox(width: 10),
         Expanded(child: Text(item.text,
-            style: TextStyle(fontSize: 13, color: item.color == Palette.muted ? Palette.text : item.color))),
+            style: TextStyle(fontSize: 13, color: c))),
       ]),
     );
   }

@@ -1,7 +1,9 @@
 /// One-off to-dos. Unfinished tasks roll over to the next day; finished ones
 /// stay visible on the day they were ticked, then drop out of Today.
 class Task {
-  Task({required this.id, required this.title, required this.created, this.doneOn, this.deadline, this.deadlineEventId});
+  Task({required this.id, required this.title, required this.created,
+        this.doneOn, this.deadline, this.deadlineEventId, List<String>? tags})
+      : tags = tags ?? [];
 
   final String id;
   String title;
@@ -17,6 +19,9 @@ class Task {
 
   /// ID of the linked LocalEvent, if one was auto-created for this deadline.
   String? deadlineEventId;
+
+  /// User-defined tag labels (e.g. "coursework", "internships").
+  List<String> tags;
 
   bool get done => doneOn != null;
 
@@ -36,6 +41,7 @@ class Task {
         if (doneOn != null) 'doneOn': doneOn,
         if (deadline != null) 'deadline': deadline!.toIso8601String(),
         if (deadlineEventId != null) 'deadlineEventId': deadlineEventId,
+        if (tags.isNotEmpty) 'tags': tags,
       };
 
   factory Task.fromJson(Map<String, dynamic> j) => Task(
@@ -45,6 +51,7 @@ class Task {
         doneOn: j['doneOn'] as String?,
         deadline: j['deadline'] != null ? DateTime.parse(j['deadline'] as String) : null,
         deadlineEventId: j['deadlineEventId'] as String?,
+        tags: (j['tags'] as List?)?.cast<String>() ?? [],
       );
 }
 
@@ -74,6 +81,8 @@ class Settings {
     Set<String>? redo,
     Set<String>? pinnedNotes,
     Set<String>? relistSeen,
+    Set<String>? taskTags,
+    Set<String>? deletedTaskIds,
     this.cursorGlow = true,
     this.cexHourlyRate = 0.0,
     List<CalendarFeed>? calendars,
@@ -84,6 +93,8 @@ class Settings {
         redo = redo ?? {},
         pinnedNotes = pinnedNotes ?? {},
         relistSeen = relistSeen ?? {},
+        taskTags = taskTags ?? {},
+        deletedTaskIds = deletedTaskIds ?? {},
         calendars = calendars ?? [],
         extraFolders = extraFolders ?? [];
 
@@ -94,6 +105,10 @@ class Settings {
   final Set<String> pinnedNotes;
   /// Relist reminders already turned into todos ("name|21", "name|42").
   final Set<String> relistSeen;
+  /// User-created tag labels for tasks.
+  final Set<String> taskTags;
+  /// IDs of tasks deleted on this device; prevents Pi sync from re-adding them.
+  final Set<String> deletedTaskIds;
   bool cursorGlow;
   double cexHourlyRate; // 0 = not set
   List<CalendarFeed> calendars;
@@ -107,6 +122,8 @@ class Settings {
         'redo': redo.toList()..sort(),
         'pinnedNotes': pinnedNotes.toList()..sort(),
         'relistSeen': relistSeen.toList()..sort(),
+        if (taskTags.isNotEmpty) 'taskTags': taskTags.toList()..sort(),
+        if (deletedTaskIds.isNotEmpty) 'deletedTaskIds': deletedTaskIds.toList()..sort(),
         'cursorGlow': cursorGlow,
         if (cexHourlyRate > 0) 'cexHourlyRate': cexHourlyRate,
         'calendars': [for (final c in calendars) c.toJson()],
@@ -132,6 +149,8 @@ class Settings {
       redo: {for (final s in (j['redo'] as List? ?? const [])) s as String},
       pinnedNotes: {for (final s in (j['pinnedNotes'] as List? ?? const [])) s as String},
       relistSeen: {for (final s in (j['relistSeen'] as List? ?? const [])) s as String},
+      taskTags: {for (final s in (j['taskTags'] as List? ?? const [])) s as String},
+      deletedTaskIds: {for (final s in (j['deletedTaskIds'] as List? ?? const [])) s as String},
       cursorGlow: (j['cursorGlow'] as bool?) ?? true,
       cexHourlyRate: (j['cexHourlyRate'] as num?)?.toDouble() ?? 0.0,
       calendars: calendars,

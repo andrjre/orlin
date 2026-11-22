@@ -604,7 +604,52 @@ class AppState extends ChangeNotifier {
   Future<void> deleteTask(Task t) async {
     if (t.deadlineEventId != null) await deleteLocalEvent(t.deadlineEventId!);
     tasks.removeWhere((x) => x.id == t.id);
+    settings.deletedTaskIds.add(t.id); // tombstone prevents Pi re-sync
     await store.saveTasks(tasks);
+    await store.saveSettings(settings);
+    notifyListeners();
+  }
+
+  Future<void> swapTasks(int i, int j) async {
+    final undone = todayTasks.where((t) => !t.done).toList();
+    if (i < 0 || j < 0 || i >= undone.length || j >= undone.length) return;
+    final tmp = undone[i];
+    undone[i] = undone[j];
+    undone[j] = tmp;
+    _taskOrder = undone.map((t) => t.id).toList();
+    await store.saveTaskOrder(_taskOrder);
+    notifyListeners();
+  }
+
+  Future<void> addTagToTask(Task t, String tag) async {
+    final tg = tag.trim().toLowerCase();
+    if (tg.isEmpty || t.tags.contains(tg)) return;
+    t.tags.add(tg);
+    settings.taskTags.add(tg);
+    await store.saveTasks(tasks);
+    await store.saveSettings(settings);
+    notifyListeners();
+  }
+
+  Future<void> removeTagFromTask(Task t, String tag) async {
+    t.tags.remove(tag);
+    await store.saveTasks(tasks);
+    notifyListeners();
+  }
+
+  Future<void> createTaskTag(String tag) async {
+    final tg = tag.trim().toLowerCase();
+    if (tg.isEmpty) return;
+    settings.taskTags.add(tg);
+    await store.saveSettings(settings);
+    notifyListeners();
+  }
+
+  Future<void> deleteTaskTag(String tag) async {
+    settings.taskTags.remove(tag);
+    for (final t in tasks) t.tags.remove(tag);
+    await store.saveTasks(tasks);
+    await store.saveSettings(settings);
     notifyListeners();
   }
 
@@ -931,10 +976,10 @@ class AppState extends ChangeNotifier {
       final piTasks = (data['tasks'] as List?)?.cast<Map<String, dynamic>>() ?? [];
       if (piTasks.isNotEmpty) {
         final macById = { for (final t in tasks) t.id: t };
-        // Add Pi tasks not on Mac
+        // Add Pi tasks not on Mac (skip tombstoned deletions)
         for (final pt in piTasks) {
           final id = pt['id']?.toString() ?? '';
-          if (!macById.containsKey(id)) {
+          if (!macById.containsKey(id) && !settings.deletedTaskIds.contains(id)) {
             tasks.insert(0, Task.fromJson(pt));
             changed = true;
           }
