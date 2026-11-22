@@ -1248,7 +1248,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
             child: LayoutBuilder(builder: (ctx, bc) {
-              final narrow = bc.maxWidth < 380;
+              final narrow = bc.maxWidth.isInfinite || bc.maxWidth < 380;
               return Row(children: [
                 Expanded(
                   child: TextField(

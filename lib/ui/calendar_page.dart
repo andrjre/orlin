@@ -893,7 +893,7 @@ class _DayColumnState extends State<_DayColumn> {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, box) {
-      _colWidth = box.maxWidth;
+      if (!box.maxWidth.isInfinite) _colWidth = box.maxWidth;
       final w = _colWidth;
       final laid = _layout(widget.events, widget.day, widget.hourH);
 

@@ -73,8 +73,9 @@ class _TodayPageState extends State<TodayPage> {
     final complete = total > 0 && done == total;
 
     return LayoutBuilder(builder: (context, constraints) {
-      final wide = constraints.maxWidth >= 820;
-      final narrow = constraints.maxWidth < 480;
+      final w = constraints.maxWidth;
+      final wide = !w.isInfinite && w >= 820;
+      final narrow = w.isInfinite || w < 480;
       return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
