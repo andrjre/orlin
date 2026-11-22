@@ -153,7 +153,7 @@ class _FinancesPageState extends State<FinancesPage> {
             const SizedBox(height: 24),
             // main content — two columns
             LayoutBuilder(builder: (ctx, box) {
-              final wide = box.maxWidth > 700;
+              final wide = !box.maxWidth.isInfinite && box.maxWidth > 700;
               if (wide) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,

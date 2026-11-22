@@ -209,7 +209,7 @@ class _TodayPageState extends State<TodayPage> {
                 )
               else
                 LayoutBuilder(builder: (ctx, bc) {
-                  final cols = bc.maxWidth >= 440 ? 2 : 1;
+                  final cols = (!bc.maxWidth.isInfinite && bc.maxWidth >= 440) ? 2 : 1;
                   return Column(children: [
                     for (var i = 0; i < habits.length; i += cols)
                       Padding(

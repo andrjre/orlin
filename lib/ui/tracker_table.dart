@@ -287,7 +287,7 @@ class _TrackerTableState extends State<TrackerTable> {
             ),
             child: LayoutBuilder(
               builder: (context, box) {
-                final width = box.maxWidth < _minWidth ? _minWidth : box.maxWidth;
+                final width = box.maxWidth.isInfinite ? _minWidth : box.maxWidth.clamp(_minWidth, double.infinity);
                 return Scrollbar(
                   controller: _h,
                   child: SingleChildScrollView(
