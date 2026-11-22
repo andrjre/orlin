@@ -6,11 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../app_state.dart';
 import '../core/calendar.dart';
-import '../core/calories.dart';
-import '../core/flashcard.dart';
-import '../core/goals.dart';
 import '../core/habit_stats.dart';
-import '../core/local_event.dart';
 import '../core/models.dart';
 import '../core/study.dart';
 import '../core/suggest.dart';

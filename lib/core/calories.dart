@@ -790,7 +790,7 @@ const _commonFoods = <OffProduct>[
   OffProduct(name: 'Cheerios (30g serving)',               kcalPer100g: 113, isLocal: true, perServing: true, protein: 2, carbs: 23, fat: 1),
   OffProduct(name: 'Alpen Muesli (45g serving)',           kcalPer100g: 171, isLocal: true, perServing: true, protein: 4, carbs: 32, fat: 3),
   OffProduct(name: 'Overnight oats (jar, full)',           kcalPer100g: 320, isLocal: true, perServing: true, protein: 10, carbs: 46, fat: 10),
-  OffProduct(name: 'Pancakes (2 medium, no topping)',      kcalPer100g: 220, isLocal: true, perServing: true, protein: 7, carbs: 56, fat: 7),
+  OffProduct(name: 'Pancakes (2 medium, no topping)',      kcalPer100g: 220, isLocal: true, perServing: true, protein: 6, carbs: 30, fat: 7),
   OffProduct(name: 'French toast (2 slices)',              kcalPer100g: 290, isLocal: true, perServing: true, protein: 9, carbs: 36, fat: 12),
 
   // ── More proteins ─────────────────────────────────────────────

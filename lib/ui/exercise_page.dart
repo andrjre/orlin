@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -2730,20 +2729,6 @@ class _MacroBar extends StatelessWidget {
       )),
     ]);
   }
-}
-
-class _MacroChip extends StatelessWidget {
-  const _MacroChip({required this.label, required this.value, required this.color});
-  final String label;
-  final double value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-    Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
-    const SizedBox(width: 3),
-    Text('${value.round()}g', style: const TextStyle(fontSize: 12, color: Palette.muted)),
-  ]);
 }
 
 class _MacroTag extends StatelessWidget {

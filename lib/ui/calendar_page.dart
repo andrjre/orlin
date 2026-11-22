@@ -76,16 +76,6 @@ class _CalendarPageState extends State<CalendarPage> {
     };
   }
 
-  /// Returns per-event color override if set, else falls back to calendar color.
-  Color _eventColor(CalendarEvent e, Map<String, Color> colorMap) {
-    if (e.calendarId == 'local') {
-      final local = widget.state.localEvents.firstWhere(
-        (l) => l.id == e.uid, orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
-      if (local.color != null) return Color(local.color!);
-    }
-    return colorMap[e.calendarId] ?? Palette.accent;
-  }
-
   List<CalendarEvent> _timedEventsForDay(DateTime day) {
     final lo = DateTime(day.year, day.month, day.day);
     final hi = lo.add(const Duration(days: 1));
@@ -787,7 +777,6 @@ class _DayColumnState extends State<_DayColumn> {
   bool _startedOnEvent = false;
 
   // DragTarget ghost — updated only when snapped slot changes (not every pixel)
-  CalendarEvent? _dragOverEvent;
   DateTime? _dragOverTime;
   int? _dragOverDurMins;
 
@@ -905,7 +894,7 @@ class _DayColumnState extends State<_DayColumn> {
         final durMins = _dragOverDurMins!;
         final maxH = 24 * widget.hourH;
         movePreviewStart = _dragOverTime!;
-        movePreviewEnd = movePreviewStart!.add(Duration(minutes: durMins));
+        movePreviewEnd = movePreviewStart.add(Duration(minutes: durMins));
         moveGhostTop = (startMins / 60.0 * widget.hourH).clamp(0.0, maxH - 16.0);
         moveGhostH = (durMins / 60.0 * widget.hourH).clamp(16.0, maxH - moveGhostTop);
       }
@@ -990,7 +979,7 @@ class _DayColumnState extends State<_DayColumn> {
                 padding: const EdgeInsets.fromLTRB(5, 2, 4, 2),
                 child: Text(
                   previewStart != null && previewEnd != null
-                      ? '${_tf(previewStart!)}–${_tf(previewEnd!)}'
+                      ? '${_tf(previewStart)}–${_tf(previewEnd)}'
                       : '',
                   style: TextStyle(fontSize: 9, color: Palette.accent, fontWeight: FontWeight.w600),
                   overflow: TextOverflow.ellipsis,
@@ -1013,7 +1002,7 @@ class _DayColumnState extends State<_DayColumn> {
                   padding: const EdgeInsets.fromLTRB(5, 2, 4, 2),
                   child: Text(
                     movePreviewStart != null && movePreviewEnd != null
-                        ? '${_tf(movePreviewStart!)}–${_tf(movePreviewEnd!)}'
+                        ? '${_tf(movePreviewStart)}–${_tf(movePreviewEnd)}'
                         : '',
                     style: TextStyle(fontSize: 9, color: Palette.accent, fontWeight: FontWeight.w600),
                     overflow: TextOverflow.ellipsis,
@@ -1045,10 +1034,10 @@ class _DayColumnState extends State<_DayColumn> {
             final durMins = origEnd.difference(origStart).inMinutes;
             final newTime = _dtFromMins(snappedMins);
             if (newTime != _dragOverTime) {
-              setState(() { _dragOverEvent = orig; _dragOverTime = newTime; _dragOverDurMins = durMins; });
+              setState(() { _dragOverTime = newTime; _dragOverDurMins = durMins; });
             }
           },
-          onLeave: (_) => setState(() { _dragOverEvent = null; _dragOverTime = null; _dragOverDurMins = null; }),
+          onLeave: (_) => setState(() { _dragOverTime = null; _dragOverDurMins = null; }),
           onAcceptWithDetails: (details) {
             final rb = _stackKey.currentContext?.findRenderObject() as RenderBox?;
             if (rb == null) return;
@@ -1061,7 +1050,7 @@ class _DayColumnState extends State<_DayColumn> {
             final durMins = origEnd.difference(origStart).inMinutes;
             final newStart = _dtFromMins(snappedMins);
             final newEnd = newStart.add(Duration(minutes: durMins));
-            setState(() { _dragOverEvent = null; _dragOverTime = null; _dragOverDurMins = null; });
+            setState(() { _dragOverTime = null; _dragOverDurMins = null; });
             widget.onMoveLocal?.call(orig, newStart, newEnd);
           },
           builder: (_, __, ___) => stack,

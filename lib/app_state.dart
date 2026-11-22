@@ -18,6 +18,7 @@ import 'core/listing.dart';
 import 'core/liyals_files.dart';
 import 'core/models.dart';
 import 'core/notes.dart';
+import 'core/relist.dart';
 import 'core/store.dart';
 import 'core/study.dart';
 import 'core/tasks.dart';
@@ -177,14 +178,15 @@ class AppState extends ChangeNotifier {
   Future<void> addFoodEntry(FoodEntry e) async {
     foodLog.add(e);
     await store.saveCalories(foodLog);
-    await _syncCaloriesHabit();
+    await _syncCaloriesHabit(dates: {e.date});
     notifyListeners();
   }
 
   Future<void> deleteFoodEntry(String id) async {
+    final date = foodLog.firstWhere((e) => e.id == id, orElse: () => throw StateError('not found')).date;
     foodLog.removeWhere((e) => e.id == id);
     await store.saveCalories(foodLog);
-    await _syncCaloriesHabit();
+    await _syncCaloriesHabit(dates: {date});
     notifyListeners();
   }
 
@@ -198,22 +200,24 @@ class AppState extends ChangeNotifier {
     final entry = foodLog.firstWhere((e) => e.id == id, orElse: () => throw StateError('not found'));
     entry.quantity = newQty;
     await store.saveCalories(foodLog);
-    await _syncCaloriesHabit();
+    await _syncCaloriesHabit(dates: {entry.date});
     notifyListeners();
   }
 
-  /// Writes today's calorie total into any habit with unit 'cal'.
-  Future<void> _syncCaloriesHabit() async {
-    final today = todayKey;
-    final total = foodLog
-        .where((e) => e.date == today)
-        .fold(0.0, (s, e) => s + e.total)
-        .round();
+  /// Writes calorie totals for all affected dates into any habit with unit 'cal'.
+  Future<void> _syncCaloriesHabit({Set<String>? dates}) async {
+    final affectedDates = dates ?? foodLog.map((e) => e.date).toSet();
     var changed = false;
-    for (final h in habits.values) {
-      if (h.unit.toLowerCase() == 'cal') {
-        h.entries[today] = HabitEntry(total.toDouble());
-        changed = true;
+    for (final date in affectedDates) {
+      final total = foodLog
+          .where((e) => e.date == date)
+          .fold(0.0, (s, e) => s + e.total)
+          .round();
+      for (final h in habits.values) {
+        if (h.unit.toLowerCase() == 'cal') {
+          h.entries[date] = HabitEntry(total.toDouble());
+          changed = true;
+        }
       }
     }
     if (changed) await store.saveHabits(habits);
@@ -230,7 +234,7 @@ class AppState extends ChangeNotifier {
   Future<void> addFoodEntries(List<FoodEntry> entries) async {
     foodLog.addAll(entries);
     await store.saveCalories(foodLog);
-    await _syncCaloriesHabit();
+    await _syncCaloriesHabit(dates: entries.map((e) => e.date).toSet());
     notifyListeners();
   }
 
@@ -641,7 +645,23 @@ class AppState extends ChangeNotifier {
   Future<void> refreshLiyals() async {
     await _scanFolders();
     await _readTracker();
+    await _addRelistTasks();
     notifyListeners();
+  }
+
+  /// Turns relist reminders (core/relist.dart) into normal Today todos.
+  /// Returns true if any were added.
+  Future<bool> _addRelistTasks() async {
+    final due = relistDue(allReselling, today, settings.relistSeen);
+    if (due.isEmpty) return false;
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    for (var i = 0; i < due.length; i++) {
+      tasks.add(Task(id: 't$stamp$i', title: due[i].title, created: todayKey));
+      settings.relistSeen.add(due[i].key);
+    }
+    await store.saveTasks(tasks);
+    await store.saveSettings(settings);
+    return true;
   }
 
   Future<void> _scanFolders() async {
@@ -885,6 +905,7 @@ class AppState extends ChangeNotifier {
             changed = true;
           }
         }
+        if (await _addRelistTasks()) changed = true;
         if (changed) notifyListeners();
       } catch (_) {}
     });

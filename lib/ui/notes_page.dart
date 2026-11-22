@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -214,24 +213,6 @@ class _NotesPageState extends State<NotesPage> {
     }
 
     return KeyEventResult.ignored;
-  }
-
-  static bool _clipboardHasImage() {
-    try {
-      final r = Process.runSync('osascript', ['-e', '''
-try
-  set x to (the clipboard as «class TIFF»)
-  return "yes"
-on error
-  try
-    set x to (the clipboard as «class PNGf»)
-    return "yes"
-  on error
-    return "no"
-  end try
-end try''']);
-      return r.stdout.toString().trim() == 'yes';
-    } catch (_) { return false; }
   }
 
   Future<void> _smartPaste() async {
@@ -1345,7 +1326,6 @@ end try''';
   }
 
   Widget _buildShell({required Widget content}) {
-    final s = widget.state;
     final editor = _selected == null
         ? const Center(
             child: Text('Select a note to edit',

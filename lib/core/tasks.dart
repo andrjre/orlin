@@ -58,6 +58,7 @@ class Settings {
     Set<String>? hiddenPicks,
     Set<String>? redo,
     Set<String>? pinnedNotes,
+    Set<String>? relistSeen,
     this.cursorGlow = true,
     this.cexHourlyRate = 0.0,
     List<CalendarFeed>? calendars,
@@ -67,6 +68,7 @@ class Settings {
         hiddenPicks = hiddenPicks ?? {},
         redo = redo ?? {},
         pinnedNotes = pinnedNotes ?? {},
+        relistSeen = relistSeen ?? {},
         calendars = calendars ?? [],
         extraFolders = extraFolders ?? [];
 
@@ -75,6 +77,8 @@ class Settings {
   final Set<String> hiddenPicks;
   final Set<String> redo;
   final Set<String> pinnedNotes;
+  /// Relist reminders already turned into todos ("name|21", "name|42").
+  final Set<String> relistSeen;
   bool cursorGlow;
   double cexHourlyRate; // 0 = not set
   List<CalendarFeed> calendars;
@@ -87,6 +91,7 @@ class Settings {
         'hiddenPicks': hiddenPicks.toList()..sort(),
         'redo': redo.toList()..sort(),
         'pinnedNotes': pinnedNotes.toList()..sort(),
+        'relistSeen': relistSeen.toList()..sort(),
         'cursorGlow': cursorGlow,
         if (cexHourlyRate > 0) 'cexHourlyRate': cexHourlyRate,
         'calendars': [for (final c in calendars) c.toJson()],
@@ -111,6 +116,7 @@ class Settings {
       hiddenPicks: {for (final s in (j['hiddenPicks'] as List? ?? const [])) s as String},
       redo: {for (final s in (j['redo'] as List? ?? const [])) s as String},
       pinnedNotes: {for (final s in (j['pinnedNotes'] as List? ?? const [])) s as String},
+      relistSeen: {for (final s in (j['relistSeen'] as List? ?? const [])) s as String},
       cursorGlow: (j['cursorGlow'] as bool?) ?? true,
       cexHourlyRate: (j['cexHourlyRate'] as num?)?.toDouble() ?? 0.0,
       calendars: calendars,

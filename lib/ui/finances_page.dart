@@ -5,7 +5,6 @@ import '../app_state.dart';
 import '../core/calendar.dart';
 import '../core/finance.dart';
 import '../core/models.dart';
-import '../core/tracker.dart';
 import 'liyals_page.dart';
 import 'theme.dart';
 
