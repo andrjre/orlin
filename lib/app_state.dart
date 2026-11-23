@@ -125,6 +125,19 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<void> _syncDeadlineEventTitles() async {
+    var dirty = false;
+    for (final t in tasks) {
+      if (t.deadlineEventId == null) continue;
+      final idx = localEvents.indexWhere((e) => e.id == t.deadlineEventId);
+      if (idx >= 0 && localEvents[idx].title != t.title) {
+        localEvents[idx].title = t.title;
+        dirty = true;
+      }
+    }
+    if (dirty) await store.saveLocalEvents(localEvents);
+  }
+
   /// Recalculates today's total study minutes from all logged sessions
   /// and writes the result to the Study habit. Called on startup/refresh.
   Future<void> _syncStudyHabit() async {
@@ -349,6 +362,7 @@ class AppState extends ChangeNotifier {
       goals = await store.loadGoals();
       appEntries = (await store.loadReselling()).map(TrackerRow.fromJson).toList();
       if (habits.isEmpty) await importLatest();
+      await _syncDeadlineEventTitles();
       await _syncCaloriesHabit();
       await _syncStudyHabit();
       await _loadCalendarCache();
