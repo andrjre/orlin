@@ -924,7 +924,7 @@ class _TaskTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = task;
-    final carried = !t.done && t.created != state.todayKey;
+    final carried = !t.done;
     final overdue = t.isOverdue;
     final dlColor = overdue ? Palette.warn : Palette.muted;
     return AnimatedContainer(
@@ -976,7 +976,7 @@ class _TaskTile extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: Palette.muted.withValues(alpha: 0.5)),
                   ),
-                  child: Text('from ${shortDate(parseYmd(t.created))}',
+                  child: Text(t.created == state.todayKey ? 'today' : 'from ${shortDate(parseYmd(t.created))}',
                       style: const TextStyle(fontSize: 10, color: Palette.muted)),
                 ),
               if (!t.done)
