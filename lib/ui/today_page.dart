@@ -311,22 +311,31 @@ class _TodayPageState extends State<TodayPage> {
                 final filtered = _activeTag == null
                     ? undone
                     : undone.where((t) => t.tags.contains(_activeTag)).toList();
+                final canDrag = _activeTag == null && filtered.length > 1;
                 return Column(children: [
-                  for (var i = 0; i < filtered.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: _TaskTile(
-                        task: filtered[i],
-                        state: s,
-                        allTags: s.settings.taskTags.toList()..sort(),
-                        canMoveUp: _activeTag == null && i > 0,
-                        canMoveDown: _activeTag == null && i < filtered.length - 1,
-                        onMoveUp: () => s.swapTasks(i, i - 1),
-                        onMoveDown: () => s.swapTasks(i, i + 1),
-                      ),
+                  if (filtered.isNotEmpty)
+                    ReorderableListView(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      buildDefaultDragHandles: false,
+                      onReorder: canDrag ? (o, n) => s.reorderTasks(o, n) : (_, __) {},
+                      children: [
+                        for (var i = 0; i < filtered.length; i++)
+                          Padding(
+                            key: ValueKey(filtered[i].id),
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: _TaskTile(
+                              task: filtered[i],
+                              state: s,
+                              allTags: s.settings.taskTags.toList()..sort(),
+                              dragIndex: canDrag ? i : null,
+                            ),
+                          ),
+                      ],
                     ),
                   for (final t in done)
                     Padding(
+                      key: ValueKey('done_${t.id}'),
                       padding: const EdgeInsets.only(bottom: 8),
                       child: _TaskTile(task: t, state: s, allTags: s.settings.taskTags.toList()..sort()),
                     ),
@@ -755,19 +764,13 @@ class _TaskTile extends StatelessWidget {
     required this.task,
     required this.state,
     this.allTags = const [],
-    this.canMoveUp = false,
-    this.canMoveDown = false,
-    this.onMoveUp,
-    this.onMoveDown,
+    this.dragIndex,
   });
 
   final Task task;
   final AppState state;
   final List<String> allTags;
-  final bool canMoveUp;
-  final bool canMoveDown;
-  final VoidCallback? onMoveUp;
-  final VoidCallback? onMoveDown;
+  final int? dragIndex;
 
   String _fmtDeadline(DateTime dl) {
     final now = DateTime.now();
@@ -786,6 +789,40 @@ class _TaskTile extends StatelessWidget {
     if (diff == 1) return 'Tomorrow$timeStr';
     if (diff == -1) return 'Yesterday$timeStr';
     return '${shortDate(d)}$timeStr';
+  }
+
+  Future<void> _showEditDialog(BuildContext context) async {
+    final ctrl = TextEditingController(text: task.title);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit task'),
+        content: SizedBox(
+          width: 320,
+          child: TextField(
+            controller: ctrl,
+            autofocus: true,
+            decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+            style: const TextStyle(fontSize: 14),
+            onSubmitted: (_) async {
+              await state.editTask(task, ctrl.text);
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () async {
+              await state.editTask(task, ctrl.text);
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
   }
 
   Future<void> _showTagsDialog(BuildContext context) async {
@@ -906,6 +943,17 @@ class _TaskTile extends StatelessWidget {
         children: [
           Row(
             children: [
+              if (dragIndex != null)
+                ReorderableDragStartListener(
+                  index: dragIndex!,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.grab,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(2, 0, 4, 0),
+                      child: Icon(Icons.drag_handle, size: 18, color: Palette.muted.withValues(alpha: 0.5)),
+                    ),
+                  ),
+                ),
               CheckOrb(done: t.done, color: Palette.accent, size: 24, onTap: () => state.toggleTask(t)),
               const SizedBox(width: 6),
               Expanded(
@@ -931,11 +979,13 @@ class _TaskTile extends StatelessWidget {
                   child: Text('from ${shortDate(parseYmd(t.created))}',
                       style: const TextStyle(fontSize: 10, color: Palette.muted)),
                 ),
-              // Up / down reorder arrows (always shown for undone tasks)
-              if (!t.done) ...[
-                _MoveBtn(icon: Icons.keyboard_arrow_up, enabled: canMoveUp, onTap: onMoveUp),
-                _MoveBtn(icon: Icons.keyboard_arrow_down, enabled: canMoveDown, onTap: onMoveDown),
-              ],
+              if (!t.done)
+                IconButton(
+                  tooltip: 'Edit task',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.edit_outlined, size: 15, color: Palette.muted),
+                  onPressed: () => _showEditDialog(context),
+                ),
               IconButton(
                 tooltip: 'Tags',
                 visualDensity: VisualDensity.compact,
@@ -1003,29 +1053,6 @@ class _TaskTile extends StatelessWidget {
   }
 }
 
-// ------------------------------------------------------------------ move button
-
-class _MoveBtn extends StatelessWidget {
-  const _MoveBtn({required this.icon, required this.enabled, this.onTap});
-  final IconData icon;
-  final bool enabled;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => MouseRegion(
-    cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-    child: GestureDetector(
-      onTap: enabled ? onTap : null,
-      child: SizedBox(
-        width: 20, height: 32,
-        child: Center(
-          child: Icon(icon, size: 18,
-              color: enabled ? Palette.text.withValues(alpha: 0.6) : Palette.muted.withValues(alpha: 0.15)),
-        ),
-      ),
-    ),
-  );
-}
 
 // ------------------------------------------------------------------ task archive
 

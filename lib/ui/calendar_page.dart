@@ -895,6 +895,7 @@ class _DayColumnState extends State<_DayColumn> {
     return LayoutBuilder(builder: (context, box) {
       if (!box.maxWidth.isInfinite) _colWidth = box.maxWidth;
       final w = _colWidth;
+      if (w == 0) return const SizedBox.shrink();
       final laid = _layout(widget.events, widget.day, widget.hourH);
 
       // new-event creation ghost

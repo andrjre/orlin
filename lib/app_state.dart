@@ -587,6 +587,14 @@ class AppState extends ChangeNotifier {
     return store.saveTaskOrder(_taskOrder);
   }
 
+  Future<void> editTask(Task t, String newTitle) async {
+    final s = newTitle.trim();
+    if (s.isEmpty || s == t.title) return;
+    t.title = s;
+    await store.saveTasks(tasks);
+    notifyListeners();
+  }
+
   Future<void> addTask(String title) async {
     final t = title.trim();
     if (t.isEmpty) return;
