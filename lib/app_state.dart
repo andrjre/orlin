@@ -591,6 +591,13 @@ class AppState extends ChangeNotifier {
     final s = newTitle.trim();
     if (s.isEmpty || s == t.title) return;
     t.title = s;
+    if (t.deadlineEventId != null) {
+      final idx = localEvents.indexWhere((e) => e.id == t.deadlineEventId);
+      if (idx >= 0) {
+        localEvents[idx].title = s;
+        await store.saveLocalEvents(localEvents);
+      }
+    }
     await store.saveTasks(tasks);
     notifyListeners();
   }
