@@ -602,6 +602,13 @@ class _HabitTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) => _build(context),
+    );
+  }
+
+  Widget _build(BuildContext context) {
     final h = habit;
     final color = habitTone(h);
     final e = state.entryOn(h, dateKey);
