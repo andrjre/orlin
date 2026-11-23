@@ -2291,7 +2291,9 @@ class _FocusPanel extends StatelessWidget {
     }
 
     // Deadlines: today → RED, tomorrow → ORANGE, 2-3 days → YELLOW
+    final seenDeadlineIds = <String>{};
     for (final d in s.localEvents.where((e) => e.isDeadline)) {
+      if (!seenDeadlineIds.add(d.id)) continue;
       final dl = DateTime(d.start.year, d.start.month, d.start.day);
       final daysUntil = dl.difference(today).inDays;
       if (daysUntil < 0) continue;

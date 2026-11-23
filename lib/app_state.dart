@@ -1444,7 +1444,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> updateLocalEvent(LocalEvent e) async {
     final idx = localEvents.indexWhere((x) => x.id == e.id);
-    if (idx >= 0) localEvents[idx] = e;
+    if (idx >= 0) {
+      localEvents[idx] = e;
+    } else {
+      localEvents.add(e);
+    }
     await store.saveLocalEvents(localEvents);
     notifyListeners();
   }
