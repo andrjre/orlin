@@ -62,7 +62,7 @@ class _NotesPageState extends State<NotesPage> {
   // markers that overlap [sel], adding format names to [active].
   // Boundaries are inclusive so a cursor at the edge of a span still detects it.
   static void _detectFormats(String s, int offset, TextSelection sel, Set<String> active) {
-    final re = RegExp(r'\*\*(.+?)\*\*|\*(.+?)\*|`(.+?)`|<u>(.+?)</u>|~~(.+?)~~');
+    final re = RegExp(r'\*\*(.+?)\*\*(?!\*)|\*(.+?)\*|`(.+?)`|<u>(.+?)</u>|~~(.+?)~~');
     for (final m in re.allMatches(s)) {
       final absStart = offset + m.start;
       final absEnd   = offset + m.end;
@@ -682,48 +682,13 @@ end try''']);
       sel = TextSelection(baseOffset: wStart, extentOffset: wEnd);
     }
 
-    // Detect whether the format is currently active using the same logic as the
-    // toolbar — this is robust against selection drift caused by platform focus
-    // events resetting the TextEditingController's selection between clicks.
-    final lineStart = sel.start > 0 ? text.lastIndexOf('\n', sel.start - 1) + 1 : 0;
-    final lineEndRaw = text.indexOf('\n', sel.start);
-    final lineEnd = lineEndRaw < 0 ? text.length : lineEndRaw;
-    final line = text.substring(lineStart, lineEnd);
-    final hm = RegExp(r'^(#{1,3})\s').firstMatch(line);
-    final gcs = lineStart + (hm?.end ?? 0);
-    final lineContent = line.substring(hm?.end ?? 0);
-    final active = <String>{};
-    _detectFormats(lineContent, gcs, sel, active);
-
-    const names = {'**': 'bold', '*': 'italic', '`': 'code', '<u>': 'underline', '~~': 'strike'};
-
-    if (active.contains(names[open])) {
-      // Format is active — find the innermost enclosing markers and remove them.
-      final markers = _findInnermostMarkers(text, sel, open, close);
-      if (markers == null) return;
-      final (mStart, mEnd) = markers;
-      final stripped = text.substring(mStart + open.length, mEnd - close.length);
-      final newText = text.replaceRange(mStart, mEnd, stripped);
-      ac.value = TextEditingValue(
-        text: newText,
-        selection: TextSelection(
-          baseOffset: (sel.baseOffset - open.length).clamp(0, newText.length),
-          extentOffset: (sel.extentOffset - open.length).clamp(0, newText.length),
-        ),
-      );
-    } else {
-      // Format not active — apply it and keep the full span selected.
-      final inner = text.substring(sel.start, sel.end);
-      final replacement = '$open$inner$close';
-      final newText = text.replaceRange(sel.start, sel.end, replacement);
-      ac.value = TextEditingValue(
-        text: newText,
-        selection: TextSelection(
-          baseOffset: sel.start,
-          extentOffset: sel.start + replacement.length,
-        ),
-      );
-    }
+    final r = _applyFormat(text, sel.start, sel.end, open, close);
+    if (r == null) return;
+    final (newText, ns, ne) = r;
+    ac.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection(baseOffset: ns, extentOffset: ne),
+    );
 
     _bodyEditorKey.currentState?.syncFromCtrl(ac);
     _refocusAfterFormat();
@@ -2919,8 +2884,90 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
         file: file,
         initialWidth: w,
         onWidthChanged: (nw) => _updateImageWidth(img, nw),
+        onDelete: () => _deleteImage(img),
+        onCopy:   () => _copyImage(file),
+        onSave:   () => _saveImageToDownloads(file),
       ),
     );
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  // Puts the image on the macOS clipboard so it can be pasted anywhere.
+  Future<void> _copyImage(File file) async {
+    final ext = file.path.split('.').last.toLowerCase();
+    var src = file;
+    String cls;
+    if (ext == 'png') {
+      cls = '«class PNGf»';
+    } else if (ext == 'jpg' || ext == 'jpeg') {
+      cls = 'JPEG picture';
+    } else {
+      // Other formats: convert a temporary copy to PNG first.
+      final tmp = '${Directory.systemTemp.path}/orlin_copy_${DateTime.now().millisecondsSinceEpoch}.png';
+      final conv = await Process.run('sips', ['-s', 'format', 'png', file.path, '--out', tmp]);
+      if (conv.exitCode != 0) { _toast('Could not copy image.'); return; }
+      src = File(tmp);
+      cls = '«class PNGf»';
+    }
+    final r = await Process.run('osascript', [
+      '-e', 'on run argv',
+      '-e', 'set the clipboard to (read (POSIX file (item 1 of argv)) as $cls)',
+      '-e', 'end run',
+      src.path,
+    ]);
+    if (src.path != file.path) { try { src.deleteSync(); } catch (_) {} }
+    _toast(r.exitCode == 0 ? 'Image copied.' : 'Could not copy image.');
+  }
+
+  // Copies the image into ~/Downloads (never overwriting) and reveals it.
+  Future<void> _saveImageToDownloads(File file) async {
+    final home = Platform.environment['HOME'];
+    if (home == null) { _toast('Could not find Downloads.'); return; }
+    final name = file.uri.pathSegments.last;
+    final dot = name.lastIndexOf('.');
+    final base = dot > 0 ? name.substring(0, dot) : name;
+    final ext  = dot > 0 ? name.substring(dot) : '';
+    var dest = File('$home/Downloads/$name');
+    for (var n = 2; dest.existsSync(); n++) {
+      dest = File('$home/Downloads/$base ($n)$ext');
+    }
+    try {
+      await file.copy(dest.path);
+    } catch (_) {
+      _toast('Could not save image.');
+      return;
+    }
+    await Process.run('open', ['-R', dest.path]);
+    _toast('Saved to Downloads.');
+  }
+
+  // Removes the image from the note. The file in data/notes/images is kept,
+  // so nothing is lost if it was removed by mistake or used by another note.
+  Future<void> _deleteImage(_EdImage img) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove image?'),
+        content: const Text('The image will be removed from this note.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),  child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final i = _blocks.indexWhere((b) => b is _EdImage && b.tag == img.tag);
+    if (i < 0) return;
+    _blocks = [..._blocks]..removeAt(i);
+    _rebuild(_edBlocksToBody(_blocks));
+    _updating = true;
+    widget.controller.value = widget.controller.value.copyWith(text: _lastText);
+    _updating = false;
+    widget.onChanged();
   }
 
   void _updateImageWidth(_EdImage img, double newWidth) {
@@ -2955,10 +3002,35 @@ class _ResizableImage extends StatefulWidget {
     required this.file,
     required this.initialWidth,
     required this.onWidthChanged,
+    required this.onDelete,
+    required this.onCopy,
+    required this.onSave,
   });
   final File file;
   final double initialWidth;
   final void Function(double) onWidthChanged;
+  final VoidCallback onDelete;
+  final VoidCallback onCopy;
+  final VoidCallback onSave;
+
+  Widget _btn(IconData icon, String tip, VoidCallback onTap) => Padding(
+    padding: const EdgeInsets.only(left: 4),
+    child: Tooltip(
+      message: tip,
+      child: Material(
+        color: Palette.panel.withValues(alpha: 0.9),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(5),
+            child: Icon(icon, size: 14, color: Palette.text),
+          ),
+        ),
+      ),
+    ),
+  );
   @override
   State<_ResizableImage> createState() => _ResizableImageState();
 }
@@ -2966,6 +3038,7 @@ class _ResizableImage extends StatefulWidget {
 class _ResizableImageState extends State<_ResizableImage> {
   late double _w;
   bool _dragging = false;
+  bool _hover = false;
 
   @override
   void initState() {
@@ -2985,11 +3058,29 @@ class _ResizableImageState extends State<_ResizableImage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: _w.clamp(50, 1200)),
-            child: Image.file(widget.file, fit: BoxFit.contain),
+        MouseRegion(
+          onEnter: (_) => setState(() => _hover = true),
+          onExit:  (_) => setState(() => _hover = false),
+          child: Stack(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: _w.clamp(50, 1200)),
+                  child: Image.file(widget.file, fit: BoxFit.contain),
+                ),
+              ),
+              if (_hover)
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    widget._btn(Icons.copy_outlined,     'Copy image',        widget.onCopy),
+                    widget._btn(Icons.download_outlined, 'Save to Downloads', widget.onSave),
+                    widget._btn(Icons.close,             'Remove image',      widget.onDelete),
+                  ]),
+                ),
+            ],
           ),
         ),
         const SizedBox(width: 4),
@@ -3045,6 +3136,119 @@ List<_EdBlock> _parseEdBlocks(String body) {
   }
   blocks.add(_EdText(buf.join('\n')));
   return blocks;
+}
+
+// ── inline formatting: apply/remove a marker pair without overlapping tags ──
+
+final _spanRe = RegExp(r'\*\*(.+?)\*\*(?!\*)|\*(.+?)\*|`(.+?)`|<u>(.+?)</u>|~~(.+?)~~|<kw>(.+?)</kw>|\[\[(.+?)\]\]');
+const _openOf = ['**', '*', '`', '<u>', '~~', '<kw>', '[['];
+const _closeOf = ['**', '*', '`', '</u>', '~~', '</kw>', ']]'];
+
+// Removes every [open]..[close] span inside [s], keeping other formatting.
+String _stripFormat(String s, String open) {
+  final buf = StringBuffer();
+  var last = 0;
+  for (final m in _spanRe.allMatches(s)) {
+    buf.write(s.substring(last, m.start));
+    final g = [for (var i = 1; i <= 7; i++) m.group(i)].indexWhere((x) => x != null);
+    final inner = m.group(g + 1)!;
+    if (_openOf[g] == open) {
+      buf.write(g == 2 ? inner : _stripFormat(inner, open));
+    } else if (g == 2) {
+      buf.write(m.group(0));
+    } else {
+      buf.write('${_openOf[g]}${_stripFormat(inner, open)}${_closeOf[g]}');
+    }
+    last = m.end;
+  }
+  buf.write(s.substring(last));
+  return buf.toString();
+}
+
+// Every formatted span in [line], nested ones included, as
+// (start, end, open length, close length) relative to [base].
+List<(int, int, int, int)> _allSpans(String s, int base) {
+  final out = <(int, int, int, int)>[];
+  for (final m in _spanRe.allMatches(s)) {
+    final g = [for (var i = 1; i <= 7; i++) m.group(i)].indexWhere((x) => x != null);
+    final o = _openOf[g].length, c = _closeOf[g].length;
+    out.add((base + m.start, base + m.end, o, c));
+    if (g != 2) out.addAll(_allSpans(m.group(g + 1)!, base + m.start + o));
+  }
+  return out;
+}
+
+// Applies or removes [open]/[close] on [start,end) of [text].
+// Returns the new text and the new selection.
+(String, int, int)? _applyFormat(String text, int start, int end, String open, String close) {
+  // Toggle off when the selection sits inside one span of this format.
+  final pat = RegExp('${RegExp.escape(open)}(.+?)${RegExp.escape(close)}${open == '**' ? r'(?!\*)' : ''}');
+  for (final m in pat.allMatches(text)) {
+    if (open == '*') {
+      final p = m.start > 0 ? text[m.start - 1] : '';
+      final n = m.end < text.length ? text[m.end] : '';
+      if (p == '*' || n == '*') continue;
+    }
+    if (m.start <= start && end <= m.end) {
+      final inner = m.group(1)!;
+      final newText = text.replaceRange(m.start, m.end, inner);
+      return (newText, m.start, m.start + inner.length);
+    }
+  }
+
+  // Work line by line (spans never cross a line break).
+  final pieces = <(int, int)>[];
+  var lineStart = start == 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
+  while (true) {
+    final le0 = text.indexOf('\n', lineStart);
+    final lineEnd = le0 < 0 ? text.length : le0;
+    final line = text.substring(lineStart, lineEnd);
+    final prefix = RegExp(r'^(#{1,3} |\s*[-*] |> )').firstMatch(line)?.end ?? 0;
+    var a = (start > lineStart ? start : lineStart).clamp(lineStart + prefix, lineEnd);
+    var b = (end < lineEnd ? end : lineEnd).clamp(a, lineEnd);
+    while (a < b && text[a] == ' ') a++;
+    while (b > a && text[b - 1] == ' ') b--;
+    if (a < b) {
+      final spans = _allSpans(line, lineStart);
+      var changed = true;
+      while (changed) {
+        changed = false;
+        for (final (s, e, o, c) in spans) {
+          if (e <= a || s >= b) continue;        // no overlap
+          if (s >= a && e <= b) continue;        // fully inside the selection
+          if (s <= a && e >= b) {                // encloses it: stay inside the markers
+            final na = a < s + o ? s + o : a, nb = b > e - c ? e - c : b;
+            if (na != a || nb != b) { a = na; b = nb < na ? na : nb; changed = true; }
+            continue;
+          }
+          if (s < a) a = s; else b = e;          // straddles one edge: take it whole
+          changed = true;
+        }
+      }
+      if (a < b) pieces.add((a, b));
+    }
+    if (le0 < 0 || le0 >= end) break;
+    lineStart = le0 + 1;
+  }
+  if (pieces.isEmpty) return null;
+
+  // If every piece is already exactly one span of this format, remove it.
+  final whole = RegExp('^${RegExp.escape(open)}(.+)${RegExp.escape(close)}\$');
+  final allOn = pieces.every((p) {
+    final seg = text.substring(p.$1, p.$2);
+    final m = whole.firstMatch(seg);
+    return m != null && _stripFormat(seg, open) == m.group(1);
+  });
+
+  var out = text;
+  var shift = 0;
+  for (final (a, b) in pieces.reversed) {
+    final seg = out.substring(a, b);
+    final rep = allOn ? _stripFormat(seg, open) : '$open${_stripFormat(seg, open)}$close';
+    out = out.replaceRange(a, b, rep);
+    shift += rep.length - (b - a);
+  }
+  return (out, pieces.first.$1, pieces.last.$2 + shift);
 }
 
 String _edBlocksToBody(List<_EdBlock> blocks) =>
@@ -3149,7 +3353,7 @@ class _MdController extends TextEditingController {
   }
 
   static void _inline(String s, TextStyle base, List<InlineSpan> spans) {
-    final re = RegExp(r'\*\*(.+?)\*\*|\*(.+?)\*|`(.+?)`|<u>(.+?)</u>|~~(.+?)~~|<kw>(.+?)</kw>|\[\[(.+?)\]\]');
+    final re = RegExp(r'\*\*(.+?)\*\*(?!\*)|\*(.+?)\*|`(.+?)`|<u>(.+?)</u>|~~(.+?)~~|<kw>(.+?)</kw>|\[\[(.+?)\]\]');
     // fontSize 0.001 makes markers take essentially zero layout width.
     final ghost = base.copyWith(color: _hide, fontSize: 0.001);
     var last = 0;
@@ -3398,7 +3602,7 @@ class _MarkdownViewState extends State<_MarkdownView> {
 
   Widget _inlineText(String s, double size, Color color, {FontWeight weight = FontWeight.w400}) {
     final spans = <InlineSpan>[];
-    final re = RegExp(r'\*\*(.+?)\*\*|\*(.+?)\*|`(.+?)`|<u>(.+?)</u>|~~(.+?)~~|<kw>(.+?)</kw>|\[\[(.+?)\]\]');
+    final re = RegExp(r'\*\*(.+?)\*\*(?!\*)|\*(.+?)\*|`(.+?)`|<u>(.+?)</u>|~~(.+?)~~|<kw>(.+?)</kw>|\[\[(.+?)\]\]');
     var last = 0;
     for (final m in re.allMatches(s)) {
       if (m.start > last) spans.add(TextSpan(text: s.substring(last, m.start)));

@@ -63,6 +63,7 @@ class DataStore {
   File get _taskOrder  => File('$root/data/task_order.json');
   File get _weight => File('$root/data/weight.json');
   File get _study     => File('$root/data/study_sessions.json');
+  File get _studyTimer => File('$root/data/study_timer.json');
   File get _paychecks => File('$root/data/paychecks.json');
   File get _calories    => File('$root/data/calories.json');
   File get _meals       => File('$root/data/meals.json');
@@ -236,6 +237,25 @@ class DataStore {
 
   Future<void> saveStudySessions(List<StudySession> sessions) =>
       _write(_study, [for (final s in sessions) s.toJson()]);
+
+  /// The study timer in progress, so a restart or crash doesn't lose it.
+  Future<Map<String, dynamic>?> loadStudyTimer() async {
+    if (!await _studyTimer.exists()) return null;
+    try {
+      return jsonDecode(await _studyTimer.readAsString()) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Pass null to clear it once the session is saved or reset.
+  Future<void> saveStudyTimer(Map<String, dynamic>? timer) async {
+    if (timer == null) {
+      if (await _studyTimer.exists()) await _studyTimer.delete();
+      return;
+    }
+    await _write(_studyTimer, timer);
+  }
 
   Future<List<Paycheck>> loadPaychecks() async {
     if (!await _paychecks.exists()) return [];

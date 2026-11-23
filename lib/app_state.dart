@@ -66,16 +66,20 @@ class AppState extends ChangeNotifier {
       if (studyTimerCountdown && studyTimerSeconds >= studyCountdownMinutes * 60) {
         _finishStudySession();
       } else {
+        // Checkpoint to disk every 10 s: a quit or crash loses at most that.
+        if (studyTimerSeconds % 10 == 0) _persistStudyTimer();
         notifyListeners();
       }
     });
     studyTimerRunning = true;
+    _persistStudyTimer();
     notifyListeners();
   }
 
   void pauseStudyTimer() {
     _studyTimerTick?.cancel();
     studyTimerRunning = false;
+    _persistStudyTimer();
     notifyListeners();
   }
 
@@ -84,7 +88,42 @@ class AppState extends ChangeNotifier {
     studyTimerRunning = false;
     studyTimerSeconds = 0;
     _studySessionStart = null;
+    _persistStudyTimer();
     notifyListeners();
+  }
+
+  void _persistStudyTimer() {
+    final empty = studyTimerSeconds == 0 && !studyTimerRunning;
+    store.saveStudyTimer(empty ? null : {
+      'seconds': studyTimerSeconds,
+      'start': (_studySessionStart ?? DateTime.now().toUtc()).toIso8601String(),
+      'countdown': studyTimerCountdown,
+      'countdownMinutes': studyCountdownMinutes,
+      'savedAt': DateTime.now().toUtc().toIso8601String(),
+    }).catchError((_) {});
+  }
+
+  // Brings back a timer that was running or paused when the app last closed.
+  // It comes back paused, so time while the app was closed is not counted.
+  Future<void> _restoreStudyTimer() async {
+    final t = await store.loadStudyTimer();
+    if (t == null) return;
+    studyTimerSeconds = (t['seconds'] as num?)?.toInt() ?? 0;
+    _studySessionStart = DateTime.tryParse(t['start'] as String? ?? '');
+    studyTimerCountdown = t['countdown'] as bool? ?? studyTimerCountdown;
+    studyCountdownMinutes = (t['countdownMinutes'] as num?)?.toInt() ?? studyCountdownMinutes;
+    studyTimerRunning = false;
+  }
+
+  /// Flashcards to do today: reviews due plus today's share of new cards.
+  /// The Today card and the Focus list both use this so they agree.
+  ({int due, int newToday}) get flashcardsToday {
+    final active = ankiCards.where((c) => !c.suspended);
+    final due = active.where((c) => c.isDue && !c.isNew).length;
+    final newAvail = active.where((c) => c.isNew).length;
+    final newToday = math.min(
+        math.max(0, newCardDailyLimit - newCardsStartedToday), newAvail);
+    return (due: due, newToday: newToday);
   }
 
   /// Save the current session and reset the timer.
@@ -107,6 +146,7 @@ class AppState extends ChangeNotifier {
       await store.saveStudySessions(studySessions);
       await _addStudyMinutesToHabit(mins);
     }
+    _persistStudyTimer();
     notifyListeners();
   }
 
@@ -352,6 +392,7 @@ class AppState extends ChangeNotifier {
       flashcardDecks = await store.loadFlashcardDecks();
       weightEntries = await store.loadWeight();
       studySessions = await store.loadStudySessions();
+      await _restoreStudyTimer();
       paychecks = await store.loadPaychecks();
       foodLog = await store.loadCalories();
       savedMeals = await store.loadMeals();

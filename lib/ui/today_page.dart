@@ -164,6 +164,10 @@ class _TodayPageState extends State<TodayPage> {
                       )
                     : const SizedBox.shrink(key: ValueKey('open')),
               ),
+              if (!wide) ...[
+                const SizedBox(height: 28),
+                _StudyTimerCard(state: s),
+              ],
               if (_isToday) ...[
                 const SizedBox(height: 28),
                 _FocusPanel(state: s),
@@ -350,8 +354,6 @@ class _TodayPageState extends State<TodayPage> {
                 const SizedBox(height: 20),
                 _GymCard(state: s),
                 const SizedBox(height: 20),
-                _StudyTimerCard(state: s),
-                const SizedBox(height: 20),
                 _FlashcardDueCard(state: s),
                 const SizedBox(height: 20),
                 _CalorieBudgetCard(state: s),
@@ -366,13 +368,13 @@ class _TodayPageState extends State<TodayPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(8, 28, 28, 40),
             children: [
+              _StudyTimerCard(state: s),
+              const SizedBox(height: 20),
               _WeekStrip(state: s, viewDate: _viewDate),
               const SizedBox(height: 20),
               _EventsCard(state: s),
               const SizedBox(height: 20),
               _GymCard(state: s),
-              const SizedBox(height: 20),
-              _StudyTimerCard(state: s),
               const SizedBox(height: 20),
               _FlashcardDueCard(state: s),
               const SizedBox(height: 20),
@@ -1287,7 +1289,9 @@ class _StudyTimerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final active = state.studyTimerRunning || state.studyTimerSeconds > 0;
     return GlowPanel(
+      glowStrength: active ? 0.22 : 0.07,
       child: _StudyTimerBody(state: state),
     );
   }
@@ -1428,6 +1432,11 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
       ]),
       const SizedBox(height: 6),
       // quick stat row
+      if (!_running && _seconds > 0) ...[
+        const Text('Paused. Press play to continue, or stop to save.',
+            style: TextStyle(fontSize: 12, color: Palette.accent, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+      ],
       Row(children: [
         Text(
           '${s.studySessions.length} session${s.studySessions.length == 1 ? '' : 's'} · ${_weekTotal()} this week',
@@ -1772,11 +1781,7 @@ class _FlashcardDueCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final due = state.ankiCards.where((c) => c.isDue && !c.isNew).length;
-    final newAvail = state.ankiCards.where((c) => c.isNew).length;
-    final newToday = math.min(
-        math.max(0, AppState.newCardDailyLimit - state.newCardsStartedToday),
-        newAvail);
+    final (:due, :newToday) = state.flashcardsToday;
     final total = due + newToday;
     if (total == 0 && state.ankiCards.isEmpty) return const SizedBox.shrink();
 
@@ -1798,8 +1803,15 @@ class _FlashcardDueCard extends StatelessWidget {
     final forecastDays = List.generate(7, (i) => today.add(Duration(days: i)));
     final forecastCounts = {for (final d in forecastDays) d: 0};
     forecastCounts[today] = total;
+    // New cards still waiting after today come in at the daily limit.
+    var newLeft = state.ankiCards.where((c) => c.isNew && !c.suspended).length - newToday;
+    for (final d in forecastDays.skip(1)) {
+      final n = math.min(AppState.newCardDailyLimit, math.max(0, newLeft));
+      forecastCounts[d] = n;
+      newLeft -= n;
+    }
     for (final c in state.ankiCards) {
-      if (c.due != null && !c.isDue) {
+      if (c.due != null && !c.isDue && !c.suspended) {
         final d = DateTime.utc(c.due!.year, c.due!.month, c.due!.day);
         if (forecastCounts.containsKey(d)) forecastCounts[d] = forecastCounts[d]! + 1;
       }
@@ -1863,7 +1875,7 @@ class _FlashcardDueCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      i == 0 ? 'T' : _weekdayLetter(forecastDays[i]),
+                      i == 0 ? 'Today' : _weekdayLetter(forecastDays[i]),
                       style: const TextStyle(fontSize: 9, color: Palette.muted),
                     ),
                     Text(
@@ -2195,7 +2207,8 @@ class _FocusPanel extends StatelessWidget {
     }
 
     // Flashcards due → YELLOW (many) or GREEN (few)
-    final dueCards = s.ankiCards.where((c) => c.isDue && !c.suspended).length;
+    final fc = s.flashcardsToday;
+    final dueCards = fc.due + fc.newToday;
     if (dueCards > 0) {
       items.add(_FocusData(
         icon: Icons.style_outlined,
