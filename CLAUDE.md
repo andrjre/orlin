@@ -79,13 +79,11 @@ Things to keep true:
 Andre resells clothing on Vinted as "liyals". His account must not get banned.
 
 - The app never talks to Vinted. No scraping, no automation, no API calls.
-- `~/Documents/liyals/liyals Tracker.xlsm` is the source of truth for sales. The app only reads it
-  (re-read every 15s when its modified time changes). It is ~96MB: in-cell pictures plus macros.
-  Columns A-K: Picture, Item name, Status (Put Up / Need 2 Ship / Shipped / Delivered), Date put up,
-  Date sold, Uptime, Bought, Sold, Profit, Platform, Margin. Summary cells: net profit = Delivered,
-  pending = Need 2 Ship + Shipped, margin = profit / revenue.
-- Do not write to the tracker from the app without: Excel closed, a backup in `liyals/Archive`, and
-  rewriting only the changed XML parts while copying every other zip member byte for byte.
+- Sales live in `data/reselling.json` (one row per item, with a stable `id`; names repeat, so never
+  match rows by name). Pictures are in `data/pictures/`. On 25 Nov 2026 all 54 rows of
+  `~/Documents/liyals/liyals Tracker.xlsm` (with their in-cell pictures) were migrated in; the app no
+  longer reads or opens the Excel file. Backup of the pre-migration file:
+  `data/reselling.before-excel-migration.json`. `core/tracker.dart` still has the .xlsm reader, unused.
 - Photo folders are the pipeline, and the folder itself moves:
   `liyals/toEdit/<item>` -> `liyals/edited/<item>` -> `liyals/listed/<item>`.
   toEdit -> edited happens automatically when edits exist (`liyals/ready/<item>` or the Affinity iCloud

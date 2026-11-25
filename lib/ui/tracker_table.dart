@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -19,107 +18,10 @@ int _statusRank(String s) {
   return i < 0 ? _statusOrder.length : i;
 }
 
-// ------------------------------------------------------------------ picture thumbnails
-
-/// Small cached copies of the tracker's in-cell pictures. The originals are
-/// 1-4MB each inside the .xlsm, so each one is read and shrunk once, then
-/// kept as a ~20KB file under data/cache/tracker.
-class TrackerPics {
-  TrackerPics(this.trackerPath, this.cacheDir);
-
-  final String trackerPath;
-  final String cacheDir;
-  final _pending = <String, Future<File?>>{};
-  Future<void> _queue = Future.value();
-
-  static final _byPath = <String, TrackerPics>{};
-
-  static TrackerPics of(AppState s) => _byPath.putIfAbsent(
-      s.liyals.tracker.path, () => TrackerPics(s.liyals.tracker.path, '${s.store.root}/data/cache/tracker'));
-
-  Future<File?> thumb(PictureRef ref) => _pending.putIfAbsent(ref.cacheKey, () => _make(ref));
-
-  Future<File?> _make(PictureRef ref) async {
-    final out = File('$cacheDir/${ref.cacheKey}.png');
-    if (await out.exists()) return out;
-    // One at a time: decoding a dozen 4MB PNGs at once would stall the UI.
-    final before = _queue;
-    final done = Completer<void>();
-    _queue = done.future;
-    await before;
-    try {
-      final bytes = await readTrackerPicture(trackerPath, ref);
-      if (bytes == null) throw const FormatException('picture not readable');
-      final codec = await ui.instantiateImageCodec(bytes, targetWidth: 240);
-      final frame = await codec.getNextFrame();
-      final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
-      frame.image.dispose();
-      codec.dispose();
-      if (png == null) throw const FormatException('could not encode thumbnail');
-      await out.parent.create(recursive: true);
-      final tmp = File('${out.path}.tmp');
-      await tmp.writeAsBytes(png.buffer.asUint8List(), flush: true);
-      await tmp.rename(out.path);
-      return out;
-    } catch (_) {
-      // e.g. Excel was mid-save: forget the failure so the next rebuild retries.
-      unawaited(Future<void>.delayed(const Duration(seconds: 5), () => _pending.remove(ref.cacheKey)));
-      return null;
-    } finally {
-      done.complete();
-    }
-  }
-}
-
-class _Pic extends StatelessWidget {
-  const _Pic({required this.pics, required this.ref});
-
-  final TrackerPics pics;
-  final PictureRef? ref;
-
-  @override
-  Widget build(BuildContext context) {
-    const blank = SizedBox(width: 42, height: 42);
-    final r = ref;
-    if (r == null) return blank;
-    return FutureBuilder<File?>(
-      future: pics.thumb(r),
-      builder: (context, snap) {
-        final f = snap.data;
-        if (f == null) {
-          return Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(color: Palette.empty, borderRadius: BorderRadius.circular(6)),
-          );
-        }
-        final image = FileImage(f);
-        return Tooltip(
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 16)],
-          ),
-          waitDuration: const Duration(milliseconds: 250),
-          richMessage: WidgetSpan(child: Image(image: image, width: 220, height: 220, fit: BoxFit.contain)),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: ColoredBox(
-              color: Colors.white,
-              child: Image(image: ResizeImage(image, width: 96), width: 42, height: 42, fit: BoxFit.contain),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
 // ------------------------------------------------------------------ the table
 
 class _Col {
-  const _Col(this.label, {this.width, this.right = false, this.sortable = true});
+  const _Col(this.label, {this.width, this.right = false, this.sortable = true, this.center = false});
 
   final String label;
 
@@ -127,10 +29,14 @@ class _Col {
   final double? width;
   final bool right;
   final bool sortable;
+
+  /// Centred with no side padding (the square picture cell).
+  final bool center;
 }
 
 const _cols = [
-  _Col('PICTURE', width: 70, sortable: false),
+  // Square: as wide as a row is tall.
+  _Col('PIC', width: _rowHeight, sortable: false, center: true),
   _Col('ITEM NAME'),
   _Col('STATUS', width: 122),
   _Col('DATE PUT UP', width: 112),
@@ -144,12 +50,16 @@ const _cols = [
 ];
 
 const _minWidth = 1120.0;
-const _rowHeight = 54.0;
+const _rowHeight = 46.0;
 
-/// liyals Tracker.xlsm as a table: same columns, same order as the sheet.
-/// Read-only: edits still happen in Excel and show up here within seconds of a save.
+/// The reselling spreadsheet: same columns, same order as the old Excel tracker.
+/// Rows live in data/reselling.json and are edited in place.
 class TrackerTable extends StatefulWidget {
-  const TrackerTable({super.key, required this.state, this.rows, this.onTapEntry});
+  const TrackerTable({super.key, required this.state, this.rows, this.onTapEntry,
+      this.leading, this.trailing});
+  /// Extra controls at the start / end of the toolbar row above the table.
+  final Widget? leading;
+  final Widget? trailing;
 
   final AppState state;
   /// Pre-filtered row list; defaults to state.allReselling if omitted.
@@ -230,13 +140,13 @@ class _TrackerTableState extends State<TrackerTable> {
         return c != 0 ? (asc ? c : -c) : a.sheetRow.compareTo(b.sheetRow);
       });
     }
-    final pics = TrackerPics.of(s);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
+            if (widget.leading != null) ...[widget.leading!, const SizedBox(width: 10)],
             Expanded(
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -250,7 +160,7 @@ class _TrackerTableState extends State<TrackerTable> {
             ),
             SizedBox(
               width: 220,
-              height: 38,
+              height: 32,
               child: TextField(
                 onChanged: (v) => setState(() => query = v),
                 style: const TextStyle(fontSize: 13),
@@ -268,15 +178,10 @@ class _TrackerTableState extends State<TrackerTable> {
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-            OutlinedButton.icon(
-              onPressed: () => s.openPath(s.liyals.tracker.path),
-              icon: const Icon(Icons.open_in_new, size: 15),
-              label: const Text('Edit in Excel'),
-            ),
+            if (widget.trailing != null) ...[const SizedBox(width: 6), widget.trailing!],
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         Expanded(
           child: Container(
             clipBehavior: Clip.antiAlias,
@@ -306,7 +211,7 @@ class _TrackerTableState extends State<TrackerTable> {
                                 : ListView.builder(
                                     itemCount: rows.length,
                                     itemExtent: _rowHeight,
-                                    itemBuilder: (_, i) => _row(rows[i], i, today, pics),
+                                    itemBuilder: (_, i) => _row(rows[i], i, today),
                                   ),
                           ),
                           _totals(rows),
@@ -328,6 +233,9 @@ class _TrackerTableState extends State<TrackerTable> {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: ChoiceChip(
+        avatar: value == null ? null
+            : Container(width: 8, height: 8,
+                decoration: BoxDecoration(color: statusColor(value), shape: BoxShape.circle)),
         label: Text('$label  $n'),
         selected: on,
         showCheckmark: false,
@@ -354,8 +262,10 @@ class _TrackerTableState extends State<TrackerTable> {
 
   Widget _cellBox(int i, Widget child) => Container(
         height: double.infinity,
-        alignment: _cols[i].right ? Alignment.centerRight : Alignment.centerLeft,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        alignment: _cols[i].center
+            ? Alignment.center
+            : _cols[i].right ? Alignment.centerRight : Alignment.centerLeft,
+        padding: _cols[i].center ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
           border: i == _cols.length - 1 ? null : const Border(right: BorderSide(color: Palette.line)),
         ),
@@ -364,7 +274,7 @@ class _TrackerTableState extends State<TrackerTable> {
 
   Widget _header() {
     return _line(
-      height: 40,
+      height: 32,
       color: Palette.panelHi,
       border: const Border(bottom: BorderSide(color: Palette.line)),
       [
@@ -390,22 +300,20 @@ class _TrackerTableState extends State<TrackerTable> {
     );
   }
 
-  Widget _headText(String t, bool on) => Text(t,
+  Widget _headText(String t, bool on) => WordText(t,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
           fontSize: 11, letterSpacing: 1.2, fontWeight: FontWeight.w700, color: on ? Palette.text : Palette.muted));
 
   static const _num = TextStyle(fontSize: 13, fontFeatures: [ui.FontFeature.tabularFigures()]);
 
-  Widget _row(TrackerRow r, int i, DateTime today, TrackerPics pics) {
+  Widget _row(TrackerRow r, int i, DateTime today) {
     final up = r.uptime(today);
     final isSold = r.price != null;
     final profit = r.profit ?? 0;
 
     void save(TrackerRow updated) => widget.state.updateResellingEntry(updated);
-    final picCell = r.isAppEntry
-        ? _AppPic(row: r, state: widget.state)
-        : _Pic(pics: pics, ref: r.picture);
+    final picCell = _AppPic(row: r, state: widget.state);
     return _line(
       color: i.isOdd ? Palette.panelHi.withValues(alpha: 0.45) : null,
       border: const Border(bottom: BorderSide(color: Palette.line)),
@@ -457,7 +365,7 @@ class _TrackerTableState extends State<TrackerTable> {
     final profit = rows.where((r) => r.price != null).fold(0.0, (a, r) => a + (r.profit ?? 0));
     const bold = TextStyle(fontSize: 13, fontWeight: FontWeight.w700);
     return _line(
-      height: 44,
+      height: 36,
       color: Palette.panelHi,
       border: const Border(top: BorderSide(color: Palette.line)),
       [
@@ -477,6 +385,18 @@ class _TrackerTableState extends State<TrackerTable> {
   }
 }
 
+/// One colour per status, so the stages tell apart at a glance.
+Color statusColor(String status) => switch (status.toLowerCase()) {
+      'saving'      => const Color(0xFF6E767E), // grey
+      'bought'      => const Color(0xFFA594C9), // lavender
+      'drafted'     => const Color(0xFF8C98A4), // slate
+      'put up'      => const Color(0xFF6FA8DC), // blue
+      'need 2 ship' => const Color(0xFFE0A458), // amber: action needed
+      'shipped'     => const Color(0xFF58B9B0), // teal
+      'delivered'   => const Color(0xFF7DBF7F), // green
+      _             => Palette.muted,
+    };
+
 class _StatusPill extends StatelessWidget {
   const _StatusPill(this.status);
 
@@ -484,22 +404,15 @@ class _StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (Color fg, Color? fill) = switch (status.toLowerCase()) {
-      'bought'      => (Palette.muted, null),
-      'drafted'     => (Palette.muted, Palette.panelHi),
-      'put up'      => (Palette.bright, null),
-      'need 2 ship' => (Palette.bg, Palette.warn),
-      'shipped'     => (Palette.accent, Palette.accent.withValues(alpha: 0.12)),
-      'delivered'   => (Palette.bright, Palette.bright.withValues(alpha: 0.1)),
-      'saving'      => (Palette.muted, Palette.panelHi),
-      _             => (Palette.muted, null),
-    };
+    final c = statusColor(status);
+    final urgent = status.toLowerCase() == 'need 2 ship';
+    final fg = urgent ? Palette.bg : c;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: fill,
+        color: urgent ? c : c.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: fill != null && fg == Palette.bg ? Palette.warn : fg.withValues(alpha: 0.45)),
+        border: Border.all(color: c.withValues(alpha: urgent ? 1 : 0.5)),
       ),
       child: Text(status, style: TextStyle(fontSize: 12, color: fg, fontWeight: FontWeight.w500)),
     );
@@ -545,7 +458,7 @@ class _InlineTextState extends State<_InlineText> {
       cursor: SystemMouseCursors.text,
       child: GestureDetector(
         onTap: () => setState(() => _editing = true),
-        child: Text(_ctrl.text.isEmpty ? '—' : _ctrl.text,
+        child: WordText(_ctrl.text.isEmpty ? '—' : _ctrl.text,
             maxLines: 2, overflow: TextOverflow.ellipsis,
             style: (widget.style ?? const TextStyle(fontSize: 13))
                 .copyWith(color: _ctrl.text.isEmpty ? Palette.muted : null)),
@@ -731,26 +644,25 @@ class _AppPic extends StatelessWidget {
     final path = row.picturePath;
     final hasImage = path != null && File(path).existsSync();
 
-    // When promoted from Excel (sheetRow=0 but picture ref still set), fall back
-    // to the Excel in-cell thumbnail until a local picture is chosen.
-    if (!hasImage && row.picture != null) {
-      return GestureDetector(
-        onTap: () => state.pickPictureForEntry(row),
-        child: Tooltip(
-          message: 'Tap to replace with local picture',
-          waitDuration: const Duration(milliseconds: 400),
-          child: _Pic(pics: TrackerPics.of(state), ref: row.picture),
-        ),
-      );
-    }
-
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: () => state.pickPictureForEntry(row),
         child: Tooltip(
-          message: hasImage ? 'Tap to change picture' : 'Tap to add picture',
-          waitDuration: const Duration(milliseconds: 400),
+          // Hover shows the picture large; click changes it.
+          message: hasImage ? null : 'Click to add a picture',
+          richMessage: hasImage
+              ? WidgetSpan(child: Image.file(File(path), width: 220, height: 220, fit: BoxFit.contain))
+              : null,
+          padding: hasImage ? const EdgeInsets.all(6) : null,
+          decoration: hasImage
+              ? BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 16)],
+                )
+              : null,
+          waitDuration: const Duration(milliseconds: 250),
           child: hasImage
               ? ClipRRect(
                   borderRadius: BorderRadius.circular(6),
@@ -758,13 +670,13 @@ class _AppPic extends StatelessWidget {
                     color: Colors.white,
                     child: Image.file(
                       File(path),
-                      width: 42, height: 42, fit: BoxFit.contain,
+                      width: 40, height: 40, fit: BoxFit.contain,
                       cacheWidth: 96,
                     ),
                   ),
                 )
               : Container(
-                  width: 42, height: 42,
+                  width: 40, height: 40,
                   decoration: BoxDecoration(
                     color: Palette.empty,
                     borderRadius: BorderRadius.circular(6),

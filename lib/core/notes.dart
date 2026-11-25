@@ -81,6 +81,7 @@ class Keyword {
     this.noteTitle,
     this.definition,
     this.deck = '',
+    this.front,
     DateTime? created,
   }) : created = created ?? DateTime.now().toUtc();
 
@@ -91,7 +92,10 @@ class Keyword {
   String? noteTitle; // display label for the source note
   String? definition; // when set, becomes a flashcard entry
   String deck;        // which flashcard deck this card belongs to
+  String? front;      // flashcard question; null = the word itself. Never changes the note.
   final DateTime created;
+
+  String get cardFront => (front == null || front!.trim().isEmpty) ? word : front!;
 
   bool get isFlashcard => definition != null && definition!.trim().isNotEmpty;
 
@@ -103,6 +107,7 @@ class Keyword {
         if (noteTitle != null) 'noteTitle': noteTitle,
         if (definition != null) 'definition': definition,
         if (deck.isNotEmpty) 'deck': deck,
+        if (front != null) 'front': front,
         'created': created.toIso8601String(),
       };
 
@@ -114,6 +119,7 @@ class Keyword {
         noteTitle: j['noteTitle'] as String?,
         definition: j['definition'] as String?,
         deck: (j['deck'] as String?) ?? '',
+        front: j['front'] as String?,
         created: DateTime.parse(j['created'] as String),
       );
 }

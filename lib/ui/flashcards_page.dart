@@ -23,6 +23,8 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
   String _search = '';
   final _searchCtrl = TextEditingController();
   bool _cramMode = false;
+  bool _extraMode = false; // "Study more": past the daily new-card limit, or review ahead
+  int _sessionKey = 0;     // bumped to start a fresh _StudyView
 
   static const int _preLeechThreshold = 4; // warn before auto-suspend at 8
 
@@ -50,6 +52,13 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
     return cards;
   }
 
+  void _startStudy({bool extra = false}) => setState(() {
+        _cramMode = false;
+        _extraMode = extra;
+        _sessionKey++;
+        _view = _View.study;
+      });
+
   // All deck names: explicit decks + any inferred from cards
   List<String> get _allDecks {
     final fromCards = widget.state.ankiCards.map((c) => c.deck).where((d) => d.isNotEmpty).toSet();
@@ -60,7 +69,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
   @override
   Widget build(BuildContext context) {
     final s = widget.state;
-    final due = _dueCards.length;
+    final due = _dueCards.where((c) => !c.isNew).length;
     final total = _cards.length;
     final newCardsTotal = _cards.where((c) => c.isNew).length;
     final newCardsToday = math.max(0,
@@ -78,7 +87,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _StatRow('Due today', due, due > 0 ? Palette.accent : Palette.muted),
               const SizedBox(height: 6),
-              _StatRow('New today', newCardsToday, Palette.muted),
+              _StatRow('New left today', newCardsToday, Palette.muted),
               const SizedBox(height: 6),
               _StatRow('Total', total, Palette.muted),
               if (suspendedCount > 0) ...[
@@ -94,15 +103,15 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                 width: double.infinity,
                 child: FilledButton(
                   onPressed: due > 0 || newCardsToday > 0
-                      ? () => setState(() { _cramMode = false; _view = _View.study; })
-                      : null,
+                      ? () => _startStudy()
+                      : _cards.any((c) => !c.suspended) ? () => _startStudy(extra: true) : null,
                   style: FilledButton.styleFrom(
                     backgroundColor: Palette.accent,
                     foregroundColor: Palette.bg,
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
-                  child: Text(due > 0 ? 'Study ($due due)' : newCardsToday > 0 ? 'Study new' : 'All done!',
+                  child: Text(due > 0 ? 'Study ($due due)' : newCardsToday > 0 ? 'Study new' : 'Study more',
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 ),
               ),
@@ -225,10 +234,18 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
       Expanded(
         child: switch (_view) {
           _View.study => _StudyView(
-              cards: _cramMode ? _cards : _dueCards,
+              key: ValueKey(_sessionKey),
+              cards: _cramMode || _extraMode ? _cards : _dueCards,
               state: s,
               cramMode: _cramMode,
-              onDone: () => setState(() { _cramMode = false; _view = _View.browse; }),
+              extraMode: _extraMode,
+              onDone: () => setState(() { _cramMode = false; _extraMode = false; _view = _View.browse; }),
+              onMore: () {
+                final more = _dueCards.any((c) => !c.isNew) ||
+                    (_dueCards.any((c) => c.isNew) &&
+                        s.newCardsStartedToday < AppState.newCardDailyLimit);
+                _startStudy(extra: !more);
+              },
             ),
           _View.stats => _StatsView(
               cards: _cards,
@@ -442,7 +459,7 @@ class _DeckTileState extends State<_DeckTile> {
           padding: const EdgeInsets.fromLTRB(16, 7, 8, 7),
           child: Row(children: [
             Expanded(
-              child: Text(widget.label,
+              child: WordText(widget.label,
                   style: TextStyle(fontSize: 12,
                       color: widget.selected
                           ? (widget.color ?? Palette.accent)
@@ -491,8 +508,14 @@ class _StatsView extends StatelessWidget {
     final now = DateTime.now().toUtc();
     final today = DateTime.utc(now.year, now.month, now.day);
 
-    final dueCount       = cards.where((c) => c.isDue).length;
-    final newCount       = cards.where((c) => c.isNew).length;
+    // "Due" means what's actually waiting today: reviews that are due, plus
+    // new cards still allowed under the daily limit. Unseen cards beyond the
+    // limit are not due; they're counted under "Not started".
+    final reviewsDue     = cards.where((c) => c.isDue && !c.isNew).length;
+    final newCount       = cards.where((c) => c.isNew && !c.suspended).length;
+    final newLeft        = math.min(newCount,
+        math.max(0, AppState.newCardDailyLimit - state.newCardsStartedToday));
+    final dueCount       = reviewsDue + newLeft;
     final youngCount     = cards.where((c) => !c.isNew && c.learningStep == 0 && c.interval < 21).length;
     final matureCount    = cards.where((c) => !c.isNew && c.learningStep == 0 && c.interval >= 21).length;
     final suspendedCount  = cards.where((c) => c.suspended).length;
@@ -538,6 +561,13 @@ class _StatsView extends StatelessWidget {
         if (forecastCounts.containsKey(d)) forecastCounts[d] = forecastCounts[d]! + 1;
       }
     }
+    // Plus each later day's share of new cards (the daily limit, until they run out).
+    var newPool = newCount - newLeft;
+    for (final d in forecastDays.skip(1)) {
+      final n = math.min(newPool, AppState.newCardDailyLimit);
+      forecastCounts[d] = forecastCounts[d]! + n;
+      newPool -= n;
+    }
     final maxForecast = forecastCounts.values.fold(1, math.max);
 
     const hdr = TextStyle(fontSize: 10, letterSpacing: 1.5, color: Palette.muted, fontWeight: FontWeight.w600);
@@ -546,13 +576,46 @@ class _StatsView extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(28, 24, 28, 32),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(deckLabel, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Palette.muted)),
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
+
+        // ── plain answer: is anything due? ───────────────────────────────────
+        () {
+          final tomorrow = forecastCounts[today.add(const Duration(days: 1))]!;
+          final done = dueCount == 0;
+          final parts = [
+            if (reviewsDue > 0) '$reviewsDue review${reviewsDue == 1 ? '' : 's'}',
+            if (newLeft > 0) '$newLeft new',
+          ];
+          final c = done ? const Color(0xFF66BB6A) : Palette.accent;
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: c.withValues(alpha: 0.07),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.withValues(alpha: 0.35)),
+            ),
+            child: Row(children: [
+              Icon(done ? Icons.check_circle_outline : Icons.style_outlined, size: 20, color: c),
+              const SizedBox(width: 12),
+              Expanded(child: Text(
+                done
+                    ? 'Nothing due. You\'re done for today'
+                        '${todayCount > 0 ? ' ($todayCount reviewed)' : ''}.'
+                        ' Tomorrow: $tomorrow card${tomorrow == 1 ? '' : 's'}.'
+                    : '$dueCount card${dueCount == 1 ? '' : 's'} to study now: ${parts.join(' and ')}.',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              )),
+            ]),
+          );
+        }(),
+        const SizedBox(height: 14),
 
         // ── top stat tiles ────────────────────────────────────────────────────
         Row(children: [
-          _StatTile('Due today', dueCount, dueCount > 0 ? Palette.accent : null, prominent: true),
+          _StatTile('Due now', dueCount, dueCount > 0 ? Palette.accent : null, prominent: true),
           const SizedBox(width: 10),
-          _StatTile('New', newCount, null),
+          _StatTile('Not started', newCount, null),
           const SizedBox(width: 10),
           _StatTile('Young', youngCount, null),
           const SizedBox(width: 10),
@@ -561,7 +624,7 @@ class _StatsView extends StatelessWidget {
 
         const SizedBox(height: 10),
         Row(children: [
-          _StatTile('Today', todayCount > 0 ? todayCount : null, null,
+          _StatTile('Reviewed today', todayCount > 0 ? todayCount : null, null,
               suffix: todayCount == 0 ? '—' : null),
           const SizedBox(width: 10),
           _StatTile('Retention', null, retention != null ? Palette.accent : null,
@@ -594,7 +657,7 @@ class _StatsView extends StatelessWidget {
         const SizedBox(height: 28),
 
         // ── 7-day forecast ────────────────────────────────────────────────────
-        const Text('NEXT 7 DAYS', style: hdr),
+        const Text('NEXT 7 DAYS  ·  REVIEWS + NEW', style: hdr),
         const SizedBox(height: 10),
         for (var i = 0; i < forecastDays.length; i++) ...[
           _ForecastRow(
@@ -725,11 +788,18 @@ class _ForecastRow extends StatelessWidget {
 // ── study view ───────────────────────────────────────────────────────────────
 
 class _StudyView extends StatefulWidget {
-  const _StudyView({required this.cards, required this.state, required this.onDone, this.cramMode = false});
+  const _StudyView({super.key, required this.cards, required this.state, required this.onDone,
+      required this.onMore, this.cramMode = false, this.extraMode = false});
   final List<Flashcard> cards;
   final AppState state;
   final VoidCallback onDone;
+  final VoidCallback onMore;
   final bool cramMode;
+  final bool extraMode;
+
+  /// Size of a "Study more" session.
+  static const int extraNew = 10;
+  static const int extraAhead = 20;
 
   @override
   State<_StudyView> createState() => _StudyViewState();
@@ -757,6 +827,22 @@ class _StudyViewState extends State<_StudyView> {
   void _buildQueue() {
     if (widget.cramMode) {
       _queue = List.of(widget.cards)..shuffle();
+      return;
+    }
+    if (widget.extraMode) {
+      final usable = widget.cards.where((c) => !c.suspended).toList();
+      // Due/learning cards first, if any appeared since the last session.
+      final dueNow = usable.where((c) => c.isDue && !c.isNew).toList();
+      // Then extra new cards beyond the daily limit; with none left, review ahead
+      // the cards that come due soonest.
+      final newAvail = usable.where((c) => c.isNew).toList()..shuffle();
+      final extra = newAvail.isNotEmpty
+          ? newAvail.take(_StudyView.extraNew).toList()
+          : (usable.where((c) => !c.isNew && !c.isDue).toList()
+                ..sort((a, b) => a.due!.compareTo(b.due!)))
+              .take(_StudyView.extraAhead)
+              .toList();
+      _queue = [...dueNow, ...extra];
       return;
     }
     final cards = widget.cards;
@@ -867,7 +953,15 @@ class _StudyViewState extends State<_StudyView> {
           const SizedBox(height: 20),
           _SessionStatsRow(counts: _counts),
           const SizedBox(height: 28),
-          OutlinedButton(onPressed: widget.onDone, child: const Text('Back to deck')),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            OutlinedButton(onPressed: widget.onDone, child: const Text('Back to deck')),
+            const SizedBox(width: 10),
+            FilledButton(
+              onPressed: widget.onMore,
+              style: FilledButton.styleFrom(backgroundColor: Palette.accent, foregroundColor: Palette.bg),
+              child: const Text('Study more'),
+            ),
+          ]),
         ]),
       );
     }
@@ -1266,7 +1360,7 @@ class _BrowseRowState extends State<_BrowseRow> {
         child: Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(card.front,
+              WordText(card.front,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
@@ -1274,7 +1368,7 @@ class _BrowseRowState extends State<_BrowseRow> {
                   ),
                   maxLines: 1, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 2),
-              Text(card.back, style: const TextStyle(fontSize: 11, color: Palette.muted),
+              WordText(card.back, style: const TextStyle(fontSize: 11, color: Palette.muted),
                   maxLines: 1, overflow: TextOverflow.ellipsis),
             ]),
           ),
@@ -1376,11 +1470,27 @@ class _StatRow extends StatelessWidget {
 
 // ── card create/edit dialog ───────────────────────────────────────────────────
 
+/// The New card dialog, usable from outside the Cards tab (e.g. the Notes
+/// ribbon). Returns the deck the card went into, or null if cancelled.
+Future<String?> showNewCardDialog(BuildContext context, AppState state,
+    {String front = '', String deck = ''}) async {
+  final decks = ({...state.allDecks, if (deck.isNotEmpty) deck}.toList()..sort());
+  final result = await showDialog<({String front, String back, List<String> tags, String deck})>(
+    context: context,
+    builder: (_) => _CardDialog(decks: decks, defaultDeck: deck, initialFront: front),
+  );
+  if (result == null) return null;
+  await state.addFlashcard(result.front, result.back, result.tags, deck: result.deck);
+  if (result.deck.isNotEmpty) await state.createDeck(result.deck);
+  return result.deck;
+}
+
 class _CardDialog extends StatefulWidget {
-  const _CardDialog({this.card, required this.decks, this.defaultDeck = ''});
+  const _CardDialog({this.card, required this.decks, this.defaultDeck = '', this.initialFront = ''});
   final Flashcard? card;
   final List<String> decks;
   final String defaultDeck;
+  final String initialFront;
 
   @override
   State<_CardDialog> createState() => _CardDialogState();
@@ -1394,7 +1504,7 @@ class _CardDialogState extends State<_CardDialog> {
   @override
   void initState() {
     super.initState();
-    _frontCtrl = TextEditingController(text: widget.card?.front ?? '');
+    _frontCtrl = TextEditingController(text: widget.card?.front ?? widget.initialFront);
     _backCtrl = TextEditingController(text: widget.card?.back ?? '');
     _deck = widget.defaultDeck;
   }

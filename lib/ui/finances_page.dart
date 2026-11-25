@@ -17,7 +17,7 @@ class FinancesPage extends StatefulWidget {
 }
 
 class _FinancesPageState extends State<FinancesPage> {
-  int _tab = 0; // 0 = Finance, 1 = Reselling
+  int _tab = 0; // 0 = Finance, 1 = Reselling spreadsheet, 2 = Reselling stats
   DateTime _month = _firstOfMonth(DateTime.now());
 
   static DateTime _firstOfMonth(DateTime d) =>
@@ -59,9 +59,9 @@ class _FinancesPageState extends State<FinancesPage> {
       ..sort((a, b) => b.date.compareTo(a.date));
   }
 
-  // Liyals delivered profit from tracker this month
+  // Liyals profit on items sold this month: Excel tracker plus rows logged in the app
   double _liyalsProfit(AppState s) {
-    return s.tracker
+    return s.allReselling
         .where((r) =>
             r.isSold &&
             r.sold != null &&
@@ -105,20 +105,29 @@ class _FinancesPageState extends State<FinancesPage> {
       children: [
         // Tab switcher
         Padding(
-          padding: const EdgeInsets.fromLTRB(28, 16, 28, 0),
+          padding: const EdgeInsets.fromLTRB(28, 10, 28, 0),
           child: Row(children: [
             _TabChip(label: 'Finance',   selected: _tab == 0, onTap: () => setState(() => _tab = 0)),
             const SizedBox(width: 8),
-            _TabChip(label: 'Reselling', selected: _tab == 1, onTap: () {
+            _TabChip(label: 'Spreadsheet', selected: _tab == 1, onTap: () {
               setState(() => _tab = 1);
+              widget.state.refreshLiyals();
+            }),
+            const SizedBox(width: 8),
+            _TabChip(label: 'Stats', selected: _tab == 2, onTap: () {
+              setState(() => _tab = 2);
               widget.state.refreshLiyals();
             }),
           ]),
         ),
-        const Divider(height: 17, color: Palette.line),
-        Expanded(child: _tab == 1
-            ? LiyalsPage(state: widget.state)
-            : _financeBody()),
+        const Divider(height: 13, color: Palette.line),
+        Expanded(child: switch (_tab) {
+          1 => LiyalsPage(state: widget.state),
+          2 => ListenableBuilder(
+              listenable: widget.state,
+              builder: (_, __) => ResellingStats(state: widget.state)),
+          _ => _financeBody(),
+        }),
       ],
     );
   }

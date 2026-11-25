@@ -1,13 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
+import '../core/checklist.dart';
+import '../core/flags.dart';
+import '../core/note_table.dart';
 import '../core/notes.dart';
+import 'flashcards_page.dart' show showNewCardDialog;
 import 'theme.dart';
 
 String _fmtNoteDate(DateTime d) {
@@ -21,11 +27,11 @@ String _fmtNoteDate(DateTime d) {
 }
 
 class _TabEntry {
-  _TabEntry({required this.noteId, required this.title, required this.body, this.preview = false});
+  _TabEntry({required this.noteId, required this.title, required this.body});
   final String noteId;
   String title;
   String body;
-  bool preview;
+  bool preview = false;
   Timer? saveTimer;
 }
 
@@ -178,6 +184,10 @@ class _NotesPageState extends State<NotesPage> {
       if (key == LogicalKeyboardKey.digit1) { _setHeading(1); return KeyEventResult.handled; }
       if (key == LogicalKeyboardKey.digit2) { _setHeading(2); return KeyEventResult.handled; }
       if (key == LogicalKeyboardKey.digit3) { _setHeading(3); return KeyEventResult.handled; }
+      // Cmd+Shift+F: new flashcard
+      if (key == LogicalKeyboardKey.keyF && shift) { _newFlashcard(); return KeyEventResult.handled; }
+      // Cmd+Shift+L: flag this spot
+      if (key == LogicalKeyboardKey.keyL && shift) { _addFlag(); return KeyEventResult.handled; }
       // Cmd+K: add selection to keyword inbox
       if (key == LogicalKeyboardKey.keyK) { _addKeyword(); return KeyEventResult.handled; }
       // Cmd+Enter: follow [[note link]] at cursor
@@ -301,6 +311,25 @@ end try''']);
     final lineEndRaw = text.indexOf('\n', sel.start);
     final lineEnd = lineEndRaw < 0 ? text.length : lineEndRaw;
     final line = text.substring(lineStart, lineEnd);
+    final cm = _boxRe.firstMatch(line);
+    if (cm != null) {
+      if (line.substring(cm.end).trim().isEmpty) {
+        // Enter on an empty checkbox ends the list.
+        ac.value = TextEditingValue(
+          text: text.replaceRange(lineStart, lineEnd, ''),
+          selection: TextSelection.collapsed(offset: lineStart),
+        );
+      } else {
+        final insert = '\n${cm.group(1)}${cm.group(2)} [ ] ';
+        ac.value = TextEditingValue(
+          text: text.replaceRange(sel.start, sel.start, insert),
+          selection: TextSelection.collapsed(offset: sel.start + insert.length),
+        );
+      }
+      _bodyEditorKey.currentState?.syncFromCtrl(ac);
+      _scheduleSave();
+      return true;
+    }
     final m = RegExp(r'^(\s*)([-*]) (.*)$').firstMatch(line);
     if (m == null) return false;
     final indent = m.group(1)!;
@@ -335,8 +364,35 @@ end try''']);
 
     final pos = sel.start;
 
-    // ── Case 1: cursor is at the very start of a non-first line ──────────────
+    // ── Flag: backspace just after (or inside) a flag removes the whole flag ──
+    for (final f in flagsIn(text)) {
+      if (pos > f.start && pos <= f.end) {
+        ac.value = TextEditingValue(
+          text: text.replaceRange(f.start, f.end, ''),
+          selection: TextSelection.collapsed(offset: f.start),
+        );
+        _bodyEditorKey.currentState?.syncFromCtrl(ac);
+        _scheduleSave();
+        return true;
+      }
+    }
+
+    // ── Checkbox: backspace at the start of its text outdents, then removes the box
     final lineStart = text.lastIndexOf('\n', pos - 1) + 1;
+    final box = _boxOnLine(text, lineStart);
+    if (box != null && pos == box.$2) {
+      final indent = box.$1 - 3 - lineStart;
+      final cut = indent >= 2 ? (lineStart, lineStart + 2) : (lineStart, box.$2);
+      ac.value = TextEditingValue(
+        text: text.replaceRange(cut.$1, cut.$2, ''),
+        selection: TextSelection.collapsed(offset: pos - (cut.$2 - cut.$1)),
+      );
+      _bodyEditorKey.currentState?.syncFromCtrl(ac);
+      _scheduleSave();
+      return true;
+    }
+
+    // ── Case 1: cursor is at the very start of a non-first line ──────────────
     if (pos == lineStart) {
       final lineEndIdx = text.indexOf('\n', pos);
       final lineEnd = lineEndIdx < 0 ? text.length : lineEndIdx;
@@ -353,6 +409,11 @@ end try''']);
         _scheduleSave();
         return true;
       }
+      // Blank line, or a blank line above: delete the line break normally,
+      // otherwise empty lines could never be removed.
+      final prevStart = pos >= 2 ? text.lastIndexOf('\n', pos - 2) + 1 : 0;
+      final prevLine = text.substring(prevStart, pos - 1);
+      if (line.trim().isEmpty || prevLine.trim().isEmpty) return false;
       // Non-bullet line at col 0: move cursor to end of previous line.
       // This prevents accidentally merging lines; a second backspace from
       // that position will delete the last char of the previous line.
@@ -405,6 +466,12 @@ end try''']);
     final sel = ac.selection;
     if (!sel.isValid || !sel.isCollapsed || sel.start >= text.length) return false;
     final pos = sel.start;
+    for (final f in flagsIn(text)) {
+      if (pos >= f.start && pos < f.end) {
+        ac.selection = TextSelection.collapsed(offset: f.end);
+        return true;
+      }
+    }
     for (final seq in _ghostSeqs) {
       if (pos + seq.length <= text.length &&
           text.substring(pos, pos + seq.length) == seq) {
@@ -421,6 +488,19 @@ end try''']);
     final sel = ac.selection;
     if (!sel.isValid || !sel.isCollapsed || sel.start == 0) return false;
     final pos = sel.start;
+    // Left from the start of a checkbox's text goes to the end of the line above.
+    final ls = _lineStartAt(text, pos);
+    final box = _boxOnLine(text, ls);
+    if (box != null && pos == box.$2) {
+      if (ls > 0) ac.selection = TextSelection.collapsed(offset: ls - 1);
+      return true;
+    }
+    for (final f in flagsIn(text)) {
+      if (pos > f.start && pos <= f.end) {
+        ac.selection = TextSelection.collapsed(offset: f.start);
+        return true;
+      }
+    }
     for (final seq in _ghostSeqs) {
       if (pos >= seq.length &&
           text.substring(pos - seq.length, pos) == seq) {
@@ -762,6 +842,40 @@ end try''']);
     _scheduleSave();
   }
 
+  // Toolbar checklist button: turn the selected lines into checkboxes, or back.
+  void _toggleChecklist() {
+    final ac = _activeCtrl;
+    final text = ac.text;
+    final sel = ac.selection;
+    if (!sel.isValid) return;
+    final a = _lineStartAt(text, sel.start);
+    final e = text.indexOf('\n', sel.end);
+    final b = e < 0 ? text.length : e;
+    final lines = text.substring(a, b).split('\n');
+    final allBoxes = lines.every((l) => _boxRe.hasMatch(l));
+    final out = [
+      for (final l in lines)
+        if (allBoxes)
+          l.replaceFirstMapped(_boxRe, (m) => m.group(1)!)
+        else if (_boxRe.hasMatch(l))
+          l
+        else if (RegExp(r'^\s*[-*] ').hasMatch(l))
+          l.replaceFirstMapped(RegExp(r'^(\s*)[-*] '), (m) => '${m.group(1)}- [ ] ')
+        else
+          l.replaceFirstMapped(RegExp(r'^(\s*)'), (m) => '${m.group(1)}- [ ] '),
+    ].join('\n');
+    final newText = text.replaceRange(a, b, out);
+    ac.value = TextEditingValue(
+      text: newText,
+      selection: sel.isCollapsed && lines.length == 1
+          ? TextSelection.collapsed(offset: (sel.start + out.length - lines.first.length).clamp(a, a + out.length))
+          : TextSelection(baseOffset: a, extentOffset: a + out.length),
+    );
+    _bodyEditorKey.currentState?.syncFromCtrl(ac);
+    _refocusAfterFormat();
+    _scheduleSave();
+  }
+
   void _toggleQuote() {
     final ac = _activeCtrl;
     final text = ac.text;
@@ -866,6 +980,222 @@ end try''';
     );
     _scheduleSave();
     if (mounted) setState(() {});
+  }
+
+  static String _lastCardDeck = '';
+
+  Future<void> _addFlag() async {
+    final ac = _activeCtrl;
+    final sel = ac.selection;
+    final at = sel.isValid ? sel.start.clamp(0, ac.text.length) : ac.text.length;
+    final ctrl = TextEditingController();
+    final note = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(children: [
+          Icon(Icons.flag, size: 18, color: Palette.warn),
+          SizedBox(width: 8),
+          Text('Flag this spot'),
+        ]),
+        content: SizedBox(
+          width: 380,
+          child: TextField(
+            controller: ctrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: "What don't you get? (optional)", isDense: true),
+            onSubmitted: (v) => Navigator.pop(ctx, v),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Flag')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (note == null || !mounted) return;
+    final marker = flagMarker(note);
+    final text = ac.text;
+    ac.value = TextEditingValue(
+      text: text.substring(0, at) + marker + text.substring(at),
+      selection: TextSelection.collapsed(offset: at + marker.length),
+    );
+    _bodyEditorKey.currentState?.syncFromCtrl(ac);
+    _scheduleSave();
+    setState(() {});
+    _bodyEditorKey.currentState?.refocusActive();
+  }
+
+  /// Current text of [n], including unsaved edits if it's the open note.
+  String _liveBody(Note n) => _selected?.id == n.id ? _bodyCtrl.text : n.body;
+
+  void _openFlag(Note n, NoteFlag f) {
+    if (_selected?.id != n.id) _select(n);
+    if (_preview) setState(() => _preview = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final now = flagsIn(_bodyCtrl.text).where((x) => x.text == f.text).firstOrNull;
+      _bodyEditorKey.currentState?.revealOffset((now ?? f).start);
+    });
+  }
+
+  Future<void> _resolveFlag(Note n, NoteFlag f) async {
+    if (_selected?.id == n.id) {
+      _bodyCtrl.text = removeFlagAt(_bodyCtrl.text, f.start);
+      _flush();
+    } else {
+      n.body = removeFlagAt(n.body, f.start);
+      for (final t in _openTabs) {
+        if (t.noteId == n.id) t.body = n.body;
+      }
+      await widget.state.saveNote(n);
+    }
+    if (mounted) setState(() {});
+  }
+
+  bool _flagsExpanded = true;
+
+  Widget _flagsPanel() {
+    final items = <(Note, NoteFlag)>[
+      for (final n in widget.state.notes)
+        for (final f in flagsIn(_liveBody(n))) (n, f),
+    ];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      InkWell(
+        onTap: () => setState(() => _flagsExpanded = !_flagsExpanded),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+          child: Row(children: [
+            const Icon(Icons.flag, size: 14, color: Palette.warn),
+            const SizedBox(width: 6),
+            Text('Flags (${items.length})',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Palette.text)),
+            const Spacer(),
+            Icon(_flagsExpanded ? Icons.expand_less : Icons.expand_more, size: 14, color: Palette.muted),
+          ]),
+        ),
+      ),
+      if (_flagsExpanded)
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 220),
+          child: ListView(shrinkWrap: true, children: [
+            for (final (n, f) in items)
+              InkWell(
+                onTap: () => _openFlag(n, f),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(34, 5, 6, 5),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      WordText(f.text.isEmpty ? 'Flagged' : f.text,
+                          maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: Palette.text)),
+                      WordText(n.title.isEmpty ? '(no title)' : n.title,
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 10, color: Palette.muted)),
+                    ])),
+                    IconButton(
+                      icon: const Icon(Icons.check, size: 14),
+                      tooltip: 'Got it, remove flag',
+                      color: Palette.muted,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                      onPressed: () => _resolveFlag(n, f),
+                    ),
+                  ]),
+                ),
+              ),
+          ]),
+        ),
+      const Divider(height: 1, color: Palette.line),
+    ]);
+  }
+
+  Future<void> _renameFolder(String folder) async {
+    final ctrl = TextEditingController(text: folder.split('/').last);
+    ctrl.selection = TextSelection(baseOffset: 0, extentOffset: ctrl.text.length);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Rename folder'),
+        content: SizedBox(
+          width: 360,
+          child: TextField(
+            controller: ctrl,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Name', isDense: true),
+            onSubmitted: (v) => Navigator.pop(ctx, v),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Rename')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (name == null || !mounted) return;
+    final err = await widget.state.renameFolder(folder, name);
+    if (!mounted) return;
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      return;
+    }
+    // Keep it (and any open subfolders) expanded under the new name.
+    final i = folder.lastIndexOf('/');
+    final newPath = i < 0 ? name.trim() : '${folder.substring(0, i)}/${name.trim()}';
+    setState(() {
+      final moved = {
+        for (final f in _expandedFolders)
+          f == folder ? newPath : f.startsWith('$folder/') ? '$newPath/${f.substring(folder.length + 1)}' : f,
+      };
+      _expandedFolders..clear()..addAll(moved);
+    });
+  }
+
+  Future<void> _linkFolderDeck(String folder) async {
+    final s = widget.state;
+    final decks = ({
+      ...s.flashcardDecks,
+      ...s.ankiCards.map((c) => c.deck).where((d) => d.isNotEmpty),
+    }.toList()..sort());
+    final current = s.settings.folderDecks[folder] ?? '';
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => _DeckLinkDialog(folder: folder.split('/').last, decks: decks, current: current),
+    );
+    if (result == null) return;
+    await s.linkFolderDeck(folder, result);
+  }
+
+  // New flashcard without leaving the note. Selected text becomes the front.
+  Future<void> _newFlashcard() async {
+    final ac = _activeCtrl;
+    final sel = ac.selection;
+    var front = sel.isValid && !sel.isCollapsed ? sel.textInside(ac.text) : '';
+    front = front
+        .replaceAll(RegExp(r'\*\*|~~|`|</?u>|</?kw>|\[\[|\]\]'), '')
+        .replaceAll(RegExp(r'(^|\n)\s*([-*] (\[[ xX]\] )?|#{1,3} |> )'), r'$1')
+        .replaceAll('*', '')
+        .trim();
+    final s = widget.state;
+    final folder = _selected?.folder ?? '';
+    final suggested = s.defaultDeckForFolder(folder);
+    final deck = await showNewCardDialog(context, s,
+        front: front, deck: suggested.isNotEmpty ? suggested : _lastCardDeck);
+    if (deck == null || !mounted) return;
+    _lastCardDeck = deck;
+    // A folder with no working link remembers the deck picked for it.
+    final linked = s.deckForFolder(folder);
+    if (folder.isNotEmpty && deck.isNotEmpty && (linked.isEmpty || !s.allDecks.contains(linked))) {
+      await s.linkFolderDeck(folder, deck);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(deck.isEmpty ? 'Card added.' : 'Card added to $deck.'),
+      duration: const Duration(seconds: 2),
+    ));
+    _bodyEditorKey.currentState?.refocusActive();
   }
 
   Future<void> _insertImage() async {
@@ -1152,6 +1482,9 @@ end try''';
           if (fromPath != folder) widget.state.moveFolder(fromPath, folder);
         },
         onDelete: () => _deleteFolder(folder),
+        linkedDeck: widget.state.settings.folderDecks[folder] ?? '',
+        onLinkDeck: () => _linkFolderDeck(folder),
+        onRename: () => _renameFolder(folder),
       ));
       if (expanded) {
         _buildFolderWidgets(out, allFolders, allNotes, folder, depth + 1);
@@ -1185,7 +1518,7 @@ end try''';
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: Palette.accent.withValues(alpha: 0.5)),
           ),
-          child: Text(
+          child: WordText(
             note.title.isEmpty ? 'Untitled' : note.title,
             style: const TextStyle(fontSize: 12, color: Palette.text),
             overflow: TextOverflow.ellipsis,
@@ -1387,6 +1720,11 @@ end try''';
                     onCode:      _wrapSelCode,
                     onImage:     _insertImage,
                     onPaste:     _pasteImageFromClipboard,
+                    onTable:     () => _bodyEditorKey.currentState
+                        ?.insertTable(NoteTable.starter().toMarkdown()),
+                    onChecklist: _toggleChecklist,
+                    onCard:      _newFlashcard,
+                    onFlag:      _addFlag,
                   ),
                 ),
               Expanded(
@@ -1509,6 +1847,7 @@ end try''';
                 ),
               ),
               const Divider(height: 1, color: Palette.line),
+              _flagsPanel(),
               Expanded(child: content),
             ],
           ),
@@ -1573,7 +1912,7 @@ end try''';
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Flexible(
-              child: Text(
+              child: WordText(
                 tab.title.isEmpty ? 'Untitled' : tab.title,
                 style: TextStyle(
                   fontSize: 11,
@@ -1705,11 +2044,12 @@ class _NoteRibbon extends StatelessWidget {
     required this.onBold, required this.onItalic, required this.onUnderline,
     required this.onStrike, required this.onH, required this.onBullet,
     required this.onQuote, required this.onCode, required this.onImage,
-    required this.onPaste, required this.active,
+    required this.onPaste, required this.onTable, required this.onChecklist,
+    required this.onCard, required this.onFlag, required this.active,
   });
   final VoidCallback onBold, onItalic, onUnderline, onStrike;
   final void Function(int) onH;
-  final VoidCallback onBullet, onQuote, onCode, onImage, onPaste;
+  final VoidCallback onBullet, onQuote, onCode, onImage, onPaste, onTable, onChecklist, onCard, onFlag;
   final Set<String> active;
 
   @override
@@ -1732,11 +2072,17 @@ class _NoteRibbon extends StatelessWidget {
         _RBtn(label: 'H3', tip: 'Heading 3 (⌘3)', onTap: () => onH(3), active: active.contains('h3')),
         _divider(),
         _RBtn(icon: Icons.format_list_bulleted, tip: 'Bullet list',       onTap: onBullet),
+        _RBtn(icon: Icons.checklist,            tip: 'Checklist',         onTap: onChecklist),
         _RBtn(icon: Icons.format_quote,         tip: 'Blockquote',        onTap: onQuote),
         _RBtn(icon: Icons.code,                 tip: 'Code (⌘E)',          onTap: onCode,    active: active.contains('code')),
         _divider(),
         _RBtn(icon: Icons.image_outlined,       tip: 'Insert image from file',              onTap: onImage),
         _RBtn(icon: Icons.content_paste,        tip: 'Paste image from clipboard (⌘V)',     onTap: onPaste),
+        _divider(),
+        _RBtn(icon: Icons.table_chart_outlined, tip: 'Insert table',                        onTap: onTable),
+        _divider(),
+        _RBtn(icon: Icons.style_outlined,       tip: 'New flashcard (⌘⇧F)',                 onTap: onCard),
+        _RBtn(icon: Icons.flag_outlined,        tip: 'Flag this spot (⌘⇧L)',                onTap: onFlag),
       ]),
     );
   }
@@ -1889,7 +2235,13 @@ class _FolderRow extends StatefulWidget {
     required this.onDrop,
     required this.onFolderDrop,
     required this.onDelete,
+    this.linkedDeck = '',
+    this.onLinkDeck,
+    this.onRename,
   });
+  final String linkedDeck;
+  final VoidCallback? onLinkDeck;
+  final VoidCallback? onRename;
   final String name;
   final String fullPath;
   final int depth;
@@ -1926,7 +2278,7 @@ class _FolderRowState extends State<_FolderRow> {
           ),
           const SizedBox(width: 6),
           Expanded(
-            child: Text(
+            child: WordText(
               widget.name,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -1936,6 +2288,14 @@ class _FolderRowState extends State<_FolderRow> {
               ),
             ),
           ),
+          if (widget.linkedDeck.isNotEmpty)
+            Tooltip(
+              message: 'Flashcards go to "${widget.linkedDeck}"',
+              child: const Padding(
+                padding: EdgeInsets.only(right: 6),
+                child: Icon(Icons.style_outlined, size: 12, color: Palette.muted),
+              ),
+            ),
           if (widget.noteCount > 0)
             Text(
               '${widget.noteCount}',
@@ -1970,7 +2330,7 @@ class _FolderRowState extends State<_FolderRow> {
               const Icon(Icons.folder, size: 13, color: Palette.accent),
               const SizedBox(width: 5),
               Flexible(
-                child: Text(
+                child: WordText(
                   widget.name,
                   style: const TextStyle(fontSize: 11, color: Palette.text),
                   overflow: TextOverflow.ellipsis,
@@ -2012,7 +2372,26 @@ class _FolderRowState extends State<_FolderRow> {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: widget.onToggle,
-        onSecondaryTap: () async {
+        onSecondaryTapDown: (d) async {
+          final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+          final choice = await showMenu<String>(
+            context: context,
+            color: Palette.panelHi,
+            position: RelativeRect.fromRect(d.globalPosition & const Size(1, 1), Offset.zero & overlay.size),
+            items: [
+              const PopupMenuItem(value: 'rename', height: 32,
+                  child: Text('Rename folder…', style: TextStyle(fontSize: 13))),
+              PopupMenuItem(value: 'deck', height: 32, child: Text(
+                widget.linkedDeck.isEmpty ? 'Link to flashcard deck…' : 'Deck: ${widget.linkedDeck}…',
+                style: const TextStyle(fontSize: 13))),
+              const PopupMenuItem(value: 'delete', height: 32,
+                  child: Text('Delete folder', style: TextStyle(fontSize: 13))),
+            ],
+          );
+          if (!mounted) return;
+          if (choice == 'deck') { widget.onLinkDeck?.call(); return; }
+          if (choice == 'rename') { widget.onRename?.call(); return; }
+          if (choice != 'delete') return;
           final ok = await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
@@ -2079,7 +2458,7 @@ class _NoteRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    WordText(
                       note.title.isEmpty ? '(no title)' : note.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -2097,11 +2476,11 @@ class _NoteRow extends StatelessWidget {
                     ),
                     if (snippet != null) ...[
                       const SizedBox(height: 1),
-                      Text(snippet!, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      WordText(snippet!, maxLines: 2, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 11, color: Palette.muted, fontStyle: FontStyle.italic)),
                     ] else if (note.body.trim().isNotEmpty) ...[
                       const SizedBox(height: 1),
-                      Text(
+                      WordText(
                         note.body.trim().split('\n').first
                             .replaceAll(RegExp(r'^#+\s*'), '')
                             .replaceAll(RegExp(r'\*\*|~~|</?u>|</?kw>|`'), '')
@@ -2231,10 +2610,12 @@ class _KeywordsSectionState extends State<_KeywordsSection> {
   String? _editingId;
   String _editingDeck = '';
   final _defCtrl = TextEditingController();
+  final _frontCtrl = TextEditingController();
 
   @override
   void dispose() {
     _defCtrl.dispose();
+    _frontCtrl.dispose();
     super.dispose();
   }
 
@@ -2279,15 +2660,23 @@ class _KeywordsSectionState extends State<_KeywordsSection> {
                 keyword: kws[i],
                 editing: _editingId == kws[i].id,
                 defCtrl: _defCtrl,
+                frontCtrl: _frontCtrl,
                 deckValue: _editingId == kws[i].id ? _editingDeck : kws[i].deck,
                 decks: widget.state.flashcardDecks,
                 onEdit: () {
                   _defCtrl.text = kws[i].definition ?? '';
-                  setState(() { _editingId = kws[i].id; _editingDeck = kws[i].deck; });
+                  _frontCtrl.text = kws[i].front ?? '';
+                  setState(() {
+                    _editingId = kws[i].id;
+                    _editingDeck = kws[i].deck.isNotEmpty
+                        ? kws[i].deck
+                        : widget.state.defaultDeckForFolder(widget.note.folder);
+                  });
                 },
                 onDeckChanged: (d) => setState(() => _editingDeck = d),
                 onSave: () {
-                  widget.state.setDefinition(kws[i], _defCtrl.text, deck: _editingDeck);
+                  widget.state.setDefinition(kws[i], _defCtrl.text,
+                      deck: _editingDeck, front: _frontCtrl.text);
                   setState(() => _editingId = null);
                 },
                 onCancel: () => setState(() => _editingId = null),
@@ -2314,6 +2703,7 @@ class _KeywordRow extends StatelessWidget {
     required this.keyword,
     required this.editing,
     required this.defCtrl,
+    required this.frontCtrl,
     required this.deckValue,
     required this.decks,
     required this.onEdit,
@@ -2326,6 +2716,7 @@ class _KeywordRow extends StatelessWidget {
   final Keyword keyword;
   final bool editing;
   final TextEditingController defCtrl;
+  final TextEditingController frontCtrl;
   final String deckValue;
   final List<String> decks;
   final VoidCallback onEdit;
@@ -2356,6 +2747,9 @@ class _KeywordRow extends StatelessWidget {
                     style: const TextStyle(
                         fontSize: 12, fontWeight: FontWeight.w600)),
                 if (!editing) ...[
+                  if (keyword.front != null)
+                    Text('Q: ${keyword.front}',
+                        style: const TextStyle(fontSize: 11, color: Palette.accent)),
                   if (keyword.definition != null)
                     Text(keyword.definition!,
                         style: const TextStyle(fontSize: 11, color: Palette.muted)),
@@ -2369,6 +2763,17 @@ class _KeywordRow extends StatelessWidget {
                     ),
                 ],
                 if (editing) ...[
+                  TextField(
+                    controller: frontCtrl,
+                    style: const TextStyle(fontSize: 11),
+                    decoration: InputDecoration(
+                      hintText: 'Card question (optional, e.g. "What does ${keyword.word} do?")',
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                      border: InputBorder.none,
+                    ),
+                    onSubmitted: (_) => onSave(),
+                  ),
                   Row(
                     children: [
                       Expanded(
@@ -2498,7 +2903,7 @@ class _BacklinksSectionState extends State<_BacklinksSection> {
               child: Row(children: [
                 const Icon(Icons.arrow_back_ios, size: 10, color: Palette.muted),
                 const SizedBox(width: 6),
-                Expanded(child: Text(n.title,
+                Expanded(child: WordText(n.title,
                     maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12, color: Palette.accent))),
               ]),
@@ -2552,6 +2957,7 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
   Offset? _tapPos;
   _MdController? _lastFocusedCtrl;
   OverlayEntry? _kwOverlay;
+  int _gen = 0; // bumped on every rebuild so table editors reload
 
   @override
   void initState() {
@@ -2614,7 +3020,60 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     Overlay.of(context).insert(_kwOverlay!);
   }
 
+  String? _lastFlagText;
+
+  void _showFlagTooltip(String text, Offset globalPos) {
+    if (_lastFlagText == text && _kwOverlay != null) return;
+    _lastFlagText = text;
+    _kwOverlay?.remove();
+    final screenH = WidgetsBinding.instance.renderViews.firstOrNull?.size.height ?? 1000;
+    final top = (globalPos.dy - 44).clamp(8.0, screenH - 80.0);
+    _kwOverlay = OverlayEntry(builder: (_) => Positioned(
+      left: globalPos.dx + 12,
+      top: top,
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 280),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: Palette.panel,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Palette.warn.withValues(alpha: 0.5)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Padding(
+              padding: EdgeInsets.only(top: 1, right: 6),
+              child: Icon(Icons.flag, size: 13, color: Palette.warn),
+            ),
+            Flexible(child: Text(text.isEmpty ? 'Flagged' : text,
+                style: const TextStyle(fontSize: 12, color: Palette.text))),
+          ]),
+        ),
+      ),
+    ));
+    Overlay.of(context).insert(_kwOverlay!);
+  }
+
+  /// Puts the cursor at [offset] in the note body (used to jump to a flag).
+  void revealOffset(int offset) {
+    var start = 0, ci = 0;
+    for (final b in _blocks) {
+      final len = _edBlocksToBody([b]).length;
+      if (b is _EdText) {
+        if (offset >= start && offset <= start + len) {
+          _foci[ci].requestFocus();
+          _ctrls[ci].selection = TextSelection.collapsed(offset: offset - start);
+          return;
+        }
+        ci++;
+      }
+      start += len + 1;
+    }
+  }
+
   void _hideKwTooltip() {
+    _lastFlagText = null;
     _kwOverlay?.remove();
     _kwOverlay = null;
     _lastKwWord = null;
@@ -2681,20 +3140,18 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     final box = key.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return;
 
-    // Build a TextPainter matching the TextField layout (zero contentPadding).
-    final span = _ctrls[ci].buildTextSpan(
-      context: context,
-      style: const TextStyle(fontSize: 13, height: 1.6, color: Palette.text),
-      withComposing: false,
-    );
-    final painter = TextPainter(text: span, textDirection: TextDirection.ltr, maxLines: null);
-    painter.layout(maxWidth: box.size.width);
-
-    final pos = painter.getPositionForOffset(localPos);
+    final re = _NotesPageState._findRenderEditable(key.currentContext!);
+    if (re == null || !re.attached) return;
     final globalPos = box.localToGlobal(localPos);
+    final pos = re.getPositionForPoint(globalPos);
 
     final linkTitle = _linkTitleAt(_ctrls[ci].text, pos.offset);
     if (linkTitle != null) { _showLinkTooltip(linkTitle, globalPos); return; }
+
+    final flag = flagsIn(_ctrls[ci].text)
+        .where((f) => pos.offset >= f.start && pos.offset <= f.start + 1)
+        .firstOrNull;
+    if (flag != null) { _showFlagTooltip(flag.text, globalPos); return; }
 
     final word = _kwWordAt(_ctrls[ci].text, pos.offset);
     if (word == null) { _hideKwTooltip(); return; }
@@ -2712,6 +3169,7 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     _clear();
     _lastFocusedCtrl = null;
     _blocks = _parseEdBlocks(body);
+    _gen++;
     var first = true;
     for (final b in _blocks) {
       if (b is _EdText) {
@@ -2725,6 +3183,7 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     }
     // Notify parent when selection changes so toolbar can show active formats.
     for (final c in _ctrls) {
+      c.addListener(() => _snapOutOfBox(c));
       c.addListener(() => widget.onSelectionChanged?.call());
     }
     // Track last focused block so toolbar can format even after losing focus.
@@ -2735,6 +3194,46 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
       });
     }
     if (mounted) setState(() {});
+  }
+
+  // The hidden "- [ ] " prefix is not a place to type: keep the caret after it.
+  static void _snapOutOfBox(_MdController c) {
+    final sel = c.selection;
+    if (!sel.isValid || !sel.isCollapsed) return;
+    final t = c.text;
+    final p = sel.start.clamp(0, t.length);
+    final box = _boxOnLine(t, _lineStartAt(t, p));
+    if (box != null && p < box.$2) c.selection = TextSelection.collapsed(offset: box.$2);
+  }
+
+  int? _boxDown; // checkbox char under the pointer at mouse-down
+
+  // Index of the checkbox char under [global] in block [ci], if any.
+  int? _boxHit(int ci, Offset global) {
+    final ctx = _textKeys[ci].currentContext;
+    if (ctx == null) return null;
+    final re = _NotesPageState._findRenderEditable(ctx);
+    if (re == null || !re.attached) return null;
+    final t = _ctrls[ci].text;
+    final p = re.getPositionForPoint(global).offset.clamp(0, t.length);
+    final box = _boxOnLine(t, _lineStartAt(t, p));
+    if (box == null) return null;
+    final local = re.globalToLocal(global);
+    final rects = re.getBoxesForSelection(
+        TextSelection(baseOffset: box.$1, extentOffset: box.$1 + 1));
+    for (final r in rects) {
+      if (r.toRect().inflate(3).contains(local)) return box.$1;
+    }
+    return null;
+  }
+
+  void _toggleBox(int ci, int at) {
+    final c = _ctrls[ci];
+    final t = c.text;
+    if (at >= t.length) return;
+    final nt = t.replaceRange(at, at + 1, t[at] == ' ' ? 'x' : ' ');
+    c.value = c.value.copyWith(text: nt);
+    _onBlockTextChanged(ci, nt);
   }
 
   void _clear() {
@@ -2816,34 +3315,143 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
 
   @override
   Widget build(BuildContext context) {
-    var ci = 0;
-    final children = <Widget>[];
+    // Line in the note body where each block starts (blocks are joined by '\n').
+    final starts = <int>[];
+    var line = 0;
     for (final b in _blocks) {
-      if (b is _EdText)  children.add(_buildTxt(ci++, b));
-      if (b is _EdImage) children.add(_buildImg(b));
+      starts.add(line);
+      line += '\n'.allMatches(_edBlocksToBody([b])).length + 1;
     }
-    // Spacer at the bottom so clicking below the last image focuses the last text block
-    children.add(const SizedBox(height: 120));
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTapDown: (d) => _tapPos = d.globalPosition,
       onTap: _focusNearest,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: children,
-        ),
-      ),
+      child: LayoutBuilder(builder: (context, box) {
+        final double maxW = (box.maxWidth.isFinite ? box.maxWidth : 900.0) - 40;
+        var ci = 0, ti = 0;
+        final children = <Widget>[];
+        for (var bi = 0; bi < _blocks.length; bi++) {
+          final b = _blocks[bi];
+          if (b is _EdImage) {
+            final f = _imgMeta(b).f;
+            final next = bi + 1 < _blocks.length ? _blocks[bi + 1] : null;
+            if ((f == 'left' || f == 'right') && next is _EdText) {
+              // Floated: the following text sits beside the image.
+              final img = _buildImg(b, starts[bi], maxW * 0.6);
+              final txt = Expanded(child: _buildTxt(ci++, next, starts[bi + 1]));
+              children.add(Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: f == 'left'
+                      ? [img, const SizedBox(width: 14), txt]
+                      : [txt, const SizedBox(width: 14), img],
+                ),
+              ));
+              bi++;
+              continue;
+            }
+            children.add(_buildImg(b, starts[bi], maxW));
+          } else if (b is _EdText) {
+            children.add(_buildTxt(ci++, b, starts[bi]));
+          } else if (b is _EdTable) {
+            children.add(_buildTable(ti++, b));
+          }
+        }
+        // Spacer at the bottom so clicking below the last image focuses the last text block
+        children.add(const SizedBox(height: 120));
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: children,
+          ),
+        );
+      }),
     );
   }
 
-  Widget _buildTxt(int ci, _EdText b) => ConstrainedBox(
+  // ── moving images by drag and drop ──────────────────────────────────────
+  ({Object owner, double y, int line})? _drop; // where a dragged image would land
+
+  void _setDrop(({Object owner, double y, int line})? d) {
+    if (d?.owner == _drop?.owner && d?.y == _drop?.y && d?.line == _drop?.line) return;
+    setState(() => _drop = d);
+  }
+
+  // Drop point inside text block [ci]: the line boundary nearest [global].
+  ({Object owner, double y, int line})? _dropInText(int ci, Offset global, int startLine) {
+    final ctx = _textKeys[ci].currentContext;
+    if (ctx == null) return null;
+    final field = ctx.findRenderObject() as RenderBox?;
+    final re = _NotesPageState._findRenderEditable(ctx);
+    if (field == null || re == null || !re.attached) return null;
+    final t = _ctrls[ci].text;
+    final pos = re.getPositionForPoint(global).offset.clamp(0, t.length);
+    final caret = re.getLocalRectForCaret(TextPosition(offset: pos));
+    final after = re.globalToLocal(global).dy > caret.center.dy;
+    final y = field.globalToLocal(re.localToGlobal(Offset(0, after ? caret.bottom : caret.top))).dy;
+    final lineInBlock = '\n'.allMatches(t.substring(0, pos)).length;
+    return (owner: ci, y: y, line: startLine + lineInBlock + (after ? 1 : 0));
+  }
+
+  void _moveImage(_ImgDrag d, int target) {
+    final lines = _edBlocksToBody(_blocks).split('\n');
+    final src = d.line;
+    if (src < 0 || src >= lines.length || lines[src] != d.tag) return;
+    if (target == src || target == src + 1) return;
+    final tag = lines.removeAt(src);
+    final at = (target > src ? target - 1 : target).clamp(0, lines.length);
+    lines.insert(at, tag);
+    _setBody(lines.join('\n'), reparse: true);
+  }
+
+  Widget _dropLine(double y) => Positioned(
+        left: 0, right: 0, top: y - 1,
+        child: IgnorePointer(
+          child: Container(height: 2, decoration: BoxDecoration(
+            color: Palette.accent, borderRadius: BorderRadius.circular(1))),
+        ),
+      );
+
+  ({double w, String f}) _imgMeta(_EdImage img) {
+    try {
+      final m = RegExp(r'^\!\[(.*?)\]').firstMatch(img.tag);
+      if (m != null) {
+        final meta = jsonDecode(m.group(1)!) as Map;
+        return (w: ((meta['w'] as num?)?.toDouble()) ?? 500, f: meta['f'] as String? ?? 'none');
+      }
+    } catch (_) {}
+    return (w: 500, f: 'none');
+  }
+
+  Widget _buildTxt(int ci, _EdText b, int startLine) => DragTarget<_ImgDrag>(
+    onMove: (d) => _setDrop(_dropInText(ci, d.offset, startLine)),
+    onLeave: (_) => _setDrop(null),
+    onAcceptWithDetails: (d) {
+      final t = _dropInText(ci, d.offset, startLine);
+      _setDrop(null);
+      if (t != null) _moveImage(d.data, t.line);
+    },
+    builder: (context, _, __) => Stack(clipBehavior: Clip.none, children: [
+      _buildTxtField(ci),
+      if (_drop != null && _drop!.owner == ci) _dropLine(_drop!.y),
+    ]),
+  );
+
+  Widget _buildTxtField(int ci) => ConstrainedBox(
     constraints: const BoxConstraints(minHeight: 32),
     child: MouseRegion(
       onHover: (e) => _onBlockHover(ci, e.localPosition),
       onExit:  (_) => _hideKwTooltip(),
+      child: Listener(
+      onPointerDown: (e) => _boxDown = _boxHit(ci, e.position),
+      onPointerUp: (e) {
+        final hit = _boxHit(ci, e.position);
+        if (hit != null && hit == _boxDown) _toggleBox(ci, hit);
+        _boxDown = null;
+      },
       child: TextField(
         key: _textKeys[ci],
         controller: _ctrls[ci],
@@ -2858,10 +3466,11 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
         ),
         onChanged: (v) => _onBlockTextChanged(ci, v),
       ),
+      ),
     ),
   );
 
-  Widget _buildImg(_EdImage img) {
+  Widget _buildImg(_EdImage img, int line, double maxW) {
     final file = File('${widget.imagesRoot}/images/${img.fname}');
     if (!file.existsSync()) {
       return Padding(
@@ -2870,25 +3479,119 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
             style: const TextStyle(fontSize: 11, color: Palette.muted)),
       );
     }
-    double w = 500;
-    try {
-      final m = RegExp(r'^\!\[(.*?)\]').firstMatch(img.tag);
-      if (m != null) {
-        final meta = jsonDecode(m.group(1)!) as Map;
-        w = ((meta['w'] as num?)?.toDouble()) ?? 500;
-      }
-    } catch (_) {}
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: _ResizableImage(
-        file: file,
-        initialWidth: w,
-        onWidthChanged: (nw) => _updateImageWidth(img, nw),
-        onDelete: () => _deleteImage(img),
-        onCopy:   () => _copyImage(file),
-        onSave:   () => _saveImageToDownloads(file),
+    final meta = _imgMeta(img);
+    final owner = 'img$line';
+    final key = _imgBoxes.putIfAbsent(line, GlobalKey.new);
+    final image = _ResizableImage(
+      file: file,
+      initialWidth: meta.w,
+      maxWidth: maxW,
+      float: meta.f,
+      drag: _ImgDrag(line, img.tag),
+      onWidthChanged: (nw) => _updateImageMeta(img, w: nw),
+      onFloat: (f) => _updateImageMeta(img, f: f),
+      onDelete: () => _deleteImage(img),
+      onCopy:   () => _copyImage(file),
+      onSave:   () => _saveImageToDownloads(file),
+    );
+    // Dropping another image on this one puts it above or below.
+    return DragTarget<_ImgDrag>(
+      onWillAcceptWithDetails: (d) => d.data.line != line,
+      onMove: (d) {
+        final r = key.currentContext?.findRenderObject() as RenderBox?;
+        if (r == null) return;
+        final below = r.globalToLocal(d.offset).dy > r.size.height / 2;
+        _setDrop((owner: owner, y: below ? r.size.height - 4 : 4, line: below ? line + 1 : line));
+      },
+      onLeave: (_) => _setDrop(null),
+      onAcceptWithDetails: (d) {
+        final t = _drop;
+        _setDrop(null);
+        if (t != null && t.owner == owner) _moveImage(d.data, t.line);
+      },
+      builder: (context, _, __) => Padding(
+        key: key,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Stack(clipBehavior: Clip.none, children: [
+          meta.f == 'none' ? Center(child: image) : image,
+          if (_drop != null && _drop!.owner == owner) _dropLine(_drop!.y - 8),
+        ]),
       ),
     );
+  }
+
+  final _imgBoxes = <int, GlobalKey>{};
+
+  Widget _buildTable(int ti, _EdTable t) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: _TableEditor(
+      key: ValueKey('table-$_gen-$ti'),
+      raw: t.raw,
+      onChanged: (raw) => _onTableChanged(ti, raw),
+      onDelete: () => _deleteTable(ti),
+    ),
+  );
+
+  void _setBody(String body, {bool reparse = false}) {
+    if (reparse) _rebuild(body); else _lastText = body;
+    _updating = true;
+    widget.controller.value = widget.controller.value.copyWith(text: body);
+    _updating = false;
+    widget.onChanged();
+  }
+
+  void _onTableChanged(int ti, String raw) {
+    var idx = 0;
+    _blocks = [
+      for (final b in _blocks)
+        if (b is _EdTable) (idx++ == ti ? _EdTable(raw) : b) else b,
+    ];
+    _setBody(_edBlocksToBody(_blocks));
+  }
+
+  Future<void> _deleteTable(int ti) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete table?'),
+        content: const Text('The table and everything in it will be removed from this note.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),  child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    var idx = 0;
+    final i = _blocks.indexWhere((b) => b is _EdTable && idx++ == ti);
+    if (i < 0) return;
+    _blocks = [..._blocks]..removeAt(i);
+    _setBody(_edBlocksToBody(_blocks), reparse: true);
+  }
+
+  int _blockIndexOf<T extends _EdBlock>(int n) {
+    var idx = 0;
+    return _blocks.indexWhere((b) => b is T && idx++ == n);
+  }
+
+  void insertTable(String md) => _insertBlock(md);
+
+  /// Inserts [md] on the line after the cursor in the active text block.
+  void _insertBlock(String md) {
+    if (_ctrls.isEmpty) return;
+    var ci = _foci.indexWhere((f) => f.hasFocus);
+    if (ci < 0 && _lastFocusedCtrl != null) ci = _ctrls.indexOf(_lastFocusedCtrl!);
+    if (ci < 0) ci = _ctrls.length - 1;
+    final text = _ctrls[ci].text;
+    final sel = _ctrls[ci].selection;
+    final off = sel.isValid ? sel.end.clamp(0, text.length) : text.length;
+    final eol = text.indexOf('\n', off);
+    final pos = eol < 0 ? text.length : eol;
+    final before = text.substring(0, pos), after = text.substring(pos);
+    final newText = '${before.isEmpty ? '' : '$before\n'}$md$after';
+    final at = _blockIndexOf<_EdText>(ci);
+    _blocks = [..._blocks]..[at] = _EdText(newText);
+    _setBody(_edBlocksToBody(_blocks), reparse: true);
   }
 
   void _toast(String msg) {
@@ -2970,13 +3673,14 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     widget.onChanged();
   }
 
-  void _updateImageWidth(_EdImage img, double newWidth) {
+  void _updateImageMeta(_EdImage img, {double? w, String? f}) {
     Map<String, dynamic> meta = {};
     try {
       final m = RegExp(r'^\!\[(.*?)\]').firstMatch(img.tag);
       if (m != null) meta = Map<String, dynamic>.from(jsonDecode(m.group(1)!) as Map);
     } catch (_) {}
-    meta['w'] = newWidth.round();
+    if (w != null) meta['w'] = w.round();
+    if (f != null) meta['f'] = f;
     final urlMatch = RegExp(r'\]\((.+)\)$').firstMatch(img.tag);
     final path = urlMatch?.group(1) ?? 'images/${img.fname}';
     final newTag = '![${jsonEncode(meta)}]($path)';
@@ -2996,48 +3700,44 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
   }
 }
 
+/// What is carried while an image is dragged: its line in the body and its tag.
+class _ImgDrag {
+  const _ImgDrag(this.line, this.tag);
+  final int line;
+  final String tag;
+}
+
 class _ResizableImage extends StatefulWidget {
   const _ResizableImage({
-    super.key,
     required this.file,
     required this.initialWidth,
+    required this.maxWidth,
+    required this.float,
+    required this.drag,
     required this.onWidthChanged,
+    required this.onFloat,
     required this.onDelete,
     required this.onCopy,
     required this.onSave,
   });
   final File file;
   final double initialWidth;
+  final double maxWidth;
+  final String float; // left | none | right
+  final _ImgDrag drag;
   final void Function(double) onWidthChanged;
+  final void Function(String) onFloat;
   final VoidCallback onDelete;
   final VoidCallback onCopy;
   final VoidCallback onSave;
 
-  Widget _btn(IconData icon, String tip, VoidCallback onTap) => Padding(
-    padding: const EdgeInsets.only(left: 4),
-    child: Tooltip(
-      message: tip,
-      child: Material(
-        color: Palette.panel.withValues(alpha: 0.9),
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(5),
-            child: Icon(icon, size: 14, color: Palette.text),
-          ),
-        ),
-      ),
-    ),
-  );
   @override
   State<_ResizableImage> createState() => _ResizableImageState();
 }
 
 class _ResizableImageState extends State<_ResizableImage> {
   late double _w;
-  bool _dragging = false;
+  bool _resizing = false;
   bool _hover = false;
 
   @override
@@ -3049,66 +3749,111 @@ class _ResizableImageState extends State<_ResizableImage> {
   @override
   void didUpdateWidget(_ResizableImage old) {
     super.didUpdateWidget(old);
-    if (!_dragging) _w = widget.initialWidth;
+    if (!_resizing) _w = widget.initialWidth;
   }
+
+  double get _max => math.max(60.0, widget.maxWidth);
+  double get _shown => _w.clamp(60.0, _max);
+
+  Widget _btn(IconData icon, String tip, VoidCallback onTap, {bool on = false}) => Padding(
+    padding: const EdgeInsets.only(left: 4),
+    child: Tooltip(
+      message: tip,
+      child: Material(
+        color: on ? Palette.accent.withValues(alpha: 0.9) : Palette.panel.withValues(alpha: 0.9),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(5),
+            child: Icon(icon, size: 14, color: on ? Palette.bg : Palette.text),
+          ),
+        ),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        MouseRegion(
-          onEnter: (_) => setState(() => _hover = true),
-          onExit:  (_) => setState(() => _hover = false),
-          child: Stack(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: _w.clamp(50, 1200)),
-                  child: Image.file(widget.file, fit: BoxFit.contain),
+    final w = _shown;
+    final picture = ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: Image.file(widget.file, width: w, fit: BoxFit.contain),
+    );
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit:  (_) => setState(() => _hover = false),
+      child: SizedBox(
+        width: w,
+        child: Stack(clipBehavior: Clip.none, children: [
+          // The picture itself is the handle for moving it.
+          MouseRegion(
+            cursor: SystemMouseCursors.grab,
+            child: Draggable<_ImgDrag>(
+              data: widget.drag,
+              dragAnchorStrategy: pointerDragAnchorStrategy,
+              feedback: Transform.translate(
+                offset: const Offset(-24, -24),
+                child: Opacity(
+                  opacity: 0.75,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: Image.file(widget.file, width: math.min(w, 180), fit: BoxFit.contain),
+                  ),
                 ),
               ),
-              if (_hover)
-                Positioned(
-                  top: 6,
-                  right: 6,
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    widget._btn(Icons.copy_outlined,     'Copy image',        widget.onCopy),
-                    widget._btn(Icons.download_outlined, 'Save to Downloads', widget.onSave),
-                    widget._btn(Icons.close,             'Remove image',      widget.onDelete),
-                  ]),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 4),
-        MouseRegion(
-          cursor: SystemMouseCursors.resizeLeftRight,
-          child: GestureDetector(
-            onPanStart: (_) => setState(() => _dragging = true),
-            onPanUpdate: (d) => setState(() {
-              _w = (_w + d.delta.dx).clamp(50, 1200);
-            }),
-            onPanEnd: (_) {
-              setState(() => _dragging = false);
-              widget.onWidthChanged(_w);
-            },
-            child: Container(
-              width: 8,
-              height: 40,
-              margin: const EdgeInsets.only(top: 16),
-              decoration: BoxDecoration(
-                color: _dragging
-                    ? Palette.accent
-                    : Palette.muted.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(4),
-              ),
+              childWhenDragging: Opacity(opacity: 0.3, child: picture),
+              child: picture,
             ),
           ),
-        ),
-      ],
+          if (_hover || _resizing) ...[
+            Positioned(
+              top: 6, right: 6,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                _btn(Icons.format_align_left,   'Image left, text beside',  () => widget.onFloat('left'),  on: widget.float == 'left'),
+                _btn(Icons.format_align_center, 'Image on its own line',    () => widget.onFloat('none'),  on: widget.float == 'none'),
+                _btn(Icons.format_align_right,  'Image right, text beside', () => widget.onFloat('right'), on: widget.float == 'right'),
+                const SizedBox(width: 6),
+                _btn(Icons.copy_outlined,     'Copy image',        widget.onCopy),
+                _btn(Icons.download_outlined, 'Save to Downloads', widget.onSave),
+                _btn(Icons.close,             'Remove image',      widget.onDelete),
+              ]),
+            ),
+            // Corner handle: drag to resize; height follows the aspect ratio.
+            Positioned(
+              right: widget.float == 'right' ? null : -5,
+              left: widget.float == 'right' ? -5 : null,
+              bottom: -5,
+              child: MouseRegion(
+                cursor: widget.float == 'right'
+                    ? SystemMouseCursors.resizeUpRightDownLeft
+                    : SystemMouseCursors.resizeUpLeftDownRight,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onPanStart: (_) => setState(() { _resizing = true; _w = _shown; }),
+                  onPanUpdate: (d) => setState(() {
+                    final dx = widget.float == 'right' ? -d.delta.dx : d.delta.dx;
+                    _w = (_w + dx).clamp(60.0, _max);
+                  }),
+                  onPanEnd: (_) {
+                    setState(() => _resizing = false);
+                    widget.onWidthChanged(_w);
+                  },
+                  child: Container(
+                    width: 14, height: 14,
+                    decoration: BoxDecoration(
+                      color: _resizing ? Palette.accent : Palette.panel,
+                      border: Border.all(color: Palette.accent, width: 1.5),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ]),
+      ),
     );
   }
 }
@@ -3119,12 +3864,40 @@ class _EdImage extends _EdBlock {
   final String tag; final String fname;
   const _EdImage({required this.tag, required this.fname});
 }
+class _EdTable extends _EdBlock { final String raw; const _EdTable(this.raw); }
+
+// ── checkbox lines ("  - [ ] text") live inline in the text, like bullets ────
+
+final _boxRe = RegExp(r'^(\s*)([-*]) \[( |x|X)\]( ?)');
+
+int _lineStartAt(String text, int pos) =>
+    pos <= 0 ? 0 : text.lastIndexOf('\n', pos - 1) + 1;
+
+String _lineAt(String text, int lineStart) {
+  final e = text.indexOf('\n', lineStart);
+  return text.substring(lineStart, e < 0 ? text.length : e);
+}
+
+/// Checkbox on the line starting at [lineStart]: (index of the ' '/'x' char,
+/// end of the "- [ ] " prefix), or null if the line is not a checkbox.
+(int, int)? _boxOnLine(String text, int lineStart) {
+  final m = _boxRe.firstMatch(_lineAt(text, lineStart));
+  if (m == null) return null;
+  return (lineStart + m.group(1)!.length + 3, lineStart + m.end);
+}
 
 List<_EdBlock> _parseEdBlocks(String body) {
   final blocks = <_EdBlock>[];
   final buf = <String>[];
-  for (final line in body.split('\n')) {
-    if (line.startsWith('![') && line.contains('](') && line.endsWith(')')) {
+  final lines = body.split('\n');
+  for (var i = 0; i < lines.length; i++) {
+    final line = lines[i];
+    if (NoteTable.startsAt(lines, i)) {
+      blocks.add(_EdText(buf.join('\n'))); buf.clear();
+      final n = NoteTable.lengthAt(lines, i);
+      blocks.add(_EdTable(lines.sublist(i, i + n).join('\n')));
+      i += n - 1;
+    } else if (line.startsWith('![') && line.contains('](') && line.endsWith(')')) {
       blocks.add(_EdText(buf.join('\n'))); buf.clear();
       final pi = line.lastIndexOf('](');
       final path = line.substring(pi + 2, line.length - 1);
@@ -3203,7 +3976,7 @@ List<(int, int, int, int)> _allSpans(String s, int base) {
     final le0 = text.indexOf('\n', lineStart);
     final lineEnd = le0 < 0 ? text.length : le0;
     final line = text.substring(lineStart, lineEnd);
-    final prefix = RegExp(r'^(#{1,3} |\s*[-*] |> )').firstMatch(line)?.end ?? 0;
+    final prefix = RegExp(r'^(#{1,3} |\s*[-*] \[[ xX]\] ?|\s*[-*] |> )').firstMatch(line)?.end ?? 0;
     var a = (start > lineStart ? start : lineStart).clamp(lineStart + prefix, lineEnd);
     var b = (end < lineEnd ? end : lineEnd).clamp(a, lineEnd);
     while (a < b && text[a] == ' ') a++;
@@ -3252,7 +4025,11 @@ List<(int, int, int, int)> _allSpans(String s, int base) {
 }
 
 String _edBlocksToBody(List<_EdBlock> blocks) =>
-    blocks.map((b) => b is _EdText ? b.text : (b as _EdImage).tag).join('\n');
+    blocks.map((b) => switch (b) {
+          _EdText t  => t.text,
+          _EdImage i => i.tag,
+          _EdTable t => t.raw,
+        }).join('\n');
 
 //   **bold** → bold text
 //   *italic* → italic text
@@ -3340,6 +4117,30 @@ class _MdController extends TextEditingController {
       return;
     }
 
+    // Checkbox: "- [" and "] " hidden, the ' '/'x' drawn as a box (one placeholder
+    // char, so text offsets still line up with the string).
+    final cm = _boxRe.firstMatch(line);
+    if (cm != null) {
+      final checked = cm.group(3) != ' ';
+      final ghost = base.copyWith(color: _hide, fontSize: 0.001);
+      spans.add(TextSpan(text: cm.group(1)!, style: base.copyWith(letterSpacing: 4)));
+      spans.add(TextSpan(text: '${cm.group(2)} [', style: ghost));
+      spans.add(WidgetSpan(
+        alignment: PlaceholderAlignment.middle,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Icon(checked ? Icons.check_box : Icons.check_box_outline_blank,
+                size: 17, color: checked ? _accent : _muted),
+          ),
+        ),
+      ));
+      spans.add(TextSpan(text: ']${cm.group(4)}', style: ghost));
+      _inline(line.substring(cm.end), checked ? base.copyWith(color: _muted) : base, spans);
+      return;
+    }
+
     // Bullet
     final bm = RegExp(r'^(\s*)([-*]) (.*)').firstMatch(line);
     if (bm != null) {
@@ -3353,6 +4154,26 @@ class _MdController extends TextEditingController {
   }
 
   static void _inline(String s, TextStyle base, List<InlineSpan> spans) {
+    // Flags first: show the ⚑, hide the comment holding the flag's note.
+    if (s.contains('⚑<!--flag:')) {
+      var at = 0;
+      for (final m in flagRe.allMatches(s)) {
+        if (m.start > at) _inlineCore(s.substring(at, m.start), base, spans);
+        spans.add(TextSpan(text: '⚑', style: base.copyWith(
+          color: Palette.warn, fontWeight: FontWeight.w700,
+          backgroundColor: Palette.warn.withValues(alpha: 0.15),
+        )));
+        spans.add(TextSpan(text: s.substring(m.start + 1, m.end),
+            style: base.copyWith(color: _hide, fontSize: 0.001)));
+        at = m.end;
+      }
+      if (at < s.length) _inlineCore(s.substring(at), base, spans);
+      return;
+    }
+    _inlineCore(s, base, spans);
+  }
+
+  static void _inlineCore(String s, TextStyle base, List<InlineSpan> spans) {
     final re = RegExp(r'\*\*(.+?)\*\*(?!\*)|\*(.+?)\*|`(.+?)`|<u>(.+?)</u>|~~(.+?)~~|<kw>(.+?)</kw>|\[\[(.+?)\]\]');
     // fontSize 0.001 makes markers take essentially zero layout width.
     final ghost = base.copyWith(color: _hide, fontSize: 0.001);
@@ -3560,8 +4381,29 @@ class _MarkdownViewState extends State<_MarkdownView> {
   List<Widget> _renderText(String text) {
     final lines = text.split('\n');
     final widgets = <Widget>[];
-    for (final line in lines) {
-      if (line.startsWith('### ')) {
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      if (NoteTable.startsAt(lines, i)) {
+        final n = NoteTable.lengthAt(lines, i);
+        widgets.add(_tablePreview(NoteTable.parse(lines.sublist(i, i + n).join('\n'))));
+        i += n - 1;
+      } else if (Checklist.isItem(line)) {
+        final item = Checklist.parseLine(line);
+        widgets.add(Padding(
+          padding: EdgeInsets.only(bottom: 2, left: 2.0 + item.level * 20),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2, right: 8),
+              child: Icon(item.checked ? Icons.check_box : Icons.check_box_outline_blank,
+                  size: 17, color: item.checked ? Palette.accent : Palette.muted),
+            ),
+            Expanded(child: Opacity(
+              opacity: item.checked ? 0.55 : 1,
+              child: _inlineText(item.text, 13, Palette.text),
+            )),
+          ]),
+        ));
+      } else if (line.startsWith('### ')) {
         widgets.add(_mdText(line.substring(4), 14, FontWeight.w600, bottom: 4));
       } else if (line.startsWith('## ')) {
         widgets.add(_mdText(line.substring(3), 16, FontWeight.w700, bottom: 6));
@@ -3596,11 +4438,86 @@ class _MarkdownViewState extends State<_MarkdownView> {
     return widgets;
   }
 
+  Widget _tablePreview(NoteTable t) {
+    Widget cell(int c, String s, {bool head = false, bool tick = false}) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: tick
+          ? Align(
+              alignment: _cellAlignment(t.alignOf(c), box: true),
+              child: Icon(NoteTable.isTicked(s) ? Icons.check_box : Icons.check_box_outline_blank,
+                  size: 16, color: NoteTable.isTicked(s) ? Palette.accent : Palette.muted),
+            )
+          : SizedBox(
+              width: double.infinity,
+              child: _inlineText(s, 13, Palette.text,
+                  weight: head ? FontWeight.w600 : FontWeight.w400,
+                  align: _cellTextAlign(t.alignOf(c))),
+            ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: LayoutBuilder(builder: (context, cons) {
+        final px = cons.hasBoundedWidth
+            ? _tableColumnPx(t, cons.maxWidth - 56, _tableMinWidths(t))
+            : null;
+        Widget wrap(Widget table) => px == null
+            ? table
+            : SingleChildScrollView(scrollDirection: Axis.horizontal, child: table);
+        return wrap(Table(
+        border: TableBorder.all(color: Palette.line, borderRadius: BorderRadius.circular(6)),
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        columnWidths: {
+          for (var c = 0; c < t.cols; c++)
+            c: px != null
+                ? FixedColumnWidth(px[c])
+                : t.isTickColumn(c) ? const FixedColumnWidth(110) : const FlexColumnWidth(),
+        },
+        children: [
+          TableRow(
+            decoration: const BoxDecoration(color: Palette.panelHi),
+            children: [
+              for (var c = 0; c < t.cols; c++)
+                cell(c, t.isTickColumn(c) ? '${t.header[c]}  ${t.tickedCount(c)}/${t.rows.length}' : t.header[c],
+                    head: true),
+            ],
+          ),
+          for (final r in t.rows)
+            TableRow(children: [
+              for (var c = 0; c < t.cols; c++) cell(c, r[c], tick: NoteTable.isTick(r[c])),
+            ]),
+        ],
+      ));
+      }),
+    );
+  }
+
   Widget _mdText(String s, double size, FontWeight w, {double bottom = 2}) =>
       Padding(padding: EdgeInsets.only(bottom: bottom),
           child: _inlineText(s, size, Palette.text, weight: w));
 
-  Widget _inlineText(String s, double size, Color color, {FontWeight weight = FontWeight.w400}) {
+  Widget _inlineText(String s, double size, Color color,
+      {FontWeight weight = FontWeight.w400, TextAlign align = TextAlign.start}) {
+    final spans = <InlineSpan>[];
+    var at = 0;
+    for (final m in flagRe.allMatches(s)) {
+      if (m.start > at) spans.addAll(_inlineSpans(s.substring(at, m.start), size));
+      spans.add(WidgetSpan(
+        alignment: PlaceholderAlignment.middle,
+        child: Tooltip(
+          message: m.group(1)!.trim(),
+          child: Icon(Icons.flag, size: size + 1, color: Palette.warn),
+        ),
+      ));
+      at = m.end;
+    }
+    if (at < s.length) spans.addAll(_inlineSpans(s.substring(at), size));
+    return RichText(textAlign: align, text: TextSpan(
+      style: TextStyle(fontSize: size, color: color, fontWeight: weight, height: 1.6),
+      children: spans,
+    ));
+  }
+
+  List<InlineSpan> _inlineSpans(String s, double size) {
     final spans = <InlineSpan>[];
     final re = RegExp(r'\*\*(.+?)\*\*(?!\*)|\*(.+?)\*|`(.+?)`|<u>(.+?)</u>|~~(.+?)~~|<kw>(.+?)</kw>|\[\[(.+?)\]\]');
     var last = 0;
@@ -3658,10 +4575,7 @@ class _MarkdownViewState extends State<_MarkdownView> {
       last = m.end;
     }
     if (last < s.length) spans.add(TextSpan(text: s.substring(last)));
-    return RichText(text: TextSpan(
-      style: TextStyle(fontSize: size, color: color, fontWeight: weight, height: 1.6),
-      children: spans,
-    ));
+    return spans;
   }
 }
 
@@ -3797,4 +4711,654 @@ class _FloatBtn extends StatelessWidget {
       ),
     ),
   );
+}
+
+// ── table column layout (editor and preview) ──
+
+// Narrowest each column may be: its longest word, so text wraps between
+// words and never letter by letter. Capped so one long URL can't force a
+// huge column.
+List<double> _tableMinWidths(NoteTable t) {
+  double measure(String s, TextStyle st) => (TextPainter(
+        text: TextSpan(text: s, style: st), textDirection: TextDirection.ltr, maxLines: 1,
+      )..layout()).width;
+  const head = TextStyle(fontSize: 13, height: 1.4, fontWeight: FontWeight.w600);
+  const body = TextStyle(fontSize: 13, height: 1.4);
+  final space = RegExp(r'\s+');
+  return [
+    for (var c = 0; c < t.cols; c++)
+      () {
+        var m = 17.0; // checkbox
+        for (final w in t.header[c].split(space)) { m = math.max(m, measure(w, head)); }
+        if (t.header[c].isEmpty) m = math.max(m, measure('Column ${c + 1}', body));
+        if (t.isTickColumn(c)) {
+          m = math.max(m, measure('${t.rows.length}/${t.rows.length}', const TextStyle(fontSize: 11)));
+        }
+        for (final r in t.rows) {
+          if (NoteTable.isTick(r[c])) continue;
+          for (final w in r[c].split(space)) { m = math.max(m, measure(w, body)); }
+        }
+        return math.min(m, 220.0) + 24; // cell padding + border + caret room
+      }(),
+  ];
+}
+
+/// Column widths in px for [avail], never below [mins]. [live] overrides
+/// the stored widths while a border is being dragged.
+List<double> _tableColumnPx(NoteTable t, double avail, List<double> mins, {List<double>? live}) {
+  var px = live ?? t.pxWidths(avail);
+  if (px == null) {
+    // Default: checkbox columns 110, text columns share the rest.
+    final tick = [for (var c = 0; c < t.cols; c++) t.isTickColumn(c)];
+    final nText = tick.where((x) => !x).length;
+    final rest = avail - 110.0 * (t.cols - nText);
+    px = [for (final x in tick) x ? 110.0 : (nText == 0 ? 0.0 : rest / nText)];
+  }
+  return [for (var c = 0; c < t.cols; c++) math.max(px[c], mins[c])];
+}
+
+// Checkboxes sit in the centre unless the column says otherwise.
+Alignment _cellAlignment(String a, {bool box = false}) => switch (a) {
+  'center' => Alignment.center,
+  'right' => Alignment.centerRight,
+  'left' => Alignment.centerLeft,
+  _ => box ? Alignment.center : Alignment.centerLeft,
+};
+
+TextAlign _cellTextAlign(String a) => switch (a) {
+  'center' => TextAlign.center,
+  'right' => TextAlign.right,
+  _ => TextAlign.left,
+};
+
+// ── editable table block ──────────────────────────────────────────────────────
+//
+// Stored in the note as a markdown pipe table. Tab / Shift+Tab move between
+// cells, Enter moves down (adding a row at the bottom). Any cell holding
+// [ ] / [x] is a checkbox. Right-click a cell for row, column and checkbox
+// options.
+
+class _TableEditor extends StatefulWidget {
+  const _TableEditor({super.key, required this.raw, required this.onChanged, required this.onDelete});
+  final String raw;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onDelete;
+
+  @override
+  State<_TableEditor> createState() => _TableEditorState();
+}
+
+class _TableEditorState extends State<_TableEditor> {
+  late NoteTable _t;
+  String _emitted = '';
+  // Row -1 is the header.
+  final _ctrls = <int, List<TextEditingController>>{};
+  final _foci = <int, List<FocusNode>>{};
+  bool _hover = false;
+  List<double>? _live; // column widths in px while dragging a border
+  double _avail = 0;   // width available to the table, from the last layout
+  int? _activeCol;     // column of the last focused cell, for the align buttons
+
+  @override
+  void initState() {
+    super.initState();
+    _load(widget.raw);
+  }
+
+  String? _minsFor;
+  List<double> _minsCache = const [];
+
+  List<double> get _mins {
+    if (_minsFor != _emitted || _minsCache.length != _t.cols) {
+      _minsCache = _tableMinWidths(_t);
+      _minsFor = _emitted;
+    }
+    return _minsCache;
+  }
+
+  /// Pixel widths to lay out, or null when the width is unknown (unbounded).
+  List<double>? get _px => _avail > 0 ? _tableColumnPx(_t, _avail, _mins, live: _live) : null;
+
+  Map<int, TableColumnWidth> get _columnWidths {
+    final px = _px;
+    if (px != null) return {for (var c = 0; c < _t.cols; c++) c: FixedColumnWidth(px[c])};
+    return {
+      for (var c = 0; c < _t.cols; c++)
+        c: _t.isTickColumn(c) ? const FixedColumnWidth(110) : const FlexColumnWidth(),
+    };
+  }
+
+  void _dragStart() {
+    final px = _px;
+    if (px == null) return;
+    setState(() => _live = [...px]);
+  }
+
+  // Resizes column [c] only; the table grows or shrinks with it. A column
+  // can't go narrower than its longest word.
+  void _dragUpdate(int c, double dx) {
+    final w = _live;
+    if (w == null) return;
+    final min = _mins[c];
+    final others = w.fold<double>(0, (a, b) => a + b) - w[c];
+    final max = math.max(min, _avail - others);
+    setState(() => w[c] = (w[c] + dx).clamp(min, max));
+  }
+
+  void _dragEnd() {
+    final w = _live;
+    if (w == null) return;
+    setState(() { _t.setWidths(w, _avail); _live = null; });
+    _emit();
+  }
+
+  void _setAlign(String al) {
+    final c = _activeCol;
+    if (c == null || c >= _t.cols) return;
+    setState(() => _t.setAlign(c, al));
+    _emit();
+  }
+
+  // Sits inside the cell's right edge so the last column's handle is
+  // grabbable too (nothing outside the table receives clicks).
+  Widget _resizeHandle(int c) => Positioned(
+    right: 0, top: 0, bottom: 0, width: 8,
+    child: MouseRegion(
+      cursor: SystemMouseCursors.resizeColumn,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (_) => _dragStart(),
+        onHorizontalDragUpdate: (d) => _dragUpdate(c, d.delta.dx),
+        onHorizontalDragEnd: (_) => _dragEnd(),
+        onHorizontalDragCancel: () => setState(() => _live = null),
+        onDoubleTap: () {
+          if (!_t.hasWidths) return;
+          setState(_t.resetWidths);
+          _emit();
+        },
+        child: Center(
+          child: Container(
+            width: 2,
+            color: _live != null
+                ? Palette.accent.withValues(alpha: 0.6)
+                : Palette.muted.withValues(alpha: _hover ? 0.25 : 0),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  void didUpdateWidget(_TableEditor old) {
+    super.didUpdateWidget(old);
+    if (widget.raw != _emitted) _load(widget.raw);
+  }
+
+  @override
+  void dispose() {
+    _disposeCells();
+    super.dispose();
+  }
+
+  void _load(String raw) {
+    _t = NoteTable.parse(raw);
+    _emitted = raw;
+    _makeCells();
+  }
+
+  void _disposeCells() {
+    for (final l in _ctrls.values) { for (final c in l) c.dispose(); }
+    for (final l in _foci.values) { for (final f in l) f.dispose(); }
+    _ctrls.clear();
+    _foci.clear();
+  }
+
+  void _makeCells() {
+    _disposeCells();
+    for (var r = -1; r < _t.rows.length; r++) {
+      final cells = r < 0 ? _t.header : _t.rows[r];
+      _ctrls[r] = [for (final v in cells) TextEditingController(text: v)];
+      _foci[r] = [
+        for (var c = 0; c < cells.length; c++)
+          FocusNode(onKeyEvent: (_, e) => _onKey(r, c, e))
+            ..addListener(() {
+              if (_foci[r]?[c].hasFocus == true && _activeCol != c && mounted) {
+                setState(() => _activeCol = c);
+              }
+            }),
+      ];
+    }
+  }
+
+  void _emit() {
+    final md = _t.toMarkdown();
+    _emitted = md;
+    widget.onChanged(md);
+  }
+
+  bool _isBox(int r, int c) => r >= 0 && NoteTable.isTick(_t.rows[r][c]);
+
+  void _setCell(int r, int c, String v) {
+    if (r < 0) { _t.header[c] = v; } else { _t.rows[r][c] = v; }
+    _emit();
+    // Typing [ ] or [x] turns the cell into a checkbox.
+    if (_isBox(r, c)) setState(() {});
+  }
+
+  /// Structural change: rebuild every cell, then optionally focus one.
+  void _change(void Function() f, {(int, int)? focus}) {
+    setState(() { f(); _makeCells(); });
+    _emit();
+    if (focus != null) _focusCell(focus.$1, focus.$2);
+  }
+
+  void _focusCell(int r, int c) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final node = _foci[r]?[c];
+      if (node == null || !mounted || _isBox(r, c)) return;
+      node.requestFocus();
+      final ctrl = _ctrls[r]![c];
+      ctrl.selection = TextSelection(baseOffset: 0, extentOffset: ctrl.text.length);
+    });
+  }
+
+  // Text cells in reading order, for Tab navigation.
+  List<(int, int)> get _order => [
+        for (var r = -1; r < _t.rows.length; r++)
+          for (var c = 0; c < _t.cols; c++)
+            if (!_isBox(r, c)) (r, c),
+      ];
+
+  KeyEventResult _onKey(int r, int c, KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final k = e.logicalKey;
+    if (k == LogicalKeyboardKey.tab) {
+      final order = _order;
+      final i = order.indexOf((r, c));
+      final back = HardwareKeyboard.instance.isShiftPressed;
+      final j = back ? i - 1 : i + 1;
+      if (j >= 0 && j < order.length) {
+        _focusCell(order[j].$1, order[j].$2);
+      } else if (!back) {
+        _addRow(_t.rows.length);
+      }
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
+      if (r + 1 < _t.rows.length) {
+        _focusCell(r + 1, c);
+      } else {
+        _change(() => _t.insertRow(_t.rows.length), focus: (r + 1, c));
+      }
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.arrowDown && r + 1 < _t.rows.length) {
+      _focusCell(r + 1, c);
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.arrowUp && r > -1) {
+      _focusCell(r - 1, c);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _addRow(int at) {
+    _change(() => _t.insertRow(at));
+    for (var c = 0; c < _t.cols; c++) {
+      if (!_isBox(at, c)) { _focusCell(at, c); break; }
+    }
+  }
+
+  Future<bool> _confirmReplace(int n) async {
+    if (n == 0) return true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Replace text with a checkbox?'),
+        content: Text(n == 1
+            ? 'This cell has text. It becomes a checked box and the text is removed.'
+            : '$n cells have text. They become checked boxes and the text is removed.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),  child: const Text('Replace')),
+        ],
+      ),
+    );
+    return ok == true && mounted;
+  }
+
+  Future<void> _cellToBox(int r, int c) async {
+    final v = _t.rows[r][c];
+    if (!await _confirmReplace(v.isEmpty ? 0 : 1)) return;
+    _change(() => _t.rows[r][c] = v.isEmpty ? NoteTable.unticked : NoteTable.ticked);
+  }
+
+  Future<void> _colToBoxes(int c) async {
+    if (!await _confirmReplace(_t.textCellsIn(c))) return;
+    _change(() {
+      if (_t.rows.isEmpty) _t.insertRow(0);
+      _t.makeTickColumn(c);
+    });
+  }
+
+  void _insertBoxCol(int at) => _change(() {
+    _t.insertCol(at);
+    if (_t.rows.isEmpty) _t.insertRow(0);
+    _t.makeTickColumn(at);
+  }, focus: (-1, at));
+
+  PopupMenuEntry<String> _item(String v, String label, IconData icon) => PopupMenuItem(
+    value: v,
+    height: 32,
+    child: Row(children: [
+      Icon(icon, size: 15, color: Palette.muted),
+      const SizedBox(width: 10),
+      Text(label, style: const TextStyle(fontSize: 13)),
+    ]),
+  );
+
+  Future<void> _cellMenu(int r, int c, Offset pos) async {
+    final box = _isBox(r, c);
+    final colBoxes = _t.isTickColumn(c);
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final a = await showMenu<String>(
+      context: context,
+      color: Palette.panelHi,
+      position: RelativeRect.fromRect(pos & const Size(1, 1), Offset.zero & overlay.size),
+      items: [
+        if (r >= 0)
+          box ? _item('text', 'Make text cell', Icons.short_text)
+              : _item('box', 'Make checkbox', Icons.check_box_outlined),
+        if (r >= 0) const PopupMenuDivider(),
+        if (r >= 0) _item('above', 'Insert row above', Icons.north),
+        _item('below', 'Insert row below', Icons.south),
+        if (r >= 0) _item('delrow', 'Delete row', Icons.delete_outline),
+        const PopupMenuDivider(),
+        _item('left', 'Insert column left', Icons.west),
+        _item('right', 'Insert column right', Icons.east),
+        _item('boxcol', 'Insert checkbox column right', Icons.check_box_outlined),
+        const PopupMenuDivider(),
+        _alignItem('left',   'Align left',   Icons.format_align_left,   c, box),
+        _alignItem('center', 'Align centre', Icons.format_align_center, c, box),
+        _alignItem('right',  'Align right',  Icons.format_align_right,  c, box),
+        const PopupMenuDivider(),
+        colBoxes ? _item('textcol', 'Make column text', Icons.short_text)
+                 : _item('colbox', 'Make column checkboxes', Icons.checklist),
+        if (_t.cols > 1) _item('delcol', 'Delete column', Icons.delete_outline),
+      ],
+    );
+    if (a == null || !mounted) return;
+    switch (a) {
+      case 'box':     await _cellToBox(r, c);
+      case 'text':    _change(() => _t.rows[r][c] = NoteTable.isTicked(_t.rows[r][c]) ? 'x' : '', focus: (r, c));
+      case 'above':   _addRow(r);
+      case 'below':   _addRow(r + 1);
+      case 'delrow':  _change(() => _t.removeRow(r));
+      case 'left':    _change(() => _t.insertCol(c),     focus: (-1, c));
+      case 'right':   _change(() => _t.insertCol(c + 1), focus: (-1, c + 1));
+      case 'boxcol':  _insertBoxCol(c + 1);
+      case 'colbox':  await _colToBoxes(c);
+      case 'textcol': _change(() => _t.makeTextColumn(c));
+      case 'delcol':  _change(() => _t.removeCol(c));
+      case 'align-left' || 'align-center' || 'align-right':
+        final al = a.substring(6);
+        setState(() => _t.setAlign(c, al));
+        _emit();
+    }
+  }
+
+  PopupMenuEntry<String> _alignItem(String al, String label, IconData icon, int c, bool box) {
+    final cur = _t.alignOf(c).isEmpty ? (box ? 'center' : 'left') : _t.alignOf(c);
+    final on = cur == al;
+    return PopupMenuItem(
+      value: 'align-$al',
+      height: 32,
+      child: Row(children: [
+        Icon(icon, size: 15, color: on ? Palette.accent : Palette.muted),
+        const SizedBox(width: 10),
+        Text(label, style: TextStyle(fontSize: 13, color: on ? Palette.accent : null)),
+      ]),
+    );
+  }
+
+  static const _cellStyle = TextStyle(fontSize: 13, height: 1.4, color: Palette.text);
+
+  Widget _cell(int r, int c) {
+    final Widget inner;
+    if (_isBox(r, c)) {
+      final on = NoteTable.isTicked(_t.rows[r][c]);
+      inner = MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () { setState(() => _t.toggle(r, c)); _emit(); },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            child: Align(
+              alignment: _cellAlignment(_t.alignOf(c), box: true),
+              child: Icon(on ? Icons.check_box : Icons.check_box_outline_blank,
+                  size: 17, color: on ? Palette.accent : Palette.muted),
+            ),
+          ),
+        ),
+      );
+    } else {
+      final count = r < 0 && _t.isTickColumn(c) ? '${_t.tickedCount(c)}/${_t.rows.length}' : null;
+      inner = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        child: Column(
+          crossAxisAlignment: switch (_t.alignOf(c)) {
+            'center' => CrossAxisAlignment.center,
+            'right' => CrossAxisAlignment.end,
+            _ => CrossAxisAlignment.start,
+          },
+          mainAxisSize: MainAxisSize.min,
+          children: [
+          SizedBox(
+            width: double.infinity,
+            child: TextField(
+              controller: _ctrls[r]![c],
+              focusNode: _foci[r]![c],
+              maxLines: null,
+              contextMenuBuilder: null, // right-click opens the table menu instead
+              textAlign: _cellTextAlign(_t.alignOf(c)),
+              inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'[\r\n]'))],
+              spellCheckConfiguration: const SpellCheckConfiguration.disabled(),
+              style: r < 0 ? _cellStyle.copyWith(fontWeight: FontWeight.w600) : _cellStyle,
+              decoration: InputDecoration.collapsed(
+                hintText: r < 0 ? 'Column ${c + 1}' : '',
+                hintStyle: _cellStyle.copyWith(color: Palette.muted.withValues(alpha: 0.6)),
+              ),
+              onChanged: (v) => _setCell(r, c, v),
+            ),
+          ),
+          if (count != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(count, style: const TextStyle(fontSize: 11, color: Palette.muted)),
+            ),
+        ]),
+      );
+    }
+    final cell = Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) {
+        if (e.kind == PointerDeviceKind.mouse && e.buttons & kSecondaryMouseButton != 0) {
+          setState(() => _activeCol = c);
+          _cellMenu(r, c, e.position);
+        }
+      },
+      child: inner,
+    );
+    if (r >= 0) return cell;
+    return Stack(clipBehavior: Clip.none, children: [cell, _resizeHandle(c)]);
+  }
+
+  Widget _hoverButton(String tip, IconData icon, VoidCallback onTap) => Tooltip(
+    message: tip,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Icon(icon, size: 15, color: Palette.muted.withValues(alpha: _hover ? 1 : 0)),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    const side = 56.0; // room for the add-column / delete buttons
+    return LayoutBuilder(builder: (context, cons) {
+      // Unbounded width (e.g. offstage) falls back to the default layout.
+      _avail = cons.hasBoundedWidth ? (cons.maxWidth - side).clamp(0.0, double.infinity) : 0;
+      final fixed = _px != null;
+      final table = Table(
+        border: TableBorder.all(color: Palette.line, borderRadius: BorderRadius.circular(6)),
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        columnWidths: _columnWidths,
+        children: [
+          TableRow(
+            decoration: const BoxDecoration(color: Palette.panelHi),
+            children: [for (var c = 0; c < _t.cols; c++) _cell(-1, c)],
+          ),
+          for (var r = 0; r < _t.rows.length; r++)
+            TableRow(children: [for (var c = 0; c < _t.cols; c++) _cell(r, c)]),
+        ],
+      );
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit:  (_) => setState(() => _hover = false),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (fixed)
+              Flexible(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: table))
+            else
+              Expanded(child: table),
+            const SizedBox(width: 4),
+            Column(mainAxisSize: MainAxisSize.min, children: [
+              PopupMenuButton<String>(
+                tooltip: 'Add column',
+                padding: EdgeInsets.zero,
+                iconSize: 15,
+                constraints: const BoxConstraints(minWidth: 170),
+                color: Palette.panelHi,
+                icon: Icon(Icons.add, color: Palette.muted.withValues(alpha: _hover ? 1 : 0)),
+                onSelected: (a) => a == 'check'
+                    ? _insertBoxCol(_t.cols)
+                    : _change(() => _t.insertCol(_t.cols), focus: (-1, _t.cols)),
+                itemBuilder: (_) => [
+                  _item('text',  'Text column',     Icons.short_text),
+                  _item('check', 'Checkbox column', Icons.check_box_outlined),
+                ],
+              ),
+              _hoverButton('Delete table', Icons.delete_outline, widget.onDelete),
+            ]),
+          ]),
+          Row(children: [
+            _hoverButton('Add row', Icons.add, () => _addRow(_t.rows.length)),
+            if (_hover && _activeCol != null && _activeCol! < _t.cols) ...[
+              const SizedBox(width: 6),
+              for (final (al, icon, tip) in [
+                ('left',   Icons.format_align_left,   'Align column left'),
+                ('center', Icons.format_align_center, 'Align column centre'),
+                ('right',  Icons.format_align_right,  'Align column right'),
+              ])
+                Tooltip(
+                  message: tip,
+                  child: InkWell(
+                    onTap: () => _setAlign(al),
+                    borderRadius: BorderRadius.circular(4),
+                    child: Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: Icon(icon, size: 15,
+                          color: (_t.alignOf(_activeCol!).isEmpty ? 'left' : _t.alignOf(_activeCol!)) == al
+                              ? Palette.accent : Palette.muted),
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 6),
+            ],
+            AnimatedOpacity(
+              opacity: _hover ? 1 : 0,
+              duration: const Duration(milliseconds: 120),
+              child: const Text('Right-click a cell for more, or type [ ] for a checkbox',
+                  style: TextStyle(fontSize: 11, color: Palette.muted)),
+            ),
+          ]),
+        ],
+      ),
+    );
+    });
+  }
+}
+
+// ── checklist block ───────────────────────────────────────────────────────────
+//
+// Stored as markdown task-list lines (- [ ] / - [x]). Enter adds an item,
+// Enter on an empty item leaves the list, Backspace at the start of an item
+// merges it into the one above, Tab / Shift+Tab indent.
+
+// ── link a note folder to a flashcard deck ────────────────────────────────────
+
+class _DeckLinkDialog extends StatefulWidget {
+  const _DeckLinkDialog({required this.folder, required this.decks, required this.current});
+  final String folder;
+  final List<String> decks;
+  final String current;
+
+  @override
+  State<_DeckLinkDialog> createState() => _DeckLinkDialogState();
+}
+
+class _DeckLinkDialogState extends State<_DeckLinkDialog> {
+  late String _deck = widget.current;
+  final _newCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _newCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Deck for "${widget.folder}"'),
+    content: SizedBox(
+      width: 380,
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('New flashcards and keywords from notes in this folder (and its subfolders) go to this deck.',
+            style: TextStyle(fontSize: 12, color: Palette.muted)),
+        const SizedBox(height: 14),
+        DropdownButtonFormField<String>(
+          initialValue: widget.decks.contains(_deck) ? _deck : '',
+          decoration: const InputDecoration(labelText: 'Deck', isDense: true),
+          items: [
+            const DropdownMenuItem(value: '', child: Text('— Not linked —')),
+            for (final d in widget.decks) DropdownMenuItem(value: d, child: Text(d)),
+          ],
+          onChanged: (v) => setState(() { _deck = v ?? ''; _newCtrl.clear(); }),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _newCtrl,
+          decoration: const InputDecoration(labelText: 'Or a new deck', isDense: true),
+          onSubmitted: (_) => _save(),
+        ),
+      ]),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      TextButton(onPressed: _save, child: const Text('Save')),
+    ],
+  );
+
+  void _save() {
+    final typed = _newCtrl.text.trim();
+    Navigator.pop(context, typed.isNotEmpty ? typed : _deck);
+  }
 }

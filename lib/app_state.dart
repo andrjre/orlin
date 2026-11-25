@@ -20,6 +20,7 @@ import 'core/liyals_files.dart';
 import 'core/models.dart';
 import 'core/notes.dart';
 import 'core/relist.dart';
+import 'core/rota.dart';
 import 'core/store.dart';
 import 'core/study.dart';
 import 'core/tasks.dart';
@@ -40,10 +41,7 @@ class AppState extends ChangeNotifier {
   int listedCount = 0;
   String? liyalsNotice;
   String? liyalsError;
-  List<TrackerRow> tracker = [];
   List<TrackerRow> appEntries = [];
-  DateTime? trackerSaved;
-  String? trackerError;
   bool loading = true;
   String? error;
   String? lastImport;
@@ -167,7 +165,19 @@ class AppState extends ChangeNotifier {
 
   Future<void> _syncDeadlineEventTitles() async {
     var dirty = false;
+    var tasksDirty = false;
     for (final t in tasks) {
+      // Done tasks keep no deadline (cleans up ones ticked off before this rule existed).
+      if (t.done && (t.deadline != null || t.deadlineEventId != null)) {
+        final id = t.deadlineEventId ?? 'td_${t.id}';
+        final before = localEvents.length;
+        localEvents.removeWhere((e) => e.id == id);
+        if (localEvents.length != before) dirty = true;
+        t.deadline = null;
+        t.deadlineEventId = null;
+        tasksDirty = true;
+        continue;
+      }
       if (t.deadlineEventId == null) continue;
       final idx = localEvents.indexWhere((e) => e.id == t.deadlineEventId);
       if (idx >= 0 && localEvents[idx].title != t.title) {
@@ -176,6 +186,7 @@ class AppState extends ChangeNotifier {
       }
     }
     if (dirty) await store.saveLocalEvents(localEvents);
+    if (tasksDirty) await store.saveTasks(tasks);
   }
 
   /// Recalculates today's total study minutes from all logged sessions
@@ -209,6 +220,66 @@ class AppState extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------- finances
+
+  // ── workout rota ───────────────────────────────────────────────────────────
+
+  /// The training-day cycle in use (edited copy, or the original plan).
+  List<RotaSession> rota = defaultRota;
+
+  /// Replace the whole cycle (after adding, editing, reordering or removing days).
+  Future<void> saveRota(List<RotaSession> r) async {
+    rota = r.isEmpty ? defaultRota : List.unmodifiable(r);
+    await store.saveRota(rota);
+    notifyListeners();
+  }
+
+  /// Day 1 of the rota. Set to today the first time it's needed, then kept.
+  DateTime get rotaStart {
+    final saved = settings.rotaStart;
+    if (saved != null) return parseYmd(saved);
+    var d = today;
+    if (d.weekday == DateTime.sunday) d = d.add(const Duration(days: 1));
+    settings.rotaStart = ymd(d);
+    store.saveSettings(settings);
+    return d;
+  }
+
+  /// Today's rota session, or null on Sundays.
+  RotaSession? get rotaToday {
+    final i = rotaIndex(rotaStart, today, rota.length);
+    return i == null ? null : rota[i];
+  }
+
+  /// Rota day number (1-8) for [day], or null on Sundays.
+  int? rotaDayNumber(DateTime day) {
+    final i = rotaIndex(rotaStart, day, rota.length);
+    return i == null ? null : i + 1;
+  }
+
+  /// Make today rota day [index] (0-based). No-op on Sundays.
+  Future<void> setRotaToday(int index) async {
+    final cur = rotaIndex(rotaStart, today, rota.length);
+    if (cur == null || cur == index) return;
+    await shiftRota(index - cur);
+  }
+
+  /// Nudge which rota day today is (after a missed or extra session).
+  Future<void> shiftRota(int delta) async {
+    settings.rotaStart = ymd(shiftRotaStart(rotaStart, delta));
+    await store.saveSettings(settings);
+    notifyListeners();
+  }
+
+  /// Mark a "check" machine as seen at the gym, missing, or back to unknown (null).
+  Future<void> setGymKit(String exercise, String? status) async {
+    if (status == null) {
+      settings.gymKit.remove(exercise);
+    } else {
+      settings.gymKit[exercise] = status;
+    }
+    await store.saveSettings(settings);
+    notifyListeners();
+  }
 
   Future<void> setCexHourlyRate(double rate) async {
     settings.cexHourlyRate = rate;
@@ -386,6 +457,7 @@ class AppState extends ChangeNotifier {
       notes = await store.loadNotes();
       keywords = await store.loadKeywords();
       localEvents = await store.loadLocalEvents();
+      rota = await store.loadRota() ?? defaultRota;
       _habitOrder = await store.loadHabitOrder();
       _taskOrder  = await store.loadTaskOrder();
       ankiCards = await store.loadFlashcards();
@@ -434,6 +506,7 @@ class AppState extends ChangeNotifier {
       notes = await store.loadNotes();
       keywords = await store.loadKeywords();
       localEvents = await store.loadLocalEvents();
+      rota = await store.loadRota() ?? defaultRota;
       _habitOrder = await store.loadHabitOrder();
       _taskOrder  = await store.loadTaskOrder();
       ankiCards = await store.loadFlashcards();
@@ -667,6 +740,12 @@ class AppState extends ChangeNotifier {
 
   Future<void> toggleTask(Task t) async {
     t.doneOn = t.done ? null : todayKey;
+    if (t.done) {
+      // A finished task no longer has a deadline: drop it and its calendar/Focus event.
+      if (t.deadlineEventId != null) await deleteLocalEvent(t.deadlineEventId!);
+      t.deadlineEventId = null;
+      t.deadline = null;
+    }
     await store.saveTasks(tasks);
     notifyListeners();
   }
@@ -818,10 +897,10 @@ class AppState extends ChangeNotifier {
 
   // ---------------------------------------------------------------- liyals
 
-  /// Rescans item folders and re-reads the tracker (the tracker is never written).
+  /// Rescans item folders. (Reselling rows live in data/reselling.json; the old
+  /// Excel tracker was migrated on 25 Nov 2026 and is no longer read.)
   Future<void> refreshLiyals() async {
     await _scanFolders();
-    await _readTracker();
     await _addRelistTasks();
     notifyListeners();
   }
@@ -856,22 +935,6 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> _readTracker() async {
-    try {
-      final f = liyals.tracker;
-      if (await f.exists()) {
-        tracker = await readTracker(f.path);
-        trackerSaved = await f.lastModified();
-        trackerError = null;
-      } else {
-        trackerError = 'Tracker not found at ${f.path}';
-      }
-    } catch (e) {
-      // Usually Excel mid-save; keep showing the last good read.
-      if (tracker.isEmpty) trackerError = 'Could not read the tracker: $e';
-    }
-  }
-
   String _folderSignature() => liyalsItems
       .map((i) => '${i.stage.index}:${i.name}:${i.raw.length}:${i.editedPhotos.length}:${i.listingFile != null}')
       .join('|');
@@ -882,7 +945,7 @@ class AppState extends ChangeNotifier {
   }
 
   /// Tracker row that looks like this item (brand + colour in the name). A hint only.
-  TrackerRow? trackerMatch(LiyalsItem i) => matchFolder(i.name, tracker);
+  TrackerRow? trackerMatch(LiyalsItem i) => matchFolder(i.name, appEntries);
 
   Future<void> addResellingEntry(TrackerRow row) async {
     appEntries.insert(0, row);
@@ -890,14 +953,9 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// All rows for display: appEntries shadow Excel rows with the same name,
-  /// sorted by putUp descending (most recently listed first).
+  /// All reselling rows, by status then most recently put up first.
   List<TrackerRow> get allReselling {
-    final appNames = {for (final r in appEntries) r.name};
-    final merged = [
-      ...tracker.where((r) => !appNames.contains(r.name)),
-      ...appEntries,
-    ];
+    final merged = [...appEntries];
     const order = ['bought', 'drafted', 'put up', 'need 2 ship', 'shipped', 'delivered', 'saving'];
     int rank(TrackerRow r) {
       final idx = order.indexOf(r.status.toLowerCase());
@@ -938,7 +996,7 @@ class AppState extends ChangeNotifier {
     // Force sheetRow=0 so it's always treated as app-managed after promotion.
     // Use copyWith instead of fromJson(toJson()) to preserve in-memory picture bytes.
     final promoted = updated.copyWith(sheetRow: 0);
-    final idx = appEntries.indexWhere((r) => r.name == promoted.name);
+    final idx = appEntries.indexWhere((r) => r.id == promoted.id);
     if (idx >= 0) {
       appEntries[idx] = promoted;
     } else {
@@ -948,22 +1006,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> deleteResellingEntry(String name, DateTime? putUp) async {
-    appEntries.removeWhere((r) => r.name == name && r.putUp == putUp);
+  Future<void> deleteResellingEntry(String id) async {
+    appEntries.removeWhere((r) => r.id == id);
     await store.saveReselling(appEntries.map((r) => r.toJson()).toList());
     notifyListeners();
-  }
-
-  /// Imports all Excel tracker rows into appEntries (skips duplicates by name).
-  Future<int> importTrackerToApp() async {
-    final existing = {for (final r in appEntries) r.name};
-    final toImport = tracker.where((r) => !existing.contains(r.name)).toList();
-    for (final r in toImport) {
-      appEntries.add(TrackerRow.fromJson(r.toJson()));
-    }
-    await store.saveReselling(appEntries.map((r) => r.toJson()).toList());
-    notifyListeners();
-    return toImport.length;
   }
 
   /// Moves an item's folder between toEdit / edited / listed.
@@ -1064,8 +1110,7 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Every 15s: pick up folder changes (new photos, finished edits) and
-  /// re-read the tracker if it has been saved since the last read.
+  /// Every 15s: pick up folder changes (new photos, finished edits).
   void _watchLiyals() {
     _liyalsTimer?.cancel();
     _liyalsTimer = Timer.periodic(const Duration(seconds: 15), (_) async {
@@ -1074,14 +1119,6 @@ class AppState extends ChangeNotifier {
         final notice = liyalsNotice;
         await _scanFolders();
         var changed = before != _folderSignature() || notice != liyalsNotice;
-        final f = liyals.tracker;
-        if (await f.exists()) {
-          final m = await f.lastModified();
-          if (trackerSaved == null || m != trackerSaved) {
-            await _readTracker();
-            changed = true;
-          }
-        }
         if (await _addRelistTasks()) changed = true;
         if (changed) notifyListeners();
       } catch (_) {}
@@ -1139,9 +1176,68 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Deck linked to [folder], or to its nearest parent folder; '' if none.
+  String deckForFolder(String folder) {
+    var f = folder;
+    while (f.isNotEmpty) {
+      final d = settings.folderDecks[f];
+      if (d != null && d.isNotEmpty) return d;
+      final i = f.lastIndexOf('/');
+      f = i < 0 ? '' : f.substring(0, i);
+    }
+    return '';
+  }
+
+  /// Every deck name in use: created decks plus decks cards point at.
+  List<String> get allDecks => ({
+        ...flashcardDecks,
+        ...ankiCards.map((c) => c.deck).where((d) => d.isNotEmpty),
+      }.toList()..sort());
+
+  /// Deck a new card from a note in [folder] should start in: the folder's
+  /// link if that deck exists, else a deck named like the folder or one of
+  /// its parents. '' when nothing fits.
+  String defaultDeckForFolder(String folder) {
+    final decks = allDecks;
+    final linked = deckForFolder(folder);
+    if (linked.isNotEmpty && decks.contains(linked)) return linked;
+    String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+    var f = folder;
+    while (f.isNotEmpty) {
+      final name = norm(f.split('/').last);
+      for (final d in decks) {
+        if (norm(d) == name) return d;
+      }
+      for (final d in decks) {
+        final nd = norm(d);
+        if (nd.length >= 4 && name.length >= 4 && (nd.contains(name) || name.contains(nd))) return d;
+      }
+      final i = f.lastIndexOf('/');
+      f = i < 0 ? '' : f.substring(0, i);
+    }
+    return '';
+  }
+
+  /// Links [folder] to [deck]; an empty deck removes the link.
+  Future<void> linkFolderDeck(String folder, String deck) async {
+    final d = deck.trim();
+    if (d.isEmpty) {
+      settings.folderDecks.remove(folder);
+    } else {
+      settings.folderDecks[folder] = d;
+      if (!flashcardDecks.contains(d)) {
+        flashcardDecks = ([...flashcardDecks, d]..sort());
+        await store.saveFlashcardDecks(flashcardDecks);
+      }
+    }
+    await store.saveSettings(settings);
+    notifyListeners();
+  }
+
   Future<void> deleteFolder(String path) async {
     // Remove this folder and all subfolders from the explicit list
     settings.extraFolders.removeWhere((f) => f == path || f.startsWith('$path/'));
+    settings.folderDecks.removeWhere((f, _) => f == path || f.startsWith('$path/'));
     // Move notes in this folder or any subfolder to root
     for (final n in notes) {
       if (n.folder == path || n.folder.startsWith('$path/')) {
@@ -1161,6 +1257,38 @@ class AppState extends ChangeNotifier {
     final fromName = from.split('/').last;
     final newPath = newParent.isEmpty ? fromName : '$newParent/$fromName';
     if (newPath == from) return;
+    await _renameFolderPath(from, newPath);
+  }
+
+  /// All folder paths in use (explicit folders and folders holding notes).
+  Set<String> get allFolderPaths {
+    final out = <String>{...settings.extraFolders};
+    for (final n in notes) {
+      var f = n.folder;
+      while (f.isNotEmpty) {
+        out.add(f);
+        final i = f.lastIndexOf('/');
+        f = i < 0 ? '' : f.substring(0, i);
+      }
+    }
+    return out;
+  }
+
+  /// Renames the last part of [path]. Returns an error message, or null on success.
+  Future<String?> renameFolder(String path, String newName) async {
+    final name = newName.trim();
+    if (name.isEmpty) return 'Name can\'t be empty.';
+    if (name.contains('/')) return 'Name can\'t contain "/".';
+    final i = path.lastIndexOf('/');
+    final newPath = i < 0 ? name : '${path.substring(0, i)}/$name';
+    if (newPath == path) return null;
+    if (allFolderPaths.contains(newPath)) return 'A folder called "$name" already exists here.';
+    await _renameFolderPath(path, newPath);
+    return null;
+  }
+
+  /// Moves folder [from] and everything under it to [newPath].
+  Future<void> _renameFolderPath(String from, String newPath) async {
 
     // Rename in extraFolders (all descendants too)
     final updated = <String>[];
@@ -1176,6 +1304,17 @@ class AppState extends ChangeNotifier {
     settings.extraFolders
       ..clear()
       ..addAll(updated);
+
+    // Deck links follow the folder.
+    final links = Map<String, String>.of(settings.folderDecks);
+    settings.folderDecks.clear();
+    for (final e in links.entries) {
+      final f = e.key;
+      final moved = f == from
+          ? newPath
+          : f.startsWith('$from/') ? '$newPath/${f.substring(from.length + 1)}' : f;
+      settings.folderDecks[moved] = e.value;
+    }
 
     // Update notes
     for (final n in notes) {
@@ -1228,15 +1367,19 @@ class AppState extends ChangeNotifier {
       noteId: noteId,
       noteTitle: noteTitle,
     );
+    // Keywords from a note in a linked folder go to that folder's deck.
+    final note = notes.where((n) => n.id == noteId).firstOrNull;
+    if (note != null) k.deck = defaultDeckForFolder(note.folder);
     keywords.add(k);
     await store.saveKeywords(keywords);
     notifyListeners();
     return k;
   }
 
-  Future<void> setDefinition(Keyword k, String definition, {String? deck}) async {
+  Future<void> setDefinition(Keyword k, String definition, {String? deck, String? front}) async {
     k.definition = definition.trim().isEmpty ? null : definition.trim();
     if (deck != null) k.deck = deck;
+    if (front != null) k.front = front.trim().isEmpty || front.trim() == k.word ? null : front.trim();
     await store.saveKeywords(keywords);
     // Keep ankiCards in sync: add/update/remove the keyword-sourced card.
     final cardId = 'kw_${k.id}';
@@ -1245,9 +1388,10 @@ class AppState extends ChangeNotifier {
       if (idx >= 0) {
         ankiCards[idx].back = k.definition!;
         ankiCards[idx].deck = k.deck;
+        ankiCards[idx].front = k.cardFront;
       } else {
         ankiCards.add(Flashcard(
-          id: cardId, front: k.word, back: k.definition!,
+          id: cardId, front: k.cardFront, back: k.definition!,
           source: 'keyword', deck: k.deck,
           tags: k.noteTitle != null ? ['note:${k.noteTitle}'] : [],
         ));
@@ -1279,7 +1423,7 @@ class AppState extends ChangeNotifier {
   List<Flashcard> get allStudyCards {
     final kCards = flashcards.map((k) => Flashcard(
           id: 'kw_${k.id}',
-          front: k.word,
+          front: k.cardFront,
           back: k.definition!,
           source: 'keyword',
         )).toList();
@@ -1395,6 +1539,17 @@ class AppState extends ChangeNotifier {
     card.back = back;
     card.tags = tags;
     if (deck != null) card.deck = deck;
+    // A keyword card edited in Cards keeps its keyword in step; the word in
+    // the note is never changed.
+    if (card.id.startsWith('kw_')) {
+      final k = keywords.where((k) => 'kw_${k.id}' == card.id).firstOrNull;
+      if (k != null) {
+        k.front = front.trim() == k.word ? null : front.trim();
+        k.definition = back.trim().isEmpty ? k.definition : back.trim();
+        k.deck = card.deck;
+        await store.saveKeywords(keywords);
+      }
+    }
     await store.saveFlashcards(ankiCards);
     notifyListeners();
   }
@@ -1463,6 +1618,12 @@ class AppState extends ChangeNotifier {
     for (final c in ankiCards.where((c) => c.deck == name)) {
       c.deck = '';
     }
+    for (final k in keywords.where((k) => k.deck == name)) {
+      k.deck = '';
+    }
+    settings.folderDecks.removeWhere((_, d) => d == name);
+    await store.saveKeywords(keywords);
+    await store.saveSettings(settings);
     flashcardDecks.remove(name);
     await store.saveFlashcardDecks(flashcardDecks);
     await store.saveFlashcards(ankiCards);
@@ -1475,6 +1636,13 @@ class AppState extends ChangeNotifier {
     for (final c in ankiCards.where((c) => c.deck == oldName)) {
       c.deck = trimmed;
     }
+    // Keywords and folder links follow the new name.
+    for (final k in keywords.where((k) => k.deck == oldName)) {
+      k.deck = trimmed;
+    }
+    settings.folderDecks.updateAll((_, d) => d == oldName ? trimmed : d);
+    await store.saveKeywords(keywords);
+    await store.saveSettings(settings);
     final idx = flashcardDecks.indexOf(oldName);
     if (idx >= 0) flashcardDecks[idx] = trimmed;
     flashcardDecks.sort();
@@ -1488,7 +1656,10 @@ class AppState extends ChangeNotifier {
   /// All calendar events: iCal feeds + locally-created events.
   List<CalendarEvent> get allEvents => [
         ...calendarEvents,
-        for (final e in localEvents) e.toCalendarEvent(),
+        // Repeating events are expanded from 120 days back to a year ahead.
+        for (final e in localEvents)
+          ...e.occurrences(DateTime.now().subtract(const Duration(days: 120)),
+              DateTime.now().add(const Duration(days: 366))),
       ];
 
   Future<void> createLocalEvent(LocalEvent e) async {
@@ -1504,6 +1675,26 @@ class AppState extends ChangeNotifier {
     } else {
       localEvents.add(e);
     }
+    await store.saveLocalEvents(localEvents);
+    notifyListeners();
+  }
+
+  /// Drop one occurrence of a repeating event (uid "<id>@<yyyy-mm-dd>").
+  Future<void> skipOccurrence(String uid) async {
+    final at = uid.indexOf('@');
+    if (at < 0) return;
+    final e = localEvents.where((x) => x.id == uid.substring(0, at)).firstOrNull;
+    if (e == null) return;
+    e.skipDates.add(uid.substring(at + 1));
+    await store.saveLocalEvents(localEvents);
+    notifyListeners();
+  }
+
+  /// Tick or untick a repeating event for the day [dayKey] (yyyy-mm-dd).
+  Future<void> toggleLocalEventDone(String id, String dayKey) async {
+    final e = localEvents.where((x) => x.id == id).firstOrNull;
+    if (e == null) return;
+    if (!e.doneDates.remove(dayKey)) e.doneDates.add(dayKey);
     await store.saveLocalEvents(localEvents);
     notifyListeners();
   }

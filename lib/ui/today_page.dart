@@ -7,8 +7,10 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../core/calendar.dart';
 import '../core/habit_stats.dart';
+import '../core/local_event.dart';
 import '../core/models.dart';
 import '../core/study.dart';
+import '../core/rota.dart';
 import '../core/suggest.dart';
 import '../core/tasks.dart';
 import 'theme.dart';
@@ -616,6 +618,9 @@ class _HabitTile extends StatelessWidget {
     final e = state.entryOn(h, dateKey);
     final done = isDone(h, e);
     final value = e?.value ?? 0;
+    // Colour strength: full when the goal is met, lighter for partial progress.
+    final full = completion(h, e) >= 1;
+    final tone = completionStrength(completion(h, e));
     final streak = currentStreak(h, state.today);
     final hasGoal = h.kind == HabitKind.count || h.kind == HabitKind.time;
     final g = h.goal;
@@ -637,12 +642,12 @@ class _HabitTile extends StatelessWidget {
           curve: Curves.easeOut,
           padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
           decoration: BoxDecoration(
-            color: done ? color.withValues(alpha: 0.08) : Palette.panel,
+            color: tone > 0 ? Color.alphaBlend(color.withValues(alpha: 0.08 * tone), Palette.panel) : Palette.panel,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: done ? color.withValues(alpha: 0.55) : Palette.line,
+              color: tone > 0 ? Color.lerp(Palette.line, color.withValues(alpha: 0.55), tone)! : Palette.line,
             ),
-            boxShadow: done ? [BoxShadow(color: color.withValues(alpha: 0.14), blurRadius: 10)] : const [],
+            boxShadow: full ? [BoxShadow(color: color.withValues(alpha: 0.14), blurRadius: 10)] : const [],
           ),
           child: Row(
             children: [
@@ -662,13 +667,13 @@ class _HabitTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(h.name.trim(),
+                    WordText(h.name.trim(),
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: done ? Palette.text : Palette.text.withValues(alpha: 0.9))),
-                    Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: done ? color : Palette.muted)),
+                    WordText(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: done ? color : Palette.muted)),
                     if (g != null && g > 0) ...[
                       const SizedBox(height: 5),
                       ClipRRect(
@@ -769,7 +774,6 @@ Future<double?> _askValue(BuildContext context, Habit h, double? current) {
 
 class _TaskTile extends StatelessWidget {
   const _TaskTile({
-    super.key,
     required this.task,
     required this.state,
     this.allTags = const [],
@@ -1235,47 +1239,49 @@ class _GymCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final plan = nextGym(state.gym, state.today);
-    const red = Palette.accent;
+    final session = state.rotaToday;
     final inactive = plan.lastDate != null && (plan.daysSince ?? 0) >= 5;
     const warningOrange = Color(0xFFFF8C00);
+    final items = session == null ? const <RotaItem>[] : rotaItems(session, state.gym, state.settings.gymKit);
     return GlowPanel(
-      glow: inactive ? warningOrange : red,
+      glow: inactive ? warningOrange : Palette.accent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionTitle('Next gym session'),
-          if (plan.lastDate == null)
-            const Text('Log a session with weights to get targets.', style: TextStyle(color: Palette.muted))
+          SectionTitle(session == null ? 'Rest day' : "Today's workout"),
+          if (inactive)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: WordText(
+                '${plan.daysSince} days since last session — time to go!',
+                style: const TextStyle(fontSize: 12, color: warningOrange, fontWeight: FontWeight.w600),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          if (session == null)
+            const Text('Sunday off. Back to the rota tomorrow.', style: TextStyle(color: Palette.muted))
           else ...[
-            if (inactive)
+            Text('${session.label}  ·  Day ${state.rotaDayNumber(state.today)} of ${state.rota.length}',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 10),
+            for (final it in items)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  '${plan.daysSince} days since last session — time to go!',
-                  style: const TextStyle(fontSize: 12, color: warningOrange, fontWeight: FontWeight.w600),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            Text(
-              'Last: ${prettyDate(plan.lastDate!)}'
-              '${plan.daysSince == 0 ? ' (today)' : plan.daysSince == 1 ? ' (yesterday)' : ' (${plan.daysSince} days ago)'}',
-              style: const TextStyle(fontSize: 12, color: Palette.muted),
-            ),
-            const SizedBox(height: 12),
-            for (final t in plan.targets)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: Text(t.name, style: const TextStyle(fontSize: 13))),
-                    Text(t.target, style: const TextStyle(fontSize: 13, color: red, fontWeight: FontWeight.w600)),
+                    Expanded(child: Text(it.name, style: const TextStyle(fontSize: 13))),
+                    Text(
+                      it.target != null ? '${fmtNum(it.target!)} ${it.unit}' : it.ex.scheme,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: it.target != null ? Palette.accent : Palette.muted,
+                        fontWeight: it.target != null ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
                   ],
                 ),
               ),
-            const SizedBox(height: 4),
-            const Text('Add 5 lbs once every set hits 10 reps; otherwise repeat the weight.',
-                style: TextStyle(fontSize: 11, color: Palette.muted)),
           ],
         ],
       ),
@@ -1342,15 +1348,19 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
   }
 
   // ---- quick stats from sessions list ----
-  String _weekTotal() {
-    final cutoff = DateTime.now().toUtc().subtract(const Duration(days: 7));
-    final mins = s.studySessions
-        .where((e) => e.start.isAfter(cutoff))
-        .fold(0, (sum, e) => sum + e.minutes);
-    if (mins == 0) return '0 min';
-    if (mins < 60) return '$mins min';
-    return '${mins ~/ 60}h ${mins % 60}m';
+  /// Saved minutes since [fromUtc], plus the session on the clock now.
+  int _minsSince(DateTime fromUtc) =>
+      s.studySessions.where((e) => !e.start.isBefore(fromUtc)).fold(0, (sum, e) => sum + e.minutes) +
+      _seconds ~/ 60;
+
+  static String _hm(int mins) => '${mins ~/ 60}h ${mins % 60}m';
+
+  String _todayTotal() {
+    final n = DateTime.now();
+    return _hm(_minsSince(DateTime(n.year, n.month, n.day).toUtc()));
   }
+
+  String _weekTotal() => _hm(_minsSince(weekStartUtc()));
 
   @override
   Widget build(BuildContext context) {
@@ -1439,7 +1449,7 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
       ],
       Row(children: [
         Text(
-          '${s.studySessions.length} session${s.studySessions.length == 1 ? '' : 's'} · ${_weekTotal()} this week',
+          '${_todayTotal()} today · ${_weekTotal()} this week',
           style: const TextStyle(fontSize: 11, color: Palette.muted),
         ),
       ]),
@@ -1568,11 +1578,11 @@ class _StudyStatsDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final now = DateTime.now().toUtc();
     final todayStr = ymd(now);
-    final weekAgo  = now.subtract(const Duration(days: 7));
+    final monday   = weekStartUtc();
     final monthAgo = now.subtract(const Duration(days: 30));
 
     final todayMins  = _sumMins(state.studySessions.where((e) => ymd(e.start) == todayStr));
-    final weekMins   = _sumMins(state.studySessions.where((e) => e.start.isAfter(weekAgo)));
+    final weekMins   = _sumMins(state.studySessions.where((e) => !e.start.isBefore(monday)));
     final monthMins  = _sumMins(state.studySessions.where((e) => e.start.isAfter(monthAgo)));
     final totalMins  = _sumMins(state.studySessions);
 
@@ -1599,7 +1609,7 @@ class _StudyStatsDialog extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
             child: Row(children: [
               _StatTile('Today',    _fmtDuration(todayMins)),
-              _StatTile('7 days',   _fmtDuration(weekMins)),
+              _StatTile('This week', _fmtDuration(weekMins)),
               _StatTile('30 days',  _fmtDuration(monthMins)),
               _StatTile('All time', _fmtDuration(totalMins)),
             ]),
@@ -1915,11 +1925,11 @@ class _WeeklyHabitsCard extends StatelessWidget {
     final days = List.generate(7, (i) => DateTime(now.year, now.month, now.day - 6 + i));
 
     // Build per-habit completion dots for the last 7 days
-    final rows = <({Habit h, int done, List<bool> dots})>[];
+    final rows = <({Habit h, int done, List<double> dots})>[];
     for (final h in habits) {
       if (h.quit) continue;
-      final dots = days.map((d) => doneOn(h, d)).toList();
-      final done = dots.where((v) => v).length;
+      final dots = days.map((d) => completionStrength(completion(h, h.entries[ymd(d)]))).toList();
+      final done = dots.where((v) => v >= 1).length;
       rows.add((h: h, done: done, dots: dots));
     }
     if (rows.isEmpty) return const SizedBox.shrink();
@@ -1933,7 +1943,7 @@ class _WeeklyHabitsCard extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 8),
             child: Row(children: [
               Expanded(
-                child: Text(row.h.emoji.isNotEmpty ? '${row.h.emoji} ${row.h.name}' : row.h.name,
+                child: WordText(row.h.emoji.isNotEmpty ? '${row.h.emoji} ${row.h.name}' : row.h.name,
                     maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12)),
               ),
@@ -1945,8 +1955,8 @@ class _WeeklyHabitsCard extends StatelessWidget {
                     margin: const EdgeInsets.only(left: 3),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: d
-                          ? Color(row.h.color).withValues(alpha: 0.85)
+                      color: d > 0
+                          ? Color.lerp(Palette.line, Color(row.h.color).withValues(alpha: 0.85), d)
                           : Palette.line,
                     ),
                   ),
@@ -2076,13 +2086,13 @@ class _EventsCard extends StatelessWidget {
     // deadline color lookup
     Color _dlColor(CalendarEvent e) {
       if (e.calendarId != 'local') return const Color(0xFFE25C5C);
-      final l = state.localEvents.where((x) => x.id == e.uid).firstOrNull;
+      final l = state.localEvents.where((x) => x.id == localIdOf(e.uid)).firstOrNull;
       return l?.color != null ? Color(l!.color!) : const Color(0xFFE25C5C);
     }
 
     Widget _eventRow(CalendarEvent e, {bool dim = false}) {
       final isDeadline = e.calendarId == 'local' &&
-          (state.localEvents.where((x) => x.id == e.uid).firstOrNull?.isDeadline ?? false);
+          (state.localEvents.where((x) => x.id == localIdOf(e.uid)).firstOrNull?.isDeadline ?? false);
       final color = isDeadline ? _dlColor(e) : Palette.accent;
       final timeStr = e.allDay
           ? (isDeadline ? 'deadline' : 'all-day')
@@ -2103,7 +2113,7 @@ class _EventsCard extends StatelessWidget {
                 style: TextStyle(fontSize: 10,
                     color: dim ? Palette.muted.withValues(alpha: 0.6) : Palette.muted)),
           ),
-          Expanded(child: Text(
+          Expanded(child: WordText(
             e.title.startsWith('⚑ ') ? e.title.substring(2) : e.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -2324,14 +2334,39 @@ class _FocusPanel extends StatelessWidget {
       final ts = b.tier - a.tier;
       return ts != 0 ? ts : b.priority - a.priority;
     });
-    return items.take(5).toList();
+
+    // Repeating calendar events due today (e.g. "Check weight"). These sit
+    // outside the 5-item cap so they always show until ticked off.
+    final routine = <_FocusData>[];
+    final due = s.localEvents.where((e) =>
+        e.repeats && e.occursOn(today) && !e.doneDates.contains(todayKey)).toList()
+      ..sort((a, b) {
+        final at = a.start.toLocal(), bt = b.start.toLocal();
+        return (at.hour * 60 + at.minute).compareTo(bt.hour * 60 + bt.minute);
+      });
+    for (final e in due) {
+      final st = e.start.toLocal();
+      final timed = e.hasTime;
+      final passed = timed && (now.hour * 60 + now.minute) >= st.hour * 60 + st.minute;
+      final hhmm = '${st.hour.toString().padLeft(2, '0')}:${st.minute.toString().padLeft(2, '0')}';
+      routine.add(_FocusData(
+        icon: Icons.repeat,
+        text: timed ? '${e.title} · $hhmm' : e.title,
+        priority: 0,
+        tier: passed ? 3 : 2,
+        onDone: () => s.toggleLocalEventDone(e.id, todayKey),
+      ));
+    }
+    return [...routine, ...items.take(5)];
   }
 }
 
 class _FocusData {
   const _FocusData({required this.icon, required this.text, required this.priority,
-      this.tier = 1});
+      this.tier = 1, this.onDone});
   final IconData icon;
+  /// Set for items that can be ticked off from the Focus panel.
+  final VoidCallback? onDone;
   final String text;
   final int priority;
   /// 4 = red, 3 = orange, 2 = yellow, 1 = green
@@ -2369,6 +2404,18 @@ class _FocusRow extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(child: Text(item.text,
             style: const TextStyle(fontSize: 13, color: Palette.text))),
+        if (item.onDone != null)
+          Tooltip(
+            message: 'Done for today',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: item.onDone,
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: Icon(Icons.check_circle_outline, size: 18, color: c),
+              ),
+            ),
+          ),
       ]),
     );
   }

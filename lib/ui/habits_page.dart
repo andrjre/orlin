@@ -131,7 +131,7 @@ class HabitCard extends StatelessWidget {
                 Text(habit.emoji, style: const TextStyle(fontSize: 18)),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(habit.name.trim(),
+                  child: WordText(habit.name.trim(),
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Palette.text)),
                 ),

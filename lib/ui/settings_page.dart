@@ -149,7 +149,7 @@ class _CalendarFeedRowState extends State<_CalendarFeedRow> {
               Text(widget.feed.name,
                   style: const TextStyle(
                       fontSize: 13, fontWeight: FontWeight.w600)),
-              Text(
+              WordText(
                 widget.feed.url,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

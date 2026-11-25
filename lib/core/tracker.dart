@@ -17,8 +17,14 @@ class PictureRef {
 /// Read-only view of liyals Tracker.xlsm (Sheet1). The file is ~100MB of
 /// in-cell pictures, so only the small XML parts are pulled out of the zip
 /// (pictures are read one at a time on demand); nothing is ever written back.
+var _idSeq = 0;
+
+/// A new unique row id (time-based, with a counter for rows made in the same microsecond).
+String newRowId() => '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${(_idSeq++).toRadixString(36)}';
+
 class TrackerRow {
   TrackerRow({
+    String? id,
     required this.sheetRow,
     required this.name,
     required this.status,
@@ -30,7 +36,11 @@ class TrackerRow {
     this.platform = '',
     this.picture,
     this.picturePath,
-  });
+  }) : id = id ?? newRowId();
+
+  /// Stable identity. Names repeat (three "True Religion Black Zip-up"s), so
+  /// edits and deletes go by this, never by name.
+  final String id;
 
   /// Row number in the sheet (2 = first data row).
   final int sheetRow;
@@ -71,6 +81,7 @@ class TrackerRow {
     double? bought, double? price, double? profit, String? platform,
     Object? picturePath = _sentinel,
   }) => TrackerRow(
+    id: id,
     sheetRow: sheetRow ?? this.sheetRow,
     name: name ?? this.name,
     status: status ?? this.status,
@@ -85,6 +96,7 @@ class TrackerRow {
   );
 
   Map<String, dynamic> toJson() => {
+    'id': id,
     'name': name,
     'status': status,
     if (putUp != null) 'putUp': putUp!.toIso8601String(),
@@ -111,6 +123,7 @@ class TrackerRow {
   );
 
   factory TrackerRow.fromJson(Map<String, dynamic> j) => TrackerRow(
+    id: j['id'] as String?,
     sheetRow: 0,
     name: j['name'] as String? ?? '',
     status: j['status'] as String? ?? 'Put Up',

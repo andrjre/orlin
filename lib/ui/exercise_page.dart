@@ -9,6 +9,8 @@ import '../app_state.dart';
 import '../core/calories.dart';
 import '../core/gym.dart';
 import '../core/models.dart';
+import '../core/rota.dart';
+import 'rota_editor.dart';
 import '../core/suggest.dart';
 import '../core/weight.dart';
 import 'charts.dart';
@@ -56,7 +58,7 @@ class _ExercisePageState extends State<ExercisePage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 24, 24, 40),
             children: [
-              _NextSession(plan: plan, onLog: () => _log(context, plan)),
+              _RotaCard(state: s, lastDate: plan.lastDate, daysSince: plan.daysSince),
               if (sel != null) ...[
                 const SizedBox(height: 20),
                 _Progress(
@@ -94,13 +96,6 @@ class _ExercisePageState extends State<ExercisePage> {
     );
   }
 
-  Future<void> _log(BuildContext context, GymPlan plan) async {
-    final session = await showDialog<GymSession>(
-      context: context,
-      builder: (_) => LogSessionDialog(state: widget.state, plan: plan),
-    );
-    if (session != null) await widget.state.addSession(session);
-  }
 }
 
 String _ago(int? days) => switch (days) {
@@ -110,77 +105,246 @@ String _ago(int? days) => switch (days) {
   _ => '$days days ago',
 };
 
-class _NextSession extends StatelessWidget {
-  const _NextSession({required this.plan, required this.onLog});
+/// Today's session from the workout rota (core/rota.dart), laid out as a table:
+/// exercise, sets x reps, last time, today's target.
+class _RotaCard extends StatelessWidget {
+  const _RotaCard({required this.state, required this.lastDate, required this.daysSince});
 
-  final GymPlan plan;
-  final VoidCallback onLog;
+  final AppState state;
+  final DateTime? lastDate;
+  final int? daysSince;
+
+  static const _dim = TextStyle(fontSize: 12, color: Palette.muted);
+
+  Future<void> _log(BuildContext context, RotaSession session, List<RotaItem> items) async {
+    final logged = await showDialog<GymSession>(
+      context: context,
+      builder: (_) => LogSessionDialog(
+        state: state,
+        plan: GymPlan(null, null, '', const []),
+        title: session.label,
+        prefill: [
+          for (final i in items)
+            if (!i.ex.optional) (i.name, i.target, i.ex.setsReps.$1, i.ex.setsReps.$2),
+        ],
+      ),
+    );
+    if (logged != null) await state.addSession(logged);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final today = state.today;
+    final session = state.rotaToday;
+    final dayNo = state.rotaDayNumber(today);
+    // Next training day (skips Sunday).
+    var nd = today.add(const Duration(days: 1));
+    if (nd.weekday == DateTime.sunday) nd = nd.add(const Duration(days: 1));
+    final nextNo = state.rotaDayNumber(nd)!;
+    final next = state.rota[nextNo - 1];
+
+    final header = Row(children: [
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(session == null ? 'Rest day' : session.label,
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(
+            [
+              if (dayNo != null) 'Day $dayNo of ${state.rota.length}',
+              if (lastDate != null) 'last trained ${_ago(daysSince)}',
+            ].join('  ·  '),
+            style: const TextStyle(fontSize: 13, color: Palette.muted),
+          ),
+        ]),
+      ),
+      if (session != null) ...[
+        IconButton(
+          icon: const Icon(Icons.chevron_left, size: 20),
+          color: Palette.muted,
+          onPressed: () => state.shiftRota(-1),
+        ),
+        IconButton(
+          icon: const Icon(Icons.chevron_right, size: 20),
+          color: Palette.muted,
+          onPressed: () => state.shiftRota(1),
+        ),
+        const SizedBox(width: 6),
+      ],
+      Builder(builder: (context) => IconButton(
+        tooltip: 'Add a training day of your own',
+        icon: const Icon(Icons.add, size: 20),
+        color: Palette.muted,
+        onPressed: () => showRotaEditor(context, state, addNew: true),
+      )),
+      Builder(builder: (context) => IconButton(
+        tooltip: 'Edit training days',
+        icon: const Icon(Icons.edit_note, size: 20),
+        color: Palette.muted,
+        onPressed: () => showRotaEditor(context, state),
+      )),
+      const SizedBox(width: 6),
+      if (session != null)
+        Builder(builder: (context) {
+          final items = rotaItems(session, state.gym, state.settings.gymKit);
+          return FilledButton.icon(
+            onPressed: () => _log(context, session, items),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Log session'),
+          );
+        }),
+    ]);
+
+    if (session == null) {
+      return GlowPanel(
+        padding: const EdgeInsets.all(22),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          header,
+          const SizedBox(height: 10),
+          Text('Sunday off. Tomorrow: Day $nextNo, ${next.label}.', style: _dim),
+        ]),
+      );
+    }
+
+    final items = rotaItems(session, state.gym, state.settings.gymKit);
+    final rows = <Widget>[];
+    var i = 0;
+    for (final block in session.blocks) {
+      rows.add(Padding(
+        padding: const EdgeInsets.only(top: 14, bottom: 4),
+        child: Text(block.muscle.toUpperCase(),
+            style: const TextStyle(fontSize: 10, letterSpacing: 1.4, color: Palette.muted)),
+      ));
+      for (final _ in block.exercises) {
+        rows.add(_row(items[i++], session.gym));
+      }
+    }
+
     return GlowPanel(
       padding: const EdgeInsets.all(22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Next session', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 4),
-                    Text(
-                      plan.lastDate == null
-                          ? 'Log a session with weights and targets appear here.'
-                          : 'Last trained ${prettyDate(plan.lastDate!)}  ·  ${_ago(plan.daysSince)}',
-                      style: const TextStyle(fontSize: 13, color: Palette.muted),
-                    ),
-                  ],
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: onLog,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Log session'),
-              ),
-            ],
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        header,
+        const SizedBox(height: 6),
+        if (session.gym)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Row(children: [
+              Expanded(flex: 5, child: SizedBox()),
+              SizedBox(width: 96, child: Text('Sets', style: _dim)),
+              SizedBox(width: 86, child: Text('Last', style: _dim, textAlign: TextAlign.right)),
+              SizedBox(width: 86, child: Text('Today', style: _dim, textAlign: TextAlign.right)),
+            ]),
           ),
-          if (plan.targets.isNotEmpty) ...[
-            const SizedBox(height: 18),
-            for (final t in plan.targets)
-              Container(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: const BoxDecoration(
-                  border: Border(top: BorderSide(color: Palette.line)),
+        ...rows,
+        const SizedBox(height: 14),
+        Text(
+          session.gym
+              ? 'Hit all 3 x 10 with good form and the weight goes up next time (arrow). '
+                  'Warm up with the walk plus one light set of the first exercise. Rest 60-90s.'
+              : 'Once 3 x 10 is easy, make it harder: slower reps, a harder variation, or a pause at the bottom.',
+          style: const TextStyle(fontSize: 11, color: Palette.muted),
+        ),
+        const SizedBox(height: 4),
+        Text('Short on time? Cut the last exercise.  ·  Next: Day $nextNo, ${next.label}',
+            style: const TextStyle(fontSize: 11, color: Palette.muted)),
+      ]),
+    );
+  }
+
+  Widget _row(RotaItem it, bool gym) {
+    final e = it.ex;
+    final kit = state.settings.gymKit[e.name];
+    final sub = <String>[
+      if (e.check && kit != 'missing' && e.alt != null) 'Not there? ${e.alt}',
+      if (e.check && kit == 'missing') 'Instead of ${e.name} (not at this gym)',
+      if (e.swap != null) 'Busy? ${e.swap}',
+    ];
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      decoration: const BoxDecoration(border: Border(top: BorderSide(color: Palette.line))),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          flex: 5,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Flexible(child: Text(it.name, style: const TextStyle(fontSize: 14))),
+              if (e.optional)
+                const Padding(
+                  padding: EdgeInsets.only(left: 6),
+                  child: Text('optional', style: TextStyle(fontSize: 11, color: Palette.muted)),
                 ),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(t.name, style: const TextStyle(fontSize: 15))),
-                    if (t.progressed)
-                      const Padding(
-                        padding: EdgeInsets.only(right: 6),
-                        child: Icon(Icons.arrow_upward_rounded, size: 15, color: Palette.bright),
-                      ),
-                    Text(
-                      t.target,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: t.progressed ? Palette.bright : Palette.text,
-                      ),
-                    ),
-                  ],
+              if (e.check) _KitChip(status: kit, onSet: (v) => state.setGymKit(e.name, v)),
+            ]),
+            if (sub.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(sub.join('  ·  '), style: const TextStyle(fontSize: 11, color: Palette.muted)),
+              ),
+          ]),
+        ),
+        SizedBox(width: 96, child: Text(e.scheme, style: const TextStyle(fontSize: 13, color: Palette.muted))),
+        if (gym) ...[
+          SizedBox(
+            width: 86,
+            child: Text(it.last == null ? '–' : '${fmtNum(it.last!.weight!)} ${it.unit}',
+                textAlign: TextAlign.right, style: const TextStyle(fontSize: 13, color: Palette.muted)),
+          ),
+          SizedBox(
+            width: 86,
+            child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              if (it.progressed)
+                const Padding(
+                  padding: EdgeInsets.only(right: 3),
+                  child: Icon(Icons.arrow_upward_rounded, size: 13, color: Palette.bright),
+                ),
+              Text(
+                it.target == null ? 'set start' : '${fmtNum(it.target!)} ${it.unit}',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: it.target == null ? FontWeight.w400 : FontWeight.w600,
+                  color: it.target == null ? Palette.muted : (it.progressed ? Palette.bright : Palette.text),
                 ),
               ),
-            const SizedBox(height: 6),
-            const Text(
-              'Arrow = go up, because every set hit 10 reps last time.',
-              style: TextStyle(fontSize: 11, color: Palette.muted),
-            ),
-          ],
+            ]),
+          ),
         ],
+      ]),
+    );
+  }
+}
+
+/// Small tag on exercises whose machine isn't confirmed yet. Click to say
+/// whether it's at the gym; "Not there" swaps in the alternative.
+class _KitChip extends StatelessWidget {
+  const _KitChip({required this.status, required this.onSet});
+  final String? status; // null = unchecked, 'there', 'missing'
+  final void Function(String?) onSet;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = switch (status) {
+      'there'   => ('there', const Color(0xFF7DBF7F)),
+      'missing' => ('not there', Palette.muted),
+      _         => ('check', Palette.warn),
+    };
+    return PopupMenuButton<String>(
+      tooltip: 'Is this machine at the gym?',
+      padding: EdgeInsets.zero,
+      color: Palette.panelHi,
+      onSelected: (v) => onSet(v == 'unknown' ? null : v),
+      itemBuilder: (_) => const [
+        PopupMenuItem(value: 'there', child: Text('It\'s there')),
+        PopupMenuItem(value: 'missing', child: Text('Not there: use the alternative')),
+        PopupMenuItem(value: 'unknown', child: Text('Not checked yet')),
+      ],
+      child: Container(
+        margin: const EdgeInsets.only(left: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: color.withValues(alpha: 0.6)),
+        ),
+        child: Text(label, style: TextStyle(fontSize: 10, color: color)),
       ),
     );
   }
@@ -312,11 +476,11 @@ class _SessionTile extends StatelessWidget {
 }
 
 class _Row {
-  _Row({String name = '', double? weight, int sets = 3, int reps = 10})
+  _Row({String name = '', double? weight, int sets = 3, int? reps = 10})
     : name = TextEditingController(text: name),
       weight = TextEditingController(text: weight == null ? '' : fmtNum(weight)),
       sets = TextEditingController(text: '$sets'),
-      reps = TextEditingController(text: '$reps');
+      reps = TextEditingController(text: reps == null ? '' : '$reps');
 
   final TextEditingController name, weight, sets, reps;
 
@@ -342,10 +506,14 @@ class _Row {
 /// Log a gym session. Opens prefilled with the next-session targets, so most
 /// days it is: adjust what differed, remove what you skipped, save.
 class LogSessionDialog extends StatefulWidget {
-  const LogSessionDialog({super.key, required this.state, required this.plan});
+  const LogSessionDialog({super.key, required this.state, required this.plan, this.title, this.prefill});
 
   final AppState state;
   final GymPlan plan;
+
+  /// Overrides the plan: session title and rows (name, weight, sets, reps).
+  final String? title;
+  final List<(String, double?, int, int?)>? prefill;
 
   @override
   State<LogSessionDialog> createState() => _LogSessionDialogState();
@@ -353,8 +521,13 @@ class LogSessionDialog extends StatefulWidget {
 
 class _LogSessionDialogState extends State<LogSessionDialog> {
   late DateTime date = widget.state.today;
-  late final title = TextEditingController(text: widget.plan.title);
-  late final rows = <_Row>[for (final t in widget.plan.targets) _Row(name: t.name, weight: t.weight)];
+  late final title = TextEditingController(text: widget.title ?? widget.plan.title);
+  late final rows = <_Row>[
+    if (widget.prefill != null)
+      for (final (n, w, sets, reps) in widget.prefill!) _Row(name: n, weight: w, sets: sets, reps: reps)
+    else
+      for (final t in widget.plan.targets) _Row(name: t.name, weight: t.weight),
+  ];
 
   @override
   void dispose() {
@@ -1432,7 +1605,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                         _foodIcon(OffProduct(name: recent[i].name, kcalPer100g: 0, isLocal: true)),
                         const SizedBox(width: 10),
                         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(recent[i].name,
+                          WordText(recent[i].name,
                               style: const TextStyle(fontSize: 13),
                               overflow: TextOverflow.ellipsis),
                           Text('${recent[i].kcal.round()} kcal · last: ${recent[i].quantity % 1 == 0 ? recent[i].quantity.toInt() : recent[i].quantity} ${recent[i].unit}',
@@ -1463,7 +1636,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                         ? _FoodImage(url: p.imageUrl!, size: 44, placeholder: _foodIcon(p))
                         : _foodIcon(p),
                     const SizedBox(width: 10),
-                    Expanded(child: Text(p.name,
+                    Expanded(child: WordText(p.name,
                         style: const TextStyle(fontSize: 13),
                         overflow: TextOverflow.ellipsis)),
                     _SearchMacros(p: p),
@@ -1515,7 +1688,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                         : _foodIcon(p, size: 80),
                   ),
                   const SizedBox(height: 4),
-                  Text(p.name,
+                  WordText(p.name,
                     style: const TextStyle(fontSize: 11),
                     maxLines: 2, overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center),
@@ -1676,7 +1849,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   Row(children: [
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(_pending!.name,
+                        WordText(_pending!.name,
                             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                             overflow: TextOverflow.ellipsis),
                         // Macro info line
@@ -2142,7 +2315,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                     child: Row(children: [
-                      Expanded(child: Text(item.name, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
+                      Expanded(child: WordText(item.name, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
                       Text('${item.total.round()} kcal', style: const TextStyle(fontSize: 12, color: Palette.muted)),
                       const SizedBox(width: 6),
                       InkWell(
@@ -2269,6 +2442,17 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     ),
                   ),
                 ],
+                const SizedBox(width: 6),
+                OutlinedButton(
+                  onPressed: () => _customWater(context, widget.state, activeDate, logged),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 30),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    foregroundColor: const Color(0xFF4FC3F7),
+                    side: const BorderSide(color: Color(0xFF4FC3F7), width: 0.5),
+                  ),
+                  child: const Text('Custom', style: TextStyle(fontSize: 11)),
+                ),
                 const SizedBox(width: 6),
                 OutlinedButton(
                   onPressed: logged > 0 ? () => widget.state.removeWater(activeDate, 250) : null,
@@ -2419,7 +2603,7 @@ class _MealSectionState extends State<_MealSection> {
                   padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
                   child: Row(children: [
                     Expanded(
-                      child: Text(e.name, style: const TextStyle(fontSize: 13),
+                      child: WordText(e.name, style: const TextStyle(fontSize: 13),
                           overflow: TextOverflow.ellipsis),
                     ),
                     const SizedBox(width: 8),
@@ -2476,7 +2660,7 @@ class _MealSectionState extends State<_MealSection> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(e.name, style: const TextStyle(fontSize: 13),
+                            WordText(e.name, style: const TextStyle(fontSize: 13),
                                 overflow: TextOverflow.ellipsis),
                             if (e.totalProtein != null || e.totalCarbs != null || e.totalFat != null)
                               Padding(
@@ -2852,7 +3036,7 @@ class _FoodTable extends StatelessWidget {
   Widget _row(FoodEntry e) => Padding(
     padding: const EdgeInsets.fromLTRB(14, 9, 8, 9),
     child: Row(children: [
-      Expanded(child: Text(e.name, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
+      Expanded(child: WordText(e.name, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
       SizedBox(width: 80, child: Text(
         e.unit == 'kcal'
             ? '—'
@@ -2937,5 +3121,53 @@ class _WheelPicker extends StatelessWidget {
         ),
       ]),
     );
+  }
+}
+
+
+/// Asks for any amount of water in ml, then adds it (or takes it off).
+Future<void> _customWater(BuildContext context, AppState state, String date, int logged) async {
+  final ctrl = TextEditingController();
+  int? amount() {
+    final v = int.tryParse(ctrl.text.trim().toLowerCase().replaceAll('ml', '').trim());
+    return v != null && v > 0 && v <= 5000 ? v : null;
+  }
+  final result = await showDialog<int>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) => AlertDialog(
+        title: const Text('Water'),
+        content: SizedBox(
+          width: 260,
+          child: TextField(
+            controller: ctrl,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(labelText: 'Amount', suffixText: 'ml', isDense: true),
+            onChanged: (_) => setS(() {}),
+            onSubmitted: (_) { final a = amount(); if (a != null) Navigator.pop(ctx, a); },
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: amount() != null && logged > 0 ? () => Navigator.pop(ctx, -amount()!) : null,
+            child: const Text('Remove'),
+          ),
+          TextButton(
+            onPressed: amount() != null ? () => Navigator.pop(ctx, amount()) : null,
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    ),
+  );
+  // ctrl is left to the GC: disposing it here would race the dialog's close animation.
+  if (result == null) return;
+  if (result > 0) {
+    await state.addWater(date, result);
+  } else {
+    await state.removeWater(date, -result);
   }
 }

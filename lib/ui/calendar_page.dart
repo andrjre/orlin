@@ -117,6 +117,7 @@ class _CalendarPageState extends State<CalendarPage> {
         ? TimeOfDay.fromDateTime(dragEnd)
         : TimeOfDay(hour: (startDt.hour + 1) % 24, minute: startDt.minute);
     Color pickedColor = _eventColors.first;
+    var repeat = const RepeatRule(Repeat.none);
 
     await showDialog<void>(
       context: context,
@@ -133,7 +134,7 @@ class _CalendarPageState extends State<CalendarPage> {
                   controller: titleCtrl,
                   autofocus: true,
                   decoration: const InputDecoration(labelText: 'Title', isDense: true),
-                  onSubmitted: (_) => _saveNew(ctx, titleCtrl, startDt, startTime, endTime, pickedColor),
+                  onSubmitted: (_) => _saveNew(ctx, titleCtrl, startDt, startTime, endTime, pickedColor, repeat),
                 ),
                 const SizedBox(height: 14),
                 Row(children: [
@@ -158,9 +159,12 @@ class _CalendarPageState extends State<CalendarPage> {
                   ),
                 ]),
                 const SizedBox(height: 10),
+                _RepeatPicker(value: repeat, start: startDt, onChanged: (r) => setS(() => repeat = r)),
+                const SizedBox(height: 10),
                 _ColorRow(selected: pickedColor, onSelect: (c) => setS(() => pickedColor = c)),
                 const SizedBox(height: 4),
-                Text(_fmtDate(startDt), style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                Text(repeat.kind == Repeat.none ? _fmtDate(startDt) : 'Starts ${_fmtDate(startDt)}',
+                    style: const TextStyle(fontSize: 11, color: Palette.muted)),
               ],
             ),
           ),
@@ -168,7 +172,7 @@ class _CalendarPageState extends State<CalendarPage> {
             TextButton(onPressed: () => Navigator.pop(ctx),
                 child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
             OutlinedButton(
-              onPressed: () => _saveNew(ctx, titleCtrl, startDt, startTime, endTime, pickedColor),
+              onPressed: () => _saveNew(ctx, titleCtrl, startDt, startTime, endTime, pickedColor, repeat),
               child: const Text('Add'),
             ),
           ],
@@ -179,7 +183,7 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   void _saveNew(BuildContext ctx, TextEditingController titleCtrl,
-      DateTime date, TimeOfDay start, TimeOfDay end, Color color) {
+      DateTime date, TimeOfDay start, TimeOfDay end, Color color, RepeatRule repeat) {
     final title = titleCtrl.text.trim();
     if (title.isEmpty) return;
     final d = DateTime(date.year, date.month, date.day);
@@ -192,7 +196,7 @@ class _CalendarPageState extends State<CalendarPage> {
       start: s,
       end: e,
       color: color.toARGB32(),
-    ));
+    )..rule = repeat);
     Navigator.pop(ctx);
   }
 
@@ -292,7 +296,7 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   Future<void> _showEditDialog(CalendarEvent event) async {
-    final local = widget.state.localEvents.firstWhere((e) => e.id == event.uid);
+    final local = widget.state.localEvents.firstWhere((e) => e.id == localIdOf(event.uid));
     final titleCtrl = TextEditingController(text: local.title);
     final s0 = local.start.toLocal();
     final e0 = (local.end ?? local.start.add(const Duration(hours: 1))).toLocal();
@@ -301,6 +305,7 @@ class _CalendarPageState extends State<CalendarPage> {
     var pickedColor = local.color != null
         ? Color(local.color!)
         : _eventColors.first;
+    var repeat = local.rule;
 
     await showDialog<void>(
       context: context,
@@ -341,9 +346,12 @@ class _CalendarPageState extends State<CalendarPage> {
                   ),
                 ]),
                 const SizedBox(height: 10),
+                _RepeatPicker(value: repeat, start: s0, onChanged: (r) => setS(() => repeat = r)),
+                const SizedBox(height: 10),
                 _ColorRow(selected: pickedColor, onSelect: (c) => setS(() => pickedColor = c)),
                 const SizedBox(height: 4),
-                Text(_fmtDate(s0), style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                Text(repeat.kind == Repeat.none ? _fmtDate(s0) : 'Started ${_fmtDate(s0)}',
+                    style: const TextStyle(fontSize: 11, color: Palette.muted)),
               ],
             ),
           ),
@@ -351,7 +359,8 @@ class _CalendarPageState extends State<CalendarPage> {
           actions: [
             TextButton(
               onPressed: () { widget.state.deleteLocalEvent(local.id); Navigator.pop(ctx); },
-              child: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
+              child: Text(local.repeats ? 'Delete all' : 'Delete',
+                  style: const TextStyle(color: Colors.redAccent)),
             ),
             Row(mainAxisSize: MainAxisSize.min, children: [
               TextButton(onPressed: () => Navigator.pop(ctx),
@@ -369,6 +378,7 @@ class _CalendarPageState extends State<CalendarPage> {
                   local.start = ns;
                   local.end = ne;
                   local.color = pickedColor.toARGB32();
+                  local.rule = repeat;
                   widget.state.updateLocalEvent(local);
                   Navigator.pop(ctx);
                 },
@@ -387,12 +397,16 @@ class _CalendarPageState extends State<CalendarPage> {
     final color = event.calendarId == 'local'
         ? () {
             final l = widget.state.localEvents.firstWhere(
-              (x) => x.id == event.uid,
+              (x) => x.id == localIdOf(event.uid),
               orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
             return l.color != null ? Color(l.color!) : calendarLocalColor;
           }()
         : colorMap[event.calendarId] ?? Palette.accent;
     final isLocal = event.calendarId == 'local';
+    final localEv = isLocal
+        ? widget.state.localEvents.where((x) => x.id == localIdOf(event.uid)).firstOrNull
+        : null;
+    final repeatOf = localEv?.repeat ?? Repeat.none;
 
     await showDialog<void>(
       context: context,
@@ -435,6 +449,8 @@ class _CalendarPageState extends State<CalendarPage> {
                         '${_fmtDateTime(event.start.toLocal())} – ${_fmtTime(event.end!.toLocal())}'),
                   if (event.calendarName.isNotEmpty)
                     _InfoRow(Icons.calendar_today_outlined, event.calendarName),
+                  if (repeatOf != Repeat.none)
+                    _InfoRow(Icons.repeat, localEv!.rule.describe(localEv.start.toLocal())),
                   if (event.location != null && event.location!.isNotEmpty)
                     _InfoRow(Icons.place_outlined, event.location!),
                   if (isLocal) ...[
@@ -442,15 +458,24 @@ class _CalendarPageState extends State<CalendarPage> {
                     Row(children: [
                       TextButton.icon(
                         icon: const Icon(Icons.delete_outline, size: 15, color: Colors.redAccent),
-                        label: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
+                        label: Text(repeatOf != Repeat.none ? 'Delete all' : 'Delete',
+                            style: const TextStyle(color: Colors.redAccent)),
                         onPressed: () {
                           final l = widget.state.localEvents.firstWhere(
-                            (x) => x.id == event.uid,
+                            (x) => x.id == localIdOf(event.uid),
                             orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
                           if (l.id.isNotEmpty) widget.state.deleteLocalEvent(l.id);
                           Navigator.pop(ctx);
                         },
                       ),
+                      if (repeatOf != Repeat.none)
+                        TextButton(
+                          onPressed: () {
+                            widget.state.skipOccurrence(event.uid);
+                            Navigator.pop(ctx);
+                          },
+                          child: const Text('Skip this one', style: TextStyle(color: Palette.muted)),
+                        ),
                       const Spacer(),
                       FilledButton.icon(
                         icon: const Icon(Icons.edit_outlined, size: 15),
@@ -511,7 +536,7 @@ class _CalendarPageState extends State<CalendarPage> {
               const SizedBox(width: 12),
               if (widget.state.calendarError != null)
                 Flexible(
-                  child: Text(widget.state.calendarError!,
+                  child: WordText(widget.state.calendarError!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -615,16 +640,20 @@ class _CalendarPageState extends State<CalendarPage> {
                               onEventTap: _showEventPopup,
                               onMoveLocal: (event, newStart, newEnd) {
                                 final l = widget.state.localEvents.firstWhere(
-                                  (x) => x.id == event.uid,
+                                  (x) => x.id == localIdOf(event.uid),
                                   orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
                                 if (l.id.isEmpty) return;
-                                l.start = newStart;
-                                l.end = newEnd;
+                                // For a repeating event this moves the whole
+                                // series by the same amount.
+                                final shift = newStart.difference(event.start.toLocal());
+                                final len = newEnd.difference(newStart);
+                                l.start = l.start.toLocal().add(shift);
+                                l.end = l.start.add(len);
                                 widget.state.updateLocalEvent(l);
                               },
                               localEventColor: (uid) {
                                 final l = widget.state.localEvents.firstWhere(
-                                  (x) => x.id == uid, orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
+                                  (x) => x.id == localIdOf(uid), orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
                                 return l.color != null ? Color(l.color!) : null;
                               },
                             ),
@@ -746,7 +775,7 @@ class _AllDayRow extends StatelessWidget {
                               .withValues(alpha: 0.18),
                           borderRadius: BorderRadius.circular(3),
                         ),
-                        child: Text(e.title,
+                        child: WordText(e.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -1004,7 +1033,7 @@ class _DayColumnState extends State<_DayColumn> {
                   border: Border.all(color: Palette.accent.withValues(alpha: 0.6)),
                 ),
                 padding: const EdgeInsets.fromLTRB(5, 2, 4, 2),
-                child: Text(
+                child: WordText(
                   previewStart != null && previewEnd != null
                       ? '${_tf(previewStart)}–${_tf(previewEnd)}'
                       : '',
@@ -1027,7 +1056,7 @@ class _DayColumnState extends State<_DayColumn> {
                     border: Border.all(color: Palette.accent.withValues(alpha: 0.8)),
                   ),
                   padding: const EdgeInsets.fromLTRB(5, 2, 4, 2),
-                  child: Text(
+                  child: WordText(
                     movePreviewStart != null && movePreviewEnd != null
                         ? '${_tf(movePreviewStart)}–${_tf(movePreviewEnd)}'
                         : '',
@@ -1107,9 +1136,25 @@ class _DayColumnState extends State<_DayColumn> {
 
     final sorted = [...events]..sort((a, b) => clampS(a).compareTo(clampS(b)));
 
-    final lanes = <List<CalendarEvent>>[];
+    // Lanes are counted per cluster (a run of events that overlap each other,
+    // directly or through a chain), so an event with nothing beside it gets
+    // the full column width even if another part of the day is busy.
+    var lanes = <List<CalendarEvent>>[];
     final eventLane = <CalendarEvent, int>{};
+    final eventTotal = <CalendarEvent, int>{};
+    var cluster = <CalendarEvent>[];
+    DateTime? clusterEnd;
+    void closeCluster() {
+      for (final c in cluster) { eventTotal[c] = lanes.length; }
+      cluster = [];
+      lanes = [];
+      clusterEnd = null;
+    }
     for (final ev in sorted) {
+      if (clusterEnd != null && !clampS(ev).isBefore(clusterEnd!)) closeCluster();
+      cluster.add(ev);
+      final en = clampE(ev);
+      if (clusterEnd == null || en.isAfter(clusterEnd!)) clusterEnd = en;
       int placed = -1;
       for (var i = 0; i < lanes.length; i++) {
         final last = lanes[i].last;
@@ -1125,8 +1170,8 @@ class _DayColumnState extends State<_DayColumn> {
       }
       eventLane[ev] = placed;
     }
+    closeCluster();
 
-    final nLanes = lanes.length;
     return sorted.map((ev) {
       final s = clampS(ev);
       final e = clampE(ev);
@@ -1137,7 +1182,7 @@ class _DayColumnState extends State<_DayColumn> {
         top: top,
         height: (bot - top).clamp(0.0, double.infinity),
         lane: eventLane[ev]!,
-        total: nLanes,
+        total: eventTotal[ev]!,
       );
     }).toList();
   }
@@ -1156,6 +1201,121 @@ class _LaidEvent {
   final double height;
   final int lane;
   final int total;
+}
+
+// ── repeat picker ─────────────────────────────────────────────────────────────
+
+class _RepeatPicker extends StatelessWidget {
+  const _RepeatPicker({required this.value, required this.start, required this.onChanged});
+  final RepeatRule value;
+  final DateTime start;
+  final ValueChanged<RepeatRule> onChanged;
+
+  static const _dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+  @override
+  Widget build(BuildContext context) {
+    final custom = value.kind == Repeat.custom;
+    final days = value.weekdays.isEmpty ? {start.weekday} : value.weekdays;
+    const small = TextStyle(fontSize: 13, color: Palette.text);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        const Icon(Icons.repeat, size: 15, color: Palette.muted),
+        const SizedBox(width: 8),
+        Expanded(
+          child: DropdownButton<Repeat>(
+            value: value.kind,
+            isExpanded: true,
+            isDense: true,
+            underline: const SizedBox.shrink(),
+            style: small,
+            items: [
+              for (final r in Repeat.values)
+                DropdownMenuItem(value: r, child: Text(r.label)),
+            ],
+            onChanged: (r) { if (r != null) onChanged(value.copyWith(kind: r)); },
+          ),
+        ),
+      ]),
+      if (custom) ...[
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.only(left: 23),
+          child: Row(children: [
+            const Text('Every', style: small),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 44,
+              child: TextFormField(
+                initialValue: '${value.every}',
+                keyboardType: TextInputType.number,
+                textAlign: TextAlign.center,
+                style: small,
+                decoration: const InputDecoration(isDense: true),
+                onChanged: (t) {
+                  final n = int.tryParse(t.trim());
+                  if (n != null && n >= 1 && n <= 365) onChanged(value.copyWith(every: n));
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            DropdownButton<RepeatUnit>(
+              value: value.unit,
+              isDense: true,
+              underline: const SizedBox.shrink(),
+              style: small,
+              items: [
+                for (final u in RepeatUnit.values)
+                  DropdownMenuItem(value: u, child: Text('${u.name}${value.every > 1 ? 's' : ''}')),
+              ],
+              onChanged: (u) { if (u != null) onChanged(value.copyWith(unit: u)); },
+            ),
+          ]),
+        ),
+        if (value.unit == RepeatUnit.week) ...[
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.only(left: 23),
+            child: Row(children: [
+              for (var d = 1; d <= 7; d++)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Tooltip(
+                    message: RepeatRule.dayNames[d - 1],
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () {
+                        final next = {...days};
+                        if (!next.remove(d)) next.add(d);
+                        if (next.isNotEmpty) onChanged(value.copyWith(weekdays: next));
+                      },
+                      child: Container(
+                        width: 28, height: 28,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: days.contains(d) ? Palette.accent : Colors.transparent,
+                          border: Border.all(color: days.contains(d) ? Palette.accent : Palette.line),
+                        ),
+                        child: Text(_dayLetters[d - 1], style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w600,
+                            color: days.contains(d) ? Palette.bg : Palette.muted)),
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+        ],
+        const SizedBox(height: 6),
+        Padding(
+          padding: const EdgeInsets.only(left: 23),
+          child: Text(value.describe(start),
+              style: const TextStyle(fontSize: 11, color: Palette.muted)),
+        ),
+      ],
+    ]);
+  }
 }
 
 // ── color row ─────────────────────────────────────────────────────────────────

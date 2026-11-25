@@ -14,3 +14,9 @@ class StudySession {
         minutes: (j['minutes'] as num).toInt(),
       );
 }
+
+/// Start of the current week: Monday 00:00 local time, as UTC.
+DateTime weekStartUtc([DateTime? now]) {
+  final n = (now ?? DateTime.now()).toLocal();
+  return DateTime(n.year, n.month, n.day - (n.weekday - 1)).toUtc();
+}

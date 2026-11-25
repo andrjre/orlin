@@ -25,19 +25,16 @@ class _LiyalsPageState extends State<LiyalsPage> {
   Widget build(BuildContext context) {
     final s = widget.state;
     final allRows = s.allReselling;
-    final live = allRows.where((r) => r.isLive).length;
     final toShip = allRows.where((r) => r.toShip).toList();
     final rows = _showSaving
         ? allRows.where((r) => r.isSaving).toList()
         : allRows.where((r) => !r.isSaving).toList();
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Header(state: s, liveCount: live),
-          if (s.trackerError != null) _Banner(text: s.trackerError!, warn: true),
           if (s.liyalsError != null) _Banner(text: s.liyalsError!, warn: true),
           if (toShip.isNotEmpty)
             _Banner(
@@ -46,25 +43,23 @@ class _LiyalsPageState extends State<LiyalsPage> {
                 icon: Icons.local_shipping_outlined),
           if (s.liyalsNotice != null)
             _Banner(text: s.liyalsNotice!, onClose: s.dismissLiyalsNotice, icon: Icons.drive_file_move_outline),
-          if (s.trackerSaved != null) ...[
-            const SizedBox(height: 6),
-            Text('Tracker last saved ${prettyDate(s.trackerSaved!)}',
-                style: const TextStyle(fontSize: 11, color: Palette.muted)),
-          ],
-          const SizedBox(height: 14),
-          Row(children: [
-            SegmentedButton<bool>(
+          const SizedBox(height: 4),
+          Expanded(child: TrackerTable(
+            state: s,
+            rows: rows,
+            onTapEntry: (r) => _showEditEntryDialog(context, s, r),
+            leading: SegmentedButton<bool>(
               showSelectedIcon: false,
+              style: const ButtonStyle(visualDensity: VisualDensity.compact),
               segments: const [
-                ButtonSegment(value: false, label: Text('Tracker'), icon: Icon(Icons.table_rows_outlined, size: 16)),
-                ButtonSegment(value: true, label: Text('Saving'), icon: Icon(Icons.bookmark_outline, size: 16)),
+                ButtonSegment(value: false, label: Text('Tracker')),
+                ButtonSegment(value: true, label: Text('Saving')),
               ],
               selected: {_showSaving},
               onSelectionChanged: (v) => setState(() => _showSaving = v.first),
             ),
-          ]),
-          const SizedBox(height: 14),
-          Expanded(child: TrackerTable(state: s, rows: rows, onTapEntry: (r) => _showEditEntryDialog(context, s, r))),
+            trailing: _SheetActions(state: s),
+          )),
         ],
       ),
     );
@@ -72,87 +67,27 @@ class _LiyalsPageState extends State<LiyalsPage> {
 
 }
 
-class _Header extends StatelessWidget {
-  const _Header({required this.state, required this.liveCount});
-
+/// Add item and refresh, shown at the end of the spreadsheet toolbar.
+class _SheetActions extends StatelessWidget {
+  const _SheetActions({required this.state});
   final AppState state;
-  final int liveCount;
 
   @override
   Widget build(BuildContext context) {
     final s = state;
-    final today = s.today;
-    final all = s.allReselling;
-    // Saving items are included in total costs but excluded from profit stats.
-    final active = all.where((r) => !r.isSaving).toList();
-    final sold = active.where((r) => r.isSold && r.sold != null).toList();
-    final month = sold.where((r) => r.sold!.year == today.year && r.sold!.month == today.month).toList();
-    final monthProfit = month.fold(0.0, (a, r) => a + (r.profit ?? 0));
-    final net = sold.where((r) => r.status.toLowerCase() == 'delivered').fold(0.0, (a, r) => a + (r.profit ?? 0));
-    final revenue = sold.fold(0.0, (a, r) => a + (r.price ?? 0));
-    final profit = sold.fold(0.0, (a, r) => a + (r.profit ?? 0));
-    final savingCost = all.where((r) => r.isSaving).fold(0.0, (a, r) => a + (r.bought ?? 0));
-
-    return GlowPanel(
-      padding: const EdgeInsets.fromLTRB(22, 16, 14, 16),
-      child: Row(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  Stat('$liveCount', 'LIVE'),
-                  const SizedBox(width: 44),
-                  Stat('${month.length}', 'SOLD THIS MONTH'),
-                  const SizedBox(width: 44),
-                  Stat(_money(monthProfit), 'PROFIT THIS MONTH', color: Palette.bright),
-                  const SizedBox(width: 44),
-                  Stat(_money(net), 'NET PROFIT'),
-                  const SizedBox(width: 44),
-                  Stat(revenue > 0 ? '${(profit / revenue * 100).round()}%' : '-', 'MARGIN'),
-                  if (savingCost > 0) ...[
-                    const SizedBox(width: 44),
-                    Stat(_money(savingCost), 'IN SAVING', color: Palette.muted),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          OutlinedButton.icon(
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SalesPage(state: s))),
-            icon: const Icon(Icons.insights, size: 16),
-            label: const Text('Sales'),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton.icon(
-            onPressed: () => showAddListingDialog(context, s),
-            icon: const Icon(Icons.add, size: 16),
-            label: const Text('Add item'),
-          ),
-          const SizedBox(width: 8),
-          if (s.tracker.isNotEmpty)
-            OutlinedButton.icon(
-              onPressed: () async {
-                final n = await s.importTrackerToApp();
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(n == 0 ? 'Already imported' : 'Imported $n items from Excel')),
-                  );
-                }
-              },
-              icon: const Icon(Icons.download, size: 16),
-              label: const Text('Import Excel'),
-            ),
-          IconButton(
-            tooltip: 'Refresh folders and tracker',
-            onPressed: s.refreshLiyals,
-            icon: const Icon(Icons.refresh, color: Palette.muted),
-          ),
-        ],
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      FilledButton.icon(
+        onPressed: () => showAddListingDialog(context, s),
+        style: const ButtonStyle(visualDensity: VisualDensity.compact),
+        icon: const Icon(Icons.add, size: 16),
+        label: const Text('Add item'),
       ),
-    );
+      IconButton(
+        tooltip: 'Refresh photo folders',
+        onPressed: s.refreshLiyals,
+        icon: const Icon(Icons.refresh, color: Palette.muted),
+      ),
+    ]);
   }
 }
 
@@ -170,7 +105,7 @@ Future<void> _showEditEntryDialog(BuildContext context, AppState state, TrackerR
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setS) => AlertDialog(
-        title: Text(row.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: WordText(row.name, maxLines: 1, overflow: TextOverflow.ellipsis),
         content: SizedBox(
           width: 340,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -218,7 +153,7 @@ Future<void> _showEditEntryDialog(BuildContext context, AppState state, TrackerR
         actions: [
           TextButton(
             onPressed: () {
-              state.deleteResellingEntry(row.name, row.putUp);
+              state.deleteResellingEntry(row.id);
               Navigator.pop(ctx);
             },
             child: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
@@ -371,8 +306,10 @@ Future<void> _move(BuildContext context, AppState s, LiyalsItem i, Stage to, Str
 
 // ------------------------------------------------------------------ sales page
 
-class SalesPage extends StatelessWidget {
-  const SalesPage({super.key, required this.state});
+/// Every reselling number in one place: this month, all time, by month and
+/// by platform. Shown as the Stats tab next to the spreadsheet.
+class ResellingStats extends StatelessWidget {
+  const ResellingStats({super.key, required this.state});
 
   final AppState state;
 
@@ -395,15 +332,47 @@ class SalesPage extends StatelessWidget {
     final monthKeys = byMonth.keys.toList()..sort((a, b) => b.compareTo(a));
     final platforms = byPlatform.keys.toList()..sort();
 
-    return Scaffold(
-      appBar: AppBar(backgroundColor: Palette.bg, title: const Text('Sales')),
-      body: Align(
+    // This month (saving items excluded from profit, as in the tracker).
+    final today = state.today;
+    final active = rows.where((r) => !r.isSaving).toList();
+    final activeSold = active.where((r) => r.isSold && r.sold != null).toList();
+    final month = activeSold.where((r) => r.sold!.year == today.year && r.sold!.month == today.month).toList();
+    final monthProfit = month.fold(0.0, (a, r) => a + (r.profit ?? 0));
+    final revenue = activeSold.fold(0.0, (a, r) => a + (r.price ?? 0));
+    final profit = activeSold.fold(0.0, (a, r) => a + (r.profit ?? 0));
+    final savingCost = rows.where((r) => r.isSaving).fold(0.0, (a, r) => a + (r.bought ?? 0));
+    final live = rows.where((r) => r.isLive).length;
+    final toShip = rows.where((r) => r.toShip).toList();
+
+    return Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820),
+          constraints: const BoxConstraints(maxWidth: 900),
           child: ListView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
             children: [
+              if (toShip.isNotEmpty) ...[
+                _Banner(
+                    text: 'To ship: ${toShip.map((r) => r.name).join(', ')}',
+                    warn: true,
+                    icon: Icons.local_shipping_outlined),
+                const SizedBox(height: 14),
+              ],
+              const SectionTitle('This month'),
+              GlowPanel(
+                child: Wrap(
+                  spacing: 44,
+                  runSpacing: 16,
+                  children: [
+                    Stat('$live', 'LIVE'),
+                    Stat('${month.length}', 'SOLD THIS MONTH'),
+                    Stat(_money(monthProfit), 'PROFIT THIS MONTH', color: Palette.bright),
+                    if (savingCost > 0) Stat(_money(savingCost), 'IN SAVING', color: Palette.muted),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              const SectionTitle('All time'),
               GlowPanel(
                 child: Wrap(
                   spacing: 44,
@@ -414,6 +383,7 @@ class SalesPage extends StatelessWidget {
                     Stat(_money(pending), 'PENDING PROFIT'),
                     if (dts.isNotEmpty) Stat('${dts[dts.length ~/ 2]}d', 'MEDIAN DAYS TO SELL'),
                     Stat(_money(stock), 'TIED UP IN LIVE STOCK'),
+                    Stat(revenue > 0 ? '${(profit / revenue * 100).round()}%' : '-', 'MARGIN'),
                   ],
                 ),
               ),
@@ -434,7 +404,6 @@ class SalesPage extends StatelessWidget {
             ],
           ),
         ),
-      ),
     );
   }
 }

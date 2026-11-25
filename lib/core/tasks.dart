@@ -87,7 +87,12 @@ class Settings {
     this.cexHourlyRate = 0.0,
     List<CalendarFeed>? calendars,
     List<String>? extraFolders,
-  })  : archived = archived ?? {'Ordering in'},
+    Map<String, String>? folderDecks,
+    this.rotaStart,
+    Map<String, String>? gymKit,
+  })  : folderDecks = folderDecks ?? {},
+        gymKit = gymKit ?? {},
+        archived = archived ?? {'Ordering in'},
         pinned = pinned ?? {},
         hiddenPicks = hiddenPicks ?? {},
         redo = redo ?? {},
@@ -114,6 +119,12 @@ class Settings {
   List<CalendarFeed> calendars;
   /// Folder names that exist independently of any note (persist even when empty).
   List<String> extraFolders;
+  /// Note folder path -> flashcard deck. Subfolders inherit the link.
+  final Map<String, String> folderDecks;
+  /// yyyy-mm-dd that counts as Day 1 of the workout rota (core/rota.dart).
+  String? rotaStart;
+  /// Gym machines still marked "check" in the rota: name -> 'there' | 'missing'.
+  final Map<String, String> gymKit;
 
   Map<String, dynamic> toJson() => {
         'archived': archived.toList()..sort(),
@@ -128,6 +139,9 @@ class Settings {
         if (cexHourlyRate > 0) 'cexHourlyRate': cexHourlyRate,
         'calendars': [for (final c in calendars) c.toJson()],
         'extraFolders': extraFolders..sort(),
+        if (folderDecks.isNotEmpty) 'folderDecks': folderDecks,
+        if (rotaStart != null) 'rotaStart': rotaStart,
+        if (gymKit.isNotEmpty) 'gymKit': gymKit,
       };
 
   factory Settings.fromJson(Map<String, dynamic> j) {
@@ -155,6 +169,15 @@ class Settings {
       cexHourlyRate: (j['cexHourlyRate'] as num?)?.toDouble() ?? 0.0,
       calendars: calendars,
       extraFolders: [for (final s in (j['extraFolders'] as List? ?? const [])) s as String],
+      folderDecks: {
+        for (final e in (j['folderDecks'] as Map<String, dynamic>? ?? const {}).entries)
+          e.key: e.value as String,
+      },
+      rotaStart: j['rotaStart'] as String?,
+      gymKit: {
+        for (final e in (j['gymKit'] as Map<String, dynamic>? ?? const {}).entries)
+          e.key: e.value as String,
+      },
     );
   }
 }

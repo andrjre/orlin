@@ -1,0 +1,101 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:orlin/core/gym.dart';
+import 'package:orlin/core/local_event.dart';
+import 'package:orlin/core/rota.dart';
+import 'package:orlin/core/tracker.dart';
+
+List<String> days(LocalEvent e, DateTime a, DateTime b) =>
+    e.occurrences(a, b).map((x) => x.uid.split('@')[1]).toList();
+
+void main() {
+  group('repeating events', () {
+    test('weekly keeps time and length', () {
+      final e = LocalEvent(id: '1', title: 'w', start: DateTime(2026, 11, 25, 8),
+          end: DateTime(2026, 11, 25, 8, 15), repeat: Repeat.weekly);
+      final o = e.occurrences(DateTime(2026, 11, 20), DateTime(2026, 12, 10));
+      expect(o.map((x) => x.uid), ['1@2026-11-25', '1@2026-12-02', '1@2026-12-09']);
+      expect(o[1].start, DateTime(2026, 12, 2, 8));
+      expect(o[1].end, DateTime(2026, 12, 2, 8, 15));
+    });
+
+    test('monthly on the 31st falls back to the last day', () {
+      final e = LocalEvent(id: '2', title: 'm', start: DateTime(2026, 1, 31), repeat: Repeat.monthly);
+      expect(days(e, DateTime(2026, 1, 1), DateTime(2026, 4, 30)),
+          ['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30']);
+    });
+
+    test('weekdays skip the weekend', () {
+      final e = LocalEvent(id: '3', title: 'x', start: DateTime(2026, 11, 26), repeat: Repeat.weekdays);
+      expect(days(e, DateTime(2026, 11, 25), DateTime(2026, 12, 2)),
+          ['2026-11-26', '2026-11-27', '2026-11-30', '2026-12-01', '2026-12-02']);
+    });
+
+    test('custom every 2 weeks on Mon and Thu', () {
+      final e = LocalEvent(id: '4', title: 'c', start: DateTime(2026, 11, 25), repeat: Repeat.custom,
+          every: 2, unit: RepeatUnit.week, weekdays: {DateTime.monday, DateTime.thursday});
+      expect(days(e, DateTime(2026, 11, 20), DateTime(2026, 12, 20)),
+          ['2026-11-26', '2026-12-07', '2026-12-10']);
+      expect(e.rule.describe(e.start), 'Every 2 weeks on Mon, Thu');
+    });
+
+    test('custom every 3 days ignores the clock change', () {
+      final e = LocalEvent(id: '5', title: 'd', start: DateTime(2026, 11, 25), repeat: Repeat.custom,
+          every: 3, unit: RepeatUnit.day);
+      expect(days(e, DateTime(2027, 3, 20), DateTime(2027, 4, 2)),
+          ['2027-03-22', '2027-03-25', '2027-03-28', '2027-03-31']);
+    });
+
+    test('skipped and done days survive a save', () {
+      final e = LocalEvent(id: '6', title: 's', start: DateTime(2026, 11, 25), repeat: Repeat.daily)
+        ..skipDates.add('2026-11-26')
+        ..doneDates.add('2026-11-25');
+      final back = LocalEvent.fromJson(e.toJson());
+      expect(days(back, DateTime(2026, 11, 25), DateTime(2026, 11, 27)), ['2026-11-25', '2026-11-27']);
+      expect(back.doneDates, {'2026-11-25'});
+    });
+
+    test('events saved before repeats existed still load', () {
+      final e = LocalEvent.fromJson({'id': 'a', 'title': 't', 'start': '2026-11-25T09:00:00.000'});
+      expect(e.repeat, Repeat.none);
+      expect(e.occurrences(DateTime(2026, 1, 1), DateTime(2027, 1, 1)).length, 1);
+    });
+  });
+
+  group('rota', () {
+    test('JSON round trip keeps every field', () {
+      final back = [for (final s in defaultRota) RotaSession.fromJson(s.toJson())];
+      expect([for (final s in back) s.toJson()], [for (final s in defaultRota) s.toJson()]);
+    });
+
+    test('day index skips Sundays and wraps by cycle length', () {
+      final start = DateTime.utc(2026, 11, 25); // Wednesday, Day 1
+      expect(rotaIndex(start, DateTime.utc(2026, 11, 25), 8), 0);
+      expect(rotaIndex(start, DateTime.utc(2026, 11, 29), 8), null); // Sunday
+      expect(rotaIndex(start, DateTime.utc(2026, 11, 30), 8), 4);
+      expect(rotaIndex(start, DateTime.utc(2026, 12, 4), 8), 0);
+    });
+
+    test('old log names count as history for the plan names', () {
+      final hist = [
+        GymSession(id: 'g1', date: '2026-11-20', exercises: [
+          ExerciseLog(name: 'Bicep curl', weight: 25, unit: 'lbs', sets: 3, reps: 10),
+        ]),
+      ];
+      const day = RotaSession('t', true, [RotaBlock('Arms', [RotaExercise('Dumbbell bicep curl')])]);
+      final item = rotaItems(day, hist, const {}).single;
+      expect(item.last?.name, 'Bicep curl');
+      expect(item.target, 30);
+      expect(item.progressed, isTrue);
+    });
+  });
+
+  group('reselling rows', () {
+    test('rows with the same name keep separate ids', () {
+      final a = TrackerRow.app(name: 'True Religion Black Zip-up');
+      final b = TrackerRow.app(name: 'True Religion Black Zip-up');
+      expect(a.id, isNot(b.id));
+      expect(TrackerRow.fromJson(a.toJson()).id, a.id);
+      expect(a.copyWith(status: 'Shipped').id, a.id);
+    });
+  });
+}

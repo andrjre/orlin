@@ -2,17 +2,10 @@
 build/
 .flutter-plugins*
 macos/Flutter/ephemeral/
-# personal data stays local
-data/habits.json
-data/gym.json
+# personal data stays local: everything in data/ except what the importer needs
+data/*
+!data/habit_meta.json
 imports/
-data/tasks.json
-data/settings.json
-data/listings.json
-data/picks.json
-data/keywords.json
-data/notes/
-data/events.json
-data/cache/
 .idea/
 *.iml
+.DS_Store

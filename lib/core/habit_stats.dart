@@ -94,12 +94,19 @@ List<MapEntry<DateTime, double>> weeklyTotals(Habit h, {DateTime? from, DateTime
   return [for (final k in keys) MapEntry(k, out[k]!)];
 }
 
-/// 0..1 intensity per day for heatmaps.
-double dayIntensity(Habit h, HabitEntry? e) {
-  if (!isDone(h, e)) return 0;
-  if (h.quit || h.kind == HabitKind.check || h.kind == HabitKind.measure) return 1;
+/// 0..1 share of the goal reached that day: 1 when met, a fraction when
+/// something was logged towards it (e.g. 1,200 of 2,443 cal), 0 when nothing was.
+double completion(Habit h, HabitEntry? e) {
+  if (e == null) return 0;
+  if (h.quit) return isDone(h, e) ? 1 : 0;
   final g = h.goal;
-  if (g == null || g <= 0) return 1;
-  final r = e!.value / g;
-  return r >= 1 ? 1 : (0.25 + 0.75 * r);
+  if (h.kind == HabitKind.check || g == null || g <= 1) return e.value > 0 ? 1 : 0;
+  return (e.value / g).clamp(0.0, 1.0);
 }
+
+/// How strongly to colour a day: 1 when complete, partial days clearly
+/// lighter (0.2..0.8) but never blank.
+double completionStrength(double c) => c <= 0 ? 0 : c >= 1 ? 1 : 0.2 + 0.6 * c;
+
+/// 0..1 intensity per day for heatmaps.
+double dayIntensity(Habit h, HabitEntry? e) => completionStrength(completion(h, e));

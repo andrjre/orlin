@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../core/models.dart';
 
@@ -146,3 +147,173 @@ String prettyDate(DateTime d) => '${_weekdays[d.weekday - 1]} ${d.day} ${months[
 String shortDate(DateTime d) => '${d.day} ${months[d.month - 1]}';
 
 String fmtNum(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
+
+// ── text that shortens between words ─────────────────────────────────────────
+
+/// Like `Text(..., overflow: TextOverflow.ellipsis)`, but when it doesn't
+/// fit it drops whole words: "Introduction to Formal…" rather than
+/// "Introduction to Formal R…". A single word too long for the space still
+/// falls back to a normal ellipsis.
+class WordText extends LeafRenderObjectWidget {
+  const WordText(this.data, {super.key, this.style, this.maxLines, this.textAlign, this.overflow});
+
+  final String data;
+  final TextStyle? style;
+  final int? maxLines; // null = one line, as with Text + ellipsis
+  final TextAlign? textAlign;
+  final TextOverflow? overflow; // accepted for drop-in use; always ellipsis
+
+  TextStyle _style(BuildContext context) => DefaultTextStyle.of(context).style.merge(style);
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderWordText(
+        full: data,
+        style: _style(context),
+        lines: maxLines ?? 1,
+        textAlign: textAlign ?? TextAlign.start,
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      );
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderWordText r) {
+    r
+      ..full = data
+      ..wordStyle = _style(context)
+      ..lines = maxLines ?? 1
+      ..textAlign = textAlign ?? TextAlign.start
+      ..textDirection = Directionality.of(context)
+      ..textScaler = MediaQuery.textScalerOf(context);
+  }
+}
+
+class _RenderWordText extends RenderBox {
+  _RenderWordText({
+    required String full,
+    required TextStyle style,
+    required int lines,
+    required TextAlign textAlign,
+    required TextDirection textDirection,
+    required TextScaler textScaler,
+  })  : _full = full, _style = style, _lines = lines, _align = textAlign,
+        _dir = textDirection, _scaler = textScaler;
+
+  String _full;
+  TextStyle _style;
+  int _lines;
+  TextAlign _align;
+  TextDirection _dir;
+  TextScaler _scaler;
+  final TextPainter _tp = TextPainter(ellipsis: '…');
+
+  set full(String v) { if (v != _full) { _full = v; markNeedsLayout(); markNeedsSemanticsUpdate(); } }
+  set wordStyle(TextStyle v) { if (v != _style) { _style = v; markNeedsLayout(); } }
+  set lines(int v) { if (v != _lines) { _lines = v; markNeedsLayout(); } }
+  set textAlign(TextAlign v) { if (v != _align) { _align = v; markNeedsLayout(); } }
+  set textDirection(TextDirection v) { if (v != _dir) { _dir = v; markNeedsLayout(); } }
+  set textScaler(TextScaler v) { if (v != _scaler) { _scaler = v; markNeedsLayout(); } }
+
+  TextPainter _painter(String s) => TextPainter(
+        text: TextSpan(text: s, style: _style),
+        textDirection: _dir,
+        textScaler: _scaler,
+        maxLines: _lines,
+      );
+
+  bool _fits(String s, double maxWidth) {
+    final tp = _painter(s)..layout(maxWidth: maxWidth);
+    final ok = !tp.didExceedMaxLines && tp.width <= maxWidth + 0.5;
+    tp.dispose();
+    return ok;
+  }
+
+  String _shorten(double maxWidth) {
+    if (_fits(_full, maxWidth)) return _full;
+    final words = _full.split(' ');
+    String cut(int k) =>
+        '${words.take(k).join(' ').replaceAll(RegExp(r'[\s,;:.\-–—(/]+$'), '')}…';
+    var lo = 1, hi = words.length - 1, best = 0;
+    while (lo <= hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (_fits(cut(mid), maxWidth)) { best = mid; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return best == 0 ? _full : cut(best); // one long word: normal ellipsis
+  }
+
+  void _layoutPainter(BoxConstraints c) {
+    final shown = c.maxWidth.isFinite ? _shorten(c.maxWidth) : _full;
+    _tp
+      ..text = TextSpan(text: shown, style: _style)
+      ..textAlign = _align
+      ..textDirection = _dir
+      ..textScaler = _scaler
+      ..maxLines = _lines;
+    final fill = _align != TextAlign.start && _align != TextAlign.left && c.maxWidth.isFinite;
+    _tp.layout(minWidth: fill ? c.maxWidth : 0, maxWidth: c.maxWidth);
+  }
+
+  double _intrinsic(bool max) {
+    final tp = _painter(_full)..layout();
+    final w = max ? tp.maxIntrinsicWidth : tp.minIntrinsicWidth;
+    tp.dispose();
+    return w;
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) => _intrinsic(false);
+  @override
+  double computeMaxIntrinsicWidth(double height) => _intrinsic(true);
+  @override
+  double computeMinIntrinsicHeight(double width) { _layoutPainter(BoxConstraints(maxWidth: width)); return _tp.height; }
+  @override
+  double computeMaxIntrinsicHeight(double width) => computeMinIntrinsicHeight(width);
+
+  @override
+  Size computeDryLayout(covariant BoxConstraints constraints) {
+    _layoutPainter(constraints);
+    return constraints.constrain(_tp.size);
+  }
+
+  @override
+  void performLayout() {
+    _layoutPainter(constraints);
+    size = constraints.constrain(_tp.size);
+  }
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) {
+    _layoutPainter(constraints);
+    return _tp.computeDistanceToActualBaseline(baseline);
+  }
+
+  @override
+  bool hitTestSelf(Offset position) => true;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final clip = _tp.width > size.width || _tp.height > size.height;
+    if (clip) {
+      context.canvas.save();
+      context.canvas.clipRect(offset & size);
+    }
+    _tp.paint(context.canvas, offset);
+    if (clip) context.canvas.restore();
+  }
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    config
+      ..isSemanticBoundary = true
+      ..label = _full
+      ..textDirection = _dir;
+  }
+
+  @override
+  void dispose() {
+    _tp.dispose();
+    super.dispose();
+  }
+
+  String get shownText => (_tp.text as TextSpan?)?.text ?? _full;
+}

@@ -10,6 +10,7 @@ import 'gym.dart';
 import 'local_event.dart';
 import 'models.dart';
 import 'notes.dart';
+import 'rota.dart';
 import 'study.dart';
 import 'tasks.dart';
 import 'weight.dart';
@@ -192,6 +193,19 @@ class DataStore {
     if (!await f.exists()) return null;
     return f.readAsString();
   }
+
+  File get _rota => File('$root/data/rota.json');
+
+  /// The edited workout rota, or null if it was never changed from the default.
+  Future<List<RotaSession>?> loadRota() async {
+    if (!await _rota.exists()) return null;
+    final list = jsonDecode(await _rota.readAsString()) as List;
+    final r = [for (final j in list) RotaSession.fromJson(j as Map<String, dynamic>)];
+    return r.isEmpty ? null : r;
+  }
+
+  Future<void> saveRota(List<RotaSession> rota) =>
+      _write(_rota, [for (final s in rota) s.toJson()]);
 
   Future<List<LocalEvent>> loadLocalEvents() async {
     if (!await _localEvents.exists()) return [];
