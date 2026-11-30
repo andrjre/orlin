@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -6,12 +7,12 @@ import '../core/exercise_catalog.dart';
 import 'theme.dart';
 
 const _artColours = [
-  Color(0xFFC9D5DF), // near body
-  Color(0xFF5E6A75), // far limbs
+  Color(0xFFD2DBE3), // near body
+  Color(0xFF66727D), // far limbs
   Color(0xFF262C33), // prop fill
   Color(0xFF46505A), // prop edge / floor
   Color(0xFF93A6B7), // weight
-  Color(0xFFC9D5DF), // head
+  Color(0xFFD2DBE3), // head
 ];
 
 /// Paints one frame of an exercise drawing (120 x 84 canvas, scaled to fit).
@@ -48,6 +49,16 @@ class _ArtPainter extends CustomPainter {
         case 1:
           fill.color = _artColours[o[4].toInt()];
           canvas.drawCircle(Offset(o[1].toDouble(), o[2].toDouble()), o[3].toDouble(), fill);
+        case 3:
+          fill.color = _artColours[o[1].toInt()];
+          final path = Path()..moveTo(o[2].toDouble(), o[3].toDouble());
+          for (var i = 4; i + 1 < o.length; i += 2) {
+            path.lineTo(o[i].toDouble(), o[i + 1].toDouble());
+          }
+          canvas.drawPath(path..close(), fill);
+        case 4:
+          fill.color = _artColours[o[7].toInt()];
+          canvas.drawPath(_capsule(o), fill);
         default:
           fill.color = _artColours[o[6].toInt()];
           canvas.drawRRect(
@@ -58,13 +69,65 @@ class _ArtPainter extends CustomPainter {
     }
   }
 
+  /// Tapered capsule: round end r1 at (x1,y1), r2 at (x2,y2). Same shape as
+  /// capsule_path in tool/exercise_art.py.
+  static Path _capsule(List<num> o) {
+    final x1 = o[1].toDouble(), y1 = o[2].toDouble(), x2 = o[3].toDouble(), y2 = o[4].toDouble();
+    final r1 = o[5].toDouble(), r2 = o[6].toDouble();
+    final dx = x2 - x1, dy = y2 - y1;
+    final l = (dx * dx + dy * dy) == 0 ? 0.01 : math.sqrt(dx * dx + dy * dy);
+    final nx = -dy / l, ny = dx / l;
+    return Path()
+      ..moveTo(x1 + nx * r1, y1 + ny * r1)
+      ..lineTo(x2 + nx * r2, y2 + ny * r2)
+      ..arcToPoint(Offset(x2 - nx * r2, y2 - ny * r2), radius: Radius.circular(r2), clockwise: false)
+      ..lineTo(x1 - nx * r1, y1 - ny * r1)
+      ..arcToPoint(Offset(x1 + nx * r1, y1 + ny * r1), radius: Radius.circular(r1), clockwise: false)
+      ..close();
+  }
+
   @override
   bool shouldRepaint(_ArtPainter old) => old.ops != ops;
 }
 
-/// Tiles for every exercise, filterable by muscle group. Click one for its steps.
+/// Exercises tab: tile grid on the left, the picked exercise on the right.
+class ExerciseLibrary extends StatefulWidget {
+  const ExerciseLibrary({super.key});
+  @override
+  State<ExerciseLibrary> createState() => _ExerciseLibraryState();
+}
+
+class _ExerciseLibraryState extends State<ExerciseLibrary> {
+  String? _id;
+
+  @override
+  Widget build(BuildContext context) {
+    final cat = ExerciseCatalog.instance;
+    final ex = cat.byId[_id] ?? (cat.all.toList()..sort((a, b) => a.name.compareTo(b.name))).first;
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(28, 20, 20, 40),
+          child: ExerciseTiles(selected: ex.id, onSelect: (e) => setState(() => _id = e.id)),
+        ),
+      ),
+      const VerticalDivider(width: 1, color: Palette.line),
+      SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 22, 26, 40),
+          child: ExerciseDetail(ex: ex),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// Tiles for every exercise, filterable by muscle group and gym/home.
 class ExerciseTiles extends StatefulWidget {
-  const ExerciseTiles({super.key});
+  const ExerciseTiles({super.key, this.selected, this.onSelect});
+  final String? selected;
+  final ValueChanged<CatExercise>? onSelect;
   @override
   State<ExerciseTiles> createState() => _ExerciseTilesState();
 }
@@ -81,7 +144,7 @@ class _ExerciseTilesState extends State<ExerciseTiles> {
         .toList()
       ..sort((a, b) => a.name.compareTo(b.name));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Wrap(spacing: 6, runSpacing: 6, children: [
+      Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
         for (final g in _groups)
           ChoiceChip(
             label: Text(g, style: const TextStyle(fontSize: 12)),
@@ -90,7 +153,7 @@ class _ExerciseTilesState extends State<ExerciseTiles> {
             visualDensity: VisualDensity.compact,
             onSelected: (_) => setState(() => _group = g),
           ),
-        const SizedBox(width: 8),
+        Container(width: 1, height: 20, color: Palette.line, margin: const EdgeInsets.symmetric(horizontal: 6)),
         for (final (k, l) in const [('all', 'Gym + home'), ('home', 'Home'), ('gym', 'Gym')])
           ChoiceChip(
             label: Text(l, style: const TextStyle(fontSize: 12)),
@@ -100,13 +163,23 @@ class _ExerciseTilesState extends State<ExerciseTiles> {
             onSelected: (_) => setState(() => _where = k),
           ),
       ]),
-      const SizedBox(height: 12),
+      const SizedBox(height: 6),
+      Text('${list.length} exercises', style: const TextStyle(fontSize: 11, color: Palette.muted)),
+      const SizedBox(height: 10),
       LayoutBuilder(builder: (_, c) {
-        const gap = 10.0;
-        final cols = (c.maxWidth / 150).floor().clamp(2, 6);
+        const gap = 12.0;
+        final cols = (c.maxWidth / 170).floor().clamp(2, 8);
         final w = (c.maxWidth - gap * (cols - 1)) / cols;
         return Wrap(spacing: gap, runSpacing: gap, children: [
-          for (final e in list) SizedBox(width: w, child: _Tile(ex: e)),
+          for (final e in list)
+            SizedBox(
+              width: w,
+              child: _Tile(
+                ex: e,
+                selected: widget.selected == e.id,
+                onTap: () => widget.onSelect != null ? widget.onSelect!(e) : showExerciseSteps(context, e),
+              ),
+            ),
         ]);
       }),
     ]);
@@ -114,8 +187,10 @@ class _ExerciseTilesState extends State<ExerciseTiles> {
 }
 
 class _Tile extends StatefulWidget {
-  const _Tile({required this.ex});
+  const _Tile({required this.ex, required this.selected, required this.onTap});
   final CatExercise ex;
+  final bool selected;
+  final VoidCallback onTap;
   @override
   State<_Tile> createState() => _TileState();
 }
@@ -123,43 +198,107 @@ class _Tile extends StatefulWidget {
 class _TileState extends State<_Tile> {
   bool _hover = false;
   @override
-  Widget build(BuildContext context) => MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          onTap: () => showExerciseSteps(context, widget.ex),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            decoration: BoxDecoration(
-              color: Palette.panel,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: _hover ? Palette.accent.withValues(alpha: 0.6) : Palette.line),
-            ),
-            padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(7),
-                child: ColoredBox(color: const Color(0xFF15181C), child: ExerciseArt(ex: widget.ex, frame: _hover ? 1 : 0)),
-              ),
-              const SizedBox(height: 6),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Text(widget.ex.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12.5, height: 1.25)),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(left: 2, top: 2),
-                child: Text('${widget.ex.group} · ${widget.ex.where == 'home' ? 'Home' : 'Gym'}',
-                    style: const TextStyle(fontSize: 11, color: Palette.muted)),
-              ),
-            ]),
+  Widget build(BuildContext context) {
+    final on = widget.selected;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          decoration: BoxDecoration(
+            color: on ? Palette.panelHi : Palette.panel,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+                color: on ? Palette.accent : (_hover ? Palette.accent.withValues(alpha: 0.5) : Palette.line)),
           ),
+          padding: const EdgeInsets.fromLTRB(7, 7, 7, 9),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: ColoredBox(color: _artBg, child: ExerciseArt(ex: widget.ex, frame: _hover ? 1 : 0)),
+            ),
+            const SizedBox(height: 7),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Text(widget.ex.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, height: 1.25, color: on ? Palette.bright : Palette.text)),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 2, top: 2),
+              child: Text('${widget.ex.group} · ${widget.ex.where == 'home' ? 'Home' : 'Gym'}',
+                  style: const TextStyle(fontSize: 11, color: Palette.muted)),
+            ),
+          ]),
         ),
+      ),
+    );
+  }
+}
+
+const _artBg = Color(0xFF15181C);
+
+/// Name, start + finish drawings and steps for one exercise.
+class ExerciseDetail extends StatelessWidget {
+  const ExerciseDetail({super.key, required this.ex, this.onClose});
+  final CatExercise ex;
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(children: [
+            Expanded(child: Text(ex.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600))),
+            if (onClose != null)
+              IconButton(icon: const Icon(Icons.close, size: 20), color: Palette.muted, onPressed: onClose),
+          ]),
+          const SizedBox(height: 2),
+          Text('${ex.group} · ${ex.where == 'home' ? 'Home, no equipment' : 'Gym'}',
+              style: const TextStyle(fontSize: 12, color: Palette.muted)),
+          const SizedBox(height: 14),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (var i = 0; i < 2; i++) ...[
+              if (i > 0) const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: ColoredBox(color: _artBg, child: ExerciseArt(ex: ex, frame: i)),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(i == 0 ? 'Start' : 'Finish', style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                ]),
+              ),
+            ],
+          ]),
+          const SizedBox(height: 18),
+          for (var i = 0; i < ex.steps.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(
+                  width: 22,
+                  child: Text('${i + 1}',
+                      style: const TextStyle(fontSize: 13.5, color: Palette.accent, fontWeight: FontWeight.w600)),
+                ),
+                Expanded(child: Text(ex.steps[i], style: const TextStyle(fontSize: 14, height: 1.45))),
+              ]),
+            ),
+          const SizedBox(height: 4),
+          TextButton.icon(
+            onPressed: () => Process.run('open', [ex.darebeeUrl]),
+            icon: const Icon(Icons.open_in_new, size: 15),
+            label: Text(ex.darebee != null ? 'Open on Darebee' : 'Search Darebee'),
+          ),
+        ],
       );
 }
 
-/// Start + finish drawings and the steps for one exercise.
+/// The same detail in a dialog (used from today's workout).
 Future<void> showExerciseSteps(BuildContext context, CatExercise ex) => showDialog<void>(
       context: context,
       builder: (ctx) => Dialog(
@@ -168,51 +307,7 @@ Future<void> showExerciseSteps(BuildContext context, CatExercise ex) => showDial
           constraints: const BoxConstraints(maxWidth: 720),
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(26, 22, 26, 22),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Row(children: [
-                Expanded(child: Text(ex.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600))),
-                IconButton(icon: const Icon(Icons.close, size: 20), color: Palette.muted,
-                    onPressed: () => Navigator.pop(ctx)),
-              ]),
-              Text('${ex.group} · ${ex.where == 'home' ? 'Home, no equipment' : 'Gym'}',
-                  style: const TextStyle(fontSize: 12, color: Palette.muted)),
-              const SizedBox(height: 14),
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                for (var i = 0; i < 2; i++) ...[
-                  if (i > 0) const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: ColoredBox(color: const Color(0xFF15181C), child: ExerciseArt(ex: ex, frame: i)),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(i == 0 ? 'Start' : 'Finish', style: const TextStyle(fontSize: 11, color: Palette.muted)),
-                    ]),
-                  ),
-                ],
-              ]),
-              const SizedBox(height: 16),
-              for (var i = 0; i < ex.steps.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 9),
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    SizedBox(
-                      width: 22,
-                      child: Text('${i + 1}', style: const TextStyle(fontSize: 13.5, color: Palette.accent, fontWeight: FontWeight.w600)),
-                    ),
-                    Expanded(child: Text(ex.steps[i], style: const TextStyle(fontSize: 14, height: 1.45))),
-                  ]),
-                ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => Process.run('open', [ex.darebeeUrl]),
-                  icon: const Icon(Icons.open_in_new, size: 15),
-                  label: Text(ex.darebee != null ? 'Open on Darebee' : 'Search Darebee'),
-                ),
-              ),
-            ]),
+            child: ExerciseDetail(ex: ex, onClose: () => Navigator.pop(ctx)),
           ),
         ),
       ),

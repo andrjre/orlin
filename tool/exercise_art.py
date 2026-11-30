@@ -10,7 +10,8 @@ Outputs:
   web/index.html                     same data inlined between EXART markers
 
 Drawing ops: [0,x1,y1,x2,y2,colour,width] line, [1,cx,cy,r,colour] circle,
-[2,x,y,w,h,radius,colour] rect. Colours: 0 near body, 1 far limbs, 2 prop fill,
+[2,x,y,w,h,radius,colour] rect, [3,colour,x,y,...] polygon,
+[4,x1,y1,x2,y2,r1,r2,colour] tapered capsule (rounded limb). Colours: 0 near body, 1 far limbs, 2 prop fill,
 3 prop edge/floor, 4 weight, 5 head. Canvas 120 x 84, floor at y=76.
 """
 import json, math, sys
@@ -58,6 +59,44 @@ class F:
 
     def circle(self, c, r, col):
         self.ops.append([1, round(c[0], 1), round(c[1], 1), r, col])
+
+    def poly(self, pts, col):
+        self.ops.append([3, col] + [round(v, 1) for p in pts for v in p])
+
+    def capsule(self, a, b, r1, r2, col):
+        """Tapered limb: round end of radius r1 at a, r2 at b."""
+        self.ops.append([4, round(a[0], 1), round(a[1], 1), round(b[0], 1), round(b[1], 1),
+                         round(r1, 2), round(r2, 2), col])
+
+    # Segment radii: (start, end) half-widths
+    R = dict(th=(3.9, 2.8), sh=(2.8, 1.9), ft=(1.8, 1.3), ua=(2.8, 2.2), fa=(2.2, 1.7), hand=2.0,
+             neck=2.0, torso=(5.0, 5.9))
+
+    def leg_seg(self, hip, k, a, toe_pt, col, k_=1.0):
+        R = self.R
+        self.capsule(hip, k, R['th'][0] * k_, R['th'][1] * k_, col)
+        self.capsule(k, a, R['sh'][0] * k_, R['sh'][1] * k_, col)
+        self.capsule(a, toe_pt, R['ft'][0] * k_, R['ft'][1] * k_, col)
+
+    def arm_seg(self, sh, e, w, col, k_=1.0):
+        R = self.R
+        self.capsule(sh, e, R['ua'][0] * k_, R['ua'][1] * k_, col)
+        self.capsule(e, w, R['fa'][0] * k_, R['fa'][1] * k_, col)
+        self.circle(w, R['hand'] * k_, col)
+
+    def head_seg(self, sh, hpos, col=None):
+        col = HEAD if col is None else col
+        self.capsule(sh, pol(sh, angle(sh, hpos), 3.5), self.R['neck'], self.R['neck'], col)
+        self.circle(hpos, HEAD_R, col)
+
+    def front_torso(self, cx, hip_y, top_y, col=NEAR):
+        """Front/back view torso: shoulders, waist, hips as one rounded shape."""
+        sy = top_y + 2.5
+        pts = [(cx - 10.5, sy + 1.5), (cx - 9.6, sy - 1.6), (cx - 6, sy - 3), (cx + 6, sy - 3), (cx + 9.6, sy - 1.6),
+               (cx + 10.5, sy + 1.5), (cx + 7.6, sy + 11), (cx + 6.6, hip_y - 5), (cx + 7.4, hip_y + 1.5),
+               (cx + 4, hip_y + 4), (cx - 4, hip_y + 4), (cx - 7.4, hip_y + 1.5), (cx - 6.6, hip_y - 5),
+               (cx - 7.6, sy + 11)]
+        self.poly(pts, col)
 
     def rect(self, x, y, w, h, col=PROP, r=1.5):
         self.ops.append([2, round(x, 1), round(y, 1), round(w, 1), round(h, 1), r, col])
@@ -151,24 +190,23 @@ class F:
         sh = pol(hip, tdir, TORSO)
         hpos = pol(sh, tdir if head is None else head, 2.5 + HEAD_R)
 
-        def leg(foot, kb, toe, col, w):
+        def leg(foot, kb, toe, col, k_):
             k, a = ik(hip, foot, TH, SH, kb)
-            self.line(hip, k, col, w); self.line(k, a, col, w)
-            self.line(a, pol(a, toe, FT), col, w - 0.9)
+            self.leg_seg(hip, k, a, pol(a, toe, FT + 0.8), col, k_)
             return k, a
 
-        def arm(hand, eb, col, w):
+        def arm(hand, eb, col, k_):
             e, wr = ik(sh, hand, UA, FA, eb)
-            self.line(sh, e, col, w); self.line(e, wr, col, w - 0.3)
+            self.arm_seg(sh, e, wr, col, k_)
             return e, wr
 
-        leg(foot2, knee2, toe2, FAR, FW)
-        _, w2 = arm(hand2, elbow2, FAR, FW - 0.3)
+        leg(foot2, knee2, toe2, FAR, 0.93)
+        _, w2 = arm(hand2, elbow2, FAR, 0.93)
         if hold2: hold2(self, w2)
-        self.line(hip, sh, NEAR, TW)
-        self.circle(hpos, HEAD_R, HEAD)
-        leg(foot, knee, toe, NEAR, LW)
-        _, w1 = arm(hand, elbow, NEAR, LW - 0.3)
+        self.head_seg(sh, hpos)
+        self.capsule(hip, pol(hip, tdir, TORSO - 1.5), self.R['torso'][0], self.R['torso'][1], NEAR)
+        leg(foot, knee, toe, NEAR, 1.0)
+        _, w1 = arm(hand, elbow, NEAR, 1.0)
         if hold: hold(self, w1)
         return dict(sh=sh, head=hpos, wrist=w1)
 
@@ -187,17 +225,14 @@ class F:
             k, a = ik(hp, ft, TH, SH, -s if knee_out else s * 0.0001)
             if knee_out:
                 k, a = ik(hp, ft, TH, SH, -s)
-            self.line(hp, k, NEAR, LW); self.line(k, a, NEAR, LW)
-            self.line(a, (a[0] + s * 3.2, a[1] + 0.4), NEAR, LW - 1)
-        self.line((cx, hip_y), (cx, top[1] + 3), NEAR, 11)
-        self.line(shL, shR, NEAR, 5.2)
-        self.line(hipL, hipR, NEAR, 5)
-        self.circle((cx, top[1] - 4.5), HEAD_R, HEAD)
+            self.leg_seg(hp, k, a, (a[0] + s * 3.4, a[1] + 0.6), NEAR)
+        self.head_seg((cx, top[1] + 1), (cx, top[1] - 4.8))
+        self.front_torso(cx, hip_y, top[1])
         for shp, s in ((shL, -1), (shR, 1)):
             hx, hy = hands
             tgt = (cx + s * hx, hy)
             e, w = ik(shp, tgt, UA, FA, -s * elbow)
-            self.line(shp, e, NEAR, LW - 0.3); self.line(e, w, NEAR, LW - 0.6)
+            self.arm_seg(shp, e, w, NEAR)
             if hold: hold(self, w)
 
 
@@ -299,7 +334,8 @@ def squat(f, t, deep=1.0, hold=None, hands=None, bar=False):
         sh = pol(hip, -62, TORSO)
     hand = hands(sh) if hands else (sh[0] + 13, sh[1] + 2)
     if bar:
-        f.plate((sh[0] - 4, sh[1] + 1), 5.5)
+        f.line((sh[0] - 6, sh[1] + 3), (sh[0] + 6, sh[1] + 3), EDGE, 2.2)
+        f.plate((sh[0] - 7, sh[1] + 3), 7)
     f.fig(hip, sh, hand, ankle, elbow=1, knee=-1, hold=hold, head=-80)
 
 
@@ -402,16 +438,15 @@ def top_body(f, arms, lifted):
             shp = (cx + s * 8 + dx, sh_y + dy)
             e = (cx + s * arms[0][0] + dx, arms[0][1] + dy)
             h = (cx + s * arms[1][0] + dx, arms[1][1] + dy)
-            f.line(shp, e, col, LW - 0.3); f.line(e, h, col, LW - 0.6)
+            f.arm_seg(shp, e, h, col)
     if lifted:
         limbs(PROP, 2.2, 2.6)
-        f.line((cx + 2.2, sh_y + 2.6), (cx + 2.2, sh_y + 12), PROP, 10)
+        f.front_torso(cx + 2.2, hip_y + 2.6, sh_y - 2.5 + 2.6, PROP)
     for s in (-1, 1):
-        f.line((cx + s * 4, hip_y), (cx + s * 6, hip_y + 16), NEAR, LW)
-        f.line((cx + s * 6, hip_y + 16), (cx + s * 6.5, hip_y + 31), NEAR, LW)
-    f.line((cx, hip_y), (cx, sh_y), NEAR, 11)
-    f.line((cx - 8, sh_y), (cx + 8, sh_y), NEAR, 5.2)
-    f.circle((cx, sh_y - 8.5), HEAD_R, HEAD)
+        k = (cx + s * 6, hip_y + 16); a = (cx + s * 6.5, hip_y + 31)
+        f.leg_seg((cx + s * 4.5, hip_y), k, a, (a[0] + s * 0.5, a[1] + 4), NEAR)
+    f.head_seg((cx, sh_y - 2), (cx, sh_y - 8.5))
+    f.front_torso(cx, hip_y, sh_y - 2.5)
     limbs(NEAR)
 
 
@@ -505,12 +540,13 @@ def _(f, t):
     # lying on the side, seen from the front: top leg lifts
     f.floor(); f.mat()
     y = FLOOR - 4
-    f.line((36, y), (60, y), NEAR, 9)          # torso
-    f.circle((29, y - 5), HEAD_R, HEAD)
-    f.line((36, y - 4), (30, y - 12), NEAR, LW)  # arm under head
-    f.line((60, y + 0.5), (98, y + 1.5), FAR, LW)  # bottom leg
+    f.leg_seg((60, y + 0.5), (78, y + 1), (95, y + 1.5), (97, y - 2.5), FAR, 0.93)  # bottom leg
+    f.head_seg((36, y - 1), (29, y - 5))
+    f.arm_seg((36, y - 2), (27, y - 2), (24, y - 9), NEAR)  # arm under head
+    f.capsule((60, y), (37, y - 0.5), 5.0, 5.9, NEAR)       # torso
     ang = 0 if t == 0 else -32
-    f.line((60, y - 1.5), pol((60, y - 1.5), ang, 36), NEAR, LW)
+    hp = (60, y - 1.5); k = pol(hp, ang, TH); a = pol(k, ang, SH)
+    f.leg_seg(hp, k, a, pol(a, ang - 90, FT + 0.8), NEAR)
     if t: f.arrow((100, y - 8), (93, y - 20))
 
 
@@ -1121,7 +1157,7 @@ ROTA = {
     'Wall sit': 'wall-sit', 'Wide push-ups, slow (3s down)': 'push-ups-wide',
 }
 
-COLOURS = ['#C9D5DF', '#5E6A75', '#262C33', '#46505A', '#93A6B7', '#C9D5DF']
+COLOURS = ['#D2DBE3', '#66727D', '#262C33', '#46505A', '#93A6B7', '#D2DBE3']
 
 
 def frames(key):
@@ -1133,6 +1169,17 @@ def frames(key):
     return out
 
 
+def capsule_path(o):
+    """SVG path for op 4: tapered capsule from (x1,y1,r1) to (x2,y2,r2)."""
+    x1, y1, x2, y2, r1, r2 = o[1:7]
+    L = math.hypot(x2 - x1, y2 - y1) or 0.01
+    nx, ny = -(y2 - y1) / L, (x2 - x1) / L
+    f = lambda v: f'{v:.1f}'
+    return (f'M{f(x1 + nx * r1)},{f(y1 + ny * r1)} L{f(x2 + nx * r2)},{f(y2 + ny * r2)} '
+            f'A{r2},{r2} 0 0 0 {f(x2 - nx * r2)},{f(y2 - ny * r2)} '
+            f'L{f(x1 - nx * r1)},{f(y1 - ny * r1)} A{r1},{r1} 0 0 0 {f(x1 + nx * r1)},{f(y1 + ny * r1)}Z')
+
+
 def to_svg(ops):
     s = [f'<svg viewBox="0 0 {W} {H}" xmlns="http://www.w3.org/2000/svg">']
     for o in ops:
@@ -1140,8 +1187,13 @@ def to_svg(ops):
             s.append(f'<line x1="{o[1]}" y1="{o[2]}" x2="{o[3]}" y2="{o[4]}" stroke="{COLOURS[o[5]]}" stroke-width="{o[6]}" stroke-linecap="round"/>')
         elif o[0] == 1:
             s.append(f'<circle cx="{o[1]}" cy="{o[2]}" r="{o[3]}" fill="{COLOURS[o[4]]}"/>')
-        else:
+        elif o[0] == 2:
             s.append(f'<rect x="{o[1]}" y="{o[2]}" width="{o[3]}" height="{o[4]}" rx="{o[5]}" fill="{COLOURS[o[6]]}"/>')
+        elif o[0] == 4:
+            s.append(f'<path d="{capsule_path(o)}" fill="{COLOURS[o[7]]}"/>')
+        else:
+            pts = ' '.join(f'{o[i]},{o[i + 1]}' for i in range(2, len(o), 2))
+            s.append(f'<polygon points="{pts}" fill="{COLOURS[o[1]]}" stroke="{COLOURS[o[1]]}" stroke-width="0.4" stroke-linejoin="round"/>')
     s.append('</svg>')
     return ''.join(s)
 

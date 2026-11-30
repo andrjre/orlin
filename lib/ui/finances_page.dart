@@ -107,14 +107,14 @@ class _FinancesPageState extends State<FinancesPage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(28, 10, 28, 0),
           child: Row(children: [
-            _TabChip(label: 'Finance',   selected: _tab == 0, onTap: () => setState(() => _tab = 0)),
+            PageTab(label: 'Finance',   selected: _tab == 0, onTap: () => setState(() => _tab = 0)),
             const SizedBox(width: 8),
-            _TabChip(label: 'Spreadsheet', selected: _tab == 1, onTap: () {
+            PageTab(label: 'Spreadsheet', selected: _tab == 1, onTap: () {
               setState(() => _tab = 1);
               widget.state.refreshLiyals();
             }),
             const SizedBox(width: 8),
-            _TabChip(label: 'Stats', selected: _tab == 2, onTap: () {
+            PageTab(label: 'Stats', selected: _tab == 2, onTap: () {
               setState(() => _tab = 2);
               widget.state.refreshLiyals();
             }),
@@ -209,31 +209,6 @@ class _FinancesPageState extends State<FinancesPage> {
 }
 
 // ── tab chip ─────────────────────────────────────────────────────────────────
-
-class _TabChip extends StatelessWidget {
-  const _TabChip({required this.label, required this.selected, required this.onTap});
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: onTap,
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: BoxDecoration(
-        color: selected ? Palette.accent.withValues(alpha: 0.15) : Colors.transparent,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: selected ? Palette.accent : Palette.line),
-      ),
-      child: Text(label, style: TextStyle(
-        fontSize: 13, fontWeight: FontWeight.w600,
-        color: selected ? Palette.accent : Palette.muted,
-      )),
-    ),
-  );
-}
 
 // ── rate field ────────────────────────────────────────────────────────────────
 

@@ -317,3 +317,30 @@ class _RenderWordText extends RenderBox {
 
   String get shownText => (_tp.text as TextSpan?)?.text ?? _full;
 }
+
+/// Pill-shaped tab used at the top of pages (Finances, Health).
+class PageTab extends StatelessWidget {
+  const PageTab({required this.label, required this.selected, required this.onTap});
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: selected ? Palette.accent.withValues(alpha: 0.15) : Colors.transparent,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: selected ? Palette.accent : Palette.line),
+      ),
+      child: Text(label, style: TextStyle(
+        fontSize: 13, fontWeight: FontWeight.w600,
+        color: selected ? Palette.accent : Palette.muted,
+      )),
+    ),
+  );
+}
+

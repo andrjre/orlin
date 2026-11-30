@@ -31,9 +31,26 @@ class ExercisePage extends StatefulWidget {
 class _ExercisePageState extends State<ExercisePage> {
   String? lift;
   bool showAll = false;
+  int _tab = 0; // 0 = Overview, 1 = Exercises
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 10, 28, 0),
+            child: Row(children: [
+              PageTab(label: 'Overview', selected: _tab == 0, onTap: () => setState(() => _tab = 0)),
+              const SizedBox(width: 8),
+              PageTab(label: 'Exercises', selected: _tab == 1, onTap: () => setState(() => _tab = 1)),
+            ]),
+          ),
+          const Divider(height: 13, color: Palette.line),
+          Expanded(child: _tab == 1 ? const ExerciseLibrary() : _overview(context)),
+        ],
+      );
+
+  Widget _overview(BuildContext context) {
     final s = widget.state;
     final plan = nextGym(s.gym, s.today);
     final progress = weightProgress(s.gym);
@@ -71,9 +88,6 @@ class _ExercisePageState extends State<ExercisePage> {
                   onChanged: (k) => setState(() => lift = k),
                 ),
               ],
-              const SizedBox(height: 24),
-              const SectionTitle('Exercises'),
-              const ExerciseTiles(),
               const SizedBox(height: 24),
               _WeightSection(state: s),
               const SizedBox(height: 24),
