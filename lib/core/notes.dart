@@ -123,3 +123,45 @@ class Keyword {
         created: DateTime.parse(j['created'] as String),
       );
 }
+
+/// Text pasted from a PDF comes with a hard line break at the end of every
+/// printed line. If [t] looks like that (several lines broken mid-sentence),
+/// joins them back into paragraphs and turns PDF bullet glyphs ("o ", "•")
+/// into "- " bullets. Anything else (code, lists, short notes) is returned as is.
+String unwrapPasted(String t) {
+  if (t.contains('```')) return t;
+  final bullet = RegExp(r'^\s*(?:o|•|●|▪|◦|‣|–|·)\s+');
+  final marker = RegExp(r'^\s*(?:[-*+] |\d+[.)] |#|>|\||- \[)');
+  final lines = t.replaceAll('\r\n', '\n').split('\n')
+      .map((l) => l.replaceFirst(bullet, '- ').trimRight()).toList();
+  final nonEmpty = lines.where((l) => l.trim().isNotEmpty).toList();
+  if (nonEmpty.length < 3) return t;
+  if (nonEmpty.where((l) => l.startsWith('    ') || l.startsWith('\t')).length > nonEmpty.length ~/ 3) return t;
+  // Hard-wrapped text: at least two lines continue a sentence onto a line
+  // that starts in lower case.
+  var wraps = 0;
+  for (var i = 0; i + 1 < lines.length; i++) {
+    final a = lines[i].trim(), b = lines[i + 1].trim();
+    if (a.isNotEmpty && b.isNotEmpty && !marker.hasMatch(b) &&
+        !RegExp(r'[.!?:]$').hasMatch(a) && RegExp(r'^[a-z(]').hasMatch(b)) {
+      wraps++;
+    }
+  }
+  if (wraps < 2) return t;
+  final longest = nonEmpty.map((l) => l.length).reduce((a, b) => a > b ? a : b);
+  final out = <String>[];
+  for (final line in lines) {
+    final b = line.trim();
+    if (out.isNotEmpty && out.last.trim().isNotEmpty && b.isNotEmpty && !marker.hasMatch(b)) {
+      final a = out.last.trimRight();
+      final endsSentence = RegExp(r'[.!?:]$').hasMatch(a);
+      // A full-length line ending a sentence was still wrapped by the PDF.
+      if (!endsSentence || (a.length >= longest * 0.75 && !a.endsWith(':'))) {
+        out[out.length - 1] = '$a $b';
+        continue;
+      }
+    }
+    out.add(line);
+  }
+  return out.join('\n');
+}

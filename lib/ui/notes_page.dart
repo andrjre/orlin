@@ -248,7 +248,8 @@ end try''']);
     // No image — paste text at cursor
     if (!mounted) return;
     final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final t = data?.text ?? '';
+    // PDF text arrives with a line break at the end of every printed line.
+    final t = unwrapPasted(data?.text ?? '');
     if (t.isEmpty || !mounted) return;
     final ac = _activeCtrl;
     final sel = ac.selection;

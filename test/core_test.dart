@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:orlin/core/calories.dart';
 import 'package:orlin/core/gym.dart';
 import 'package:orlin/core/local_event.dart';
+import 'package:orlin/core/notes.dart';
 import 'package:orlin/core/rota.dart';
 import 'package:orlin/core/tracker.dart';
 
@@ -125,5 +126,35 @@ void main() {
     expect(barcodeCandidates(' 5029266000055 '), ['5029266000055']);
     expect(barcodeCandidates('012345678905'), ['012345678905', '0012345678905']);
     expect(barcodeCandidates('abc'), isEmpty);
+  });
+
+  test('pasted PDF text is joined back into paragraphs', () {
+    const pdf = 'Read and try to understand how the current software is working, and add code\n'
+        'comments. You may wish to begin to convert the comments to javadocs. Use any UML\n'
+        'diagram of your choice to visualize and communicate how the code currently works.\n'
+        'Think about what code smells you can see in the software, what refactoring techniques\n'
+        'you think might be suitable.\n'
+        '\n'
+        'You may want to consider possible changes relating (but not limited) to:\n'
+        'o Eliminate code smells using the refactoring techniques. The following code\n'
+        'smells may exist in the code base:\n'
+        'o long method(s), magic numbers, large/god class, dead code,\n'
+        'complicated switch statement to list a few';
+    final out = unwrapPasted(pdf).split('\n');
+    expect(out[0], startsWith('Read and try'));
+    expect(out[0], endsWith('you think might be suitable.'));
+    expect(out[1], '');
+    expect(out[2], endsWith('relating (but not limited) to:'));
+    expect(out[3], '- Eliminate code smells using the refactoring techniques. The following code smells may exist in the code base:');
+    expect(out[4], '- long method(s), magic numbers, large/god class, dead code, complicated switch statement to list a few');
+    expect(out.length, 5);
+  });
+
+  test('normal pastes are left alone', () {
+    expect(unwrapPasted('one line'), 'one line');
+    const list = '- milk\n- eggs\n- bread';
+    expect(unwrapPasted(list), list);
+    const shortLines = 'Hello\nThis is fine.\nAnother line.';
+    expect(unwrapPasted(shortLines), shortLines);
   });
 }
