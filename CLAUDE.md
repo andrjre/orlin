@@ -193,9 +193,8 @@ Known loose ends:
   script holds the steps and the rota-name mapping, and writes `lib/core/exercise_catalog.g.dart` and the
   `<script id="exart">` block in web/index.html. Run `python3 tool/exercise_art.py` after editing;
   `python3 tool/exercise_art.py preview out.html` shows every drawing. New rota exercises need an `ex(...)`
-  entry, a drawing and a `ROTA` mapping. The figure is an athletic silhouette: tapered capsules (op 4) for
-  limbs with shoulder caps, a torso profile polygon (`PROFILE`: glutes, waist, chest) in side views and a
-  V-shaped torso in front views. `fig(face=...)`: +1 = chest to the right / lying on the back, -1 = face down;
+  entry, a drawing and a `ROTA` mapping. The figure is a plain stick figure (Andre's choice after two
+  shaped versions): every body line the same width (`SW`), round head, far limbs darker. `fig(face=...)`: +1 = chest to the right / lying on the back, -1 = face down;
   feet point right unless `toe` is given (the old guess from the head angle flipped feet). Every exercise must
   have its own drawing with a clearly different start and finish (the script's preview shows them all). Health has two tabs (Overview, Exercises); Exercises is a tile
   grid with a detail panel (`ExerciseLibrary` in ui/exercise_art.dart). Rota exercise names open the same

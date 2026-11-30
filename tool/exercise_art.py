@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 W, H = 120, 84
 FLOOR = 76.0
 
-TORSO, HEAD_R = 23.0, 4.5
+TORSO, HEAD_R = 23.0, 4.4
 UA, FA = 12.5, 11.5
 TH, SH, FT = 16.0, 15.5, 4.5
 NEAR, FAR, PROP, EDGE, WEIGHT, HEAD, BG = 0, 1, 2, 3, 4, 5, 6
@@ -68,53 +68,32 @@ class F:
         self.ops.append([4, round(a[0], 1), round(a[1], 1), round(b[0], 1), round(b[1], 1),
                          round(r1, 2), round(r2, 2), col])
 
-    # Segment radii: (start, end) half-widths
-    R = dict(th=(3.3, 2.2), sh=(2.3, 1.45), ft=(1.45, 1.0), ua=(2.25, 1.75), fa=(1.75, 1.3), hand=1.6,
-             neck=1.45, delt=2.9)
+    # Classic stick figure: every body line the same weight.
+    SW = 2.7        # line width, near side
+    SW_FAR = 2.5    # far side
 
-    # Side-view torso profile along the spine, hip (0) to shoulder (1):
-    # (t, back half-width, front half-width). Glutes, waist, chest, shoulders.
-    PROFILE = [(0.0, 2.9, 2.6), (0.12, 3.5, 2.6), (0.3, 2.8, 2.4), (0.45, 2.5, 2.3),
-               (0.62, 2.8, 3.2), (0.78, 3.1, 3.9), (0.9, 3.1, 3.4), (1.0, 2.6, 2.4)]
-
-    def side_torso(self, hip, sh, face, col=NEAR):
-        u = ((sh[0] - hip[0]) / TORSO, (sh[1] - hip[1]) / TORSO)
-        n = (-u[1] * face, u[0] * face)        # towards the chest
-        at = lambda t, w: (hip[0] + u[0] * TORSO * t + n[0] * w, hip[1] + u[1] * TORSO * t + n[1] * w)
-        front = [at(t, f) for t, b, f in self.PROFILE]
-        back = [at(t, -b) for t, b, f in reversed(self.PROFILE)]
-        # round the hip end
-        bottom = [at(-0.06, 1.2), at(-0.05, -1.6)]
-        self.poly(front + back + bottom[::-1], col)
+    def _w(self, col):
+        return self.SW_FAR if col == FAR else self.SW
 
     def leg_seg(self, hip, k, a, toe_pt, col, k_=1.0):
-        R = self.R
-        self.capsule(hip, k, R['th'][0] * k_, R['th'][1] * k_, col)
-        self.capsule(k, a, R['sh'][0] * k_, R['sh'][1] * k_, col)
-        self.capsule(a, toe_pt, R['ft'][0] * k_, R['ft'][1] * k_, col)
+        w = self._w(col)
+        self.line(hip, k, col, w); self.line(k, a, col, w)
+        self.line(a, pol(a, angle(a, toe_pt), 3.6), col, w)
 
-    def arm_seg(self, sh, e, w, col, k_=1.0, delt=True):
-        R = self.R
-        if delt:  # shoulder cap
-            self.capsule(sh, pol(sh, angle(sh, e), 3.2), R['delt'] * k_, R['ua'][0] * k_, col)
-        self.capsule(sh, e, R['ua'][0] * k_, R['ua'][1] * k_, col)
-        self.capsule(e, w, R['fa'][0] * k_, R['fa'][1] * k_, col)
-        self.circle(w, R['hand'] * k_, col)
+    def arm_seg(self, sh, e, w_, col, k_=1.0, delt=True):
+        w = self._w(col)
+        self.line(sh, e, col, w); self.line(e, w_, col, w)
 
     def head_seg(self, sh, hpos, col=None):
         col = HEAD if col is None else col
-        self.capsule(pol(sh, angle(sh, hpos), -1), pol(sh, angle(sh, hpos), 4.5), self.R['neck'], self.R['neck'] * 1.1, col)
+        self.line(sh, pol(hpos, angle(hpos, sh), HEAD_R), NEAR, self.SW)
         self.circle(hpos, HEAD_R, col)
 
+    def side_torso(self, hip, sh, face, col=NEAR):
+        self.line(hip, sh, col, self.SW)
+
     def front_torso(self, cx, hip_y, top_y, col=NEAR):
-        """Front/back view torso: shoulders, waist, hips as one rounded shape."""
-        sy = top_y + 2.5
-        half = [(8.6, sy + 0.6), (8.2, sy + 4), (7.4, sy + 8), (5.6, sy + 13), (5.1, sy + 16),
-                (5.6, hip_y - 2), (5.4, hip_y + 1.5), (3.2, hip_y + 3.4)]
-        right = [(cx + x, y) for x, y in half]
-        left = [(cx - x, y) for x, y in reversed(half)]
-        top = [(cx - 7.6, sy - 1.4), (cx - 3.5, sy - 2.4), (cx + 3.5, sy - 2.4), (cx + 7.6, sy - 1.4)]
-        self.poly(top + right + left, col)
+        self.line((cx, hip_y), (cx, top_y + 3), col, self.SW)
 
     def rect(self, x, y, w, h, col=PROP, r=1.5):
         self.ops.append([2, round(x, 1), round(y, 1), round(w, 1), round(h, 1), r, col])
@@ -234,17 +213,17 @@ class F:
         if hip_y is None:
             hip_y = FLOOR - TH - SH + 0.5
         feet = feet or (7, FLOOR)
-        hipL, hipR = (cx - 3.4, hip_y + 1), (cx + 3.4, hip_y + 1)
+        hipL = hipR = (cx, hip_y)
         top = (cx, hip_y - TORSO)
-        shL, shR = (cx - 8.4, top[1] + 3.2), (cx + 8.4, top[1] + 3.2)
+        shL = shR = (cx, top[1] + 4)
         for hp, s in ((hipL, -1), (hipR, 1)):
             ft = (cx + s * feet[0], feet[1])
             k, a = ik(hp, ft, TH, SH, -s if knee_out else s * 0.0001)
             if knee_out:
                 k, a = ik(hp, ft, TH, SH, -s)
             self.leg_seg(hp, k, a, (a[0] + s * 3.4, a[1] + 0.6), NEAR)
-        self.head_seg((cx, top[1] + 1), (cx, top[1] - 4.8))
         self.front_torso(cx, hip_y, top[1])
+        self.head_seg((cx, top[1] + 3), (cx, top[1] - 4.2))
         for shp, s in ((shL, -1), (shR, 1)):
             hx, hy = hands
             tgt = (cx + s * hx, hy)
@@ -302,19 +281,14 @@ def pushup_front(f, t, hx, elbow_out):
     f.floor()
     cx = 60
     hand_y = FLOOR - 1
-    sh_y = hand_y - (UA + FA - 1.5) if t == 0 else hand_y - 10
-    shL, shR = (cx - 8.4, sh_y), (cx + 8.4, sh_y)
-    f.poly([(cx - 9.2, sh_y + 1.5), (cx - 8.6, sh_y - 2.6), (cx - 4.6, sh_y - 9), (cx + 4.6, sh_y - 9),
-            (cx + 8.6, sh_y - 2.6), (cx + 9.2, sh_y + 1.5)], FAR)
-    f.poly([(cx - 4.4, sh_y - 8.6), (cx - 3.6, sh_y - 13), (cx + 3.6, sh_y - 13), (cx + 4.4, sh_y - 8.6)], FAR)
-    for shp, sgn in ((shL, -1), (shR, 1)):
+    sh_y = hand_y - (UA + FA - 3) if t == 0 else hand_y - 9
+    shp = (cx, sh_y)
+    for sgn in (-1, 1):
         hand = (cx + sgn * hx, hand_y)
         e, w = ik(shp, hand, UA, FA, sgn * elbow_out)
         f.arm_seg(shp, e, w, NEAR)
-    f.poly([(cx - 9, sh_y + 2), (cx - 8.4, sh_y - 1.8), (cx - 3, sh_y - 2.8), (cx + 3, sh_y - 2.8),
-            (cx + 8.4, sh_y - 1.8), (cx + 9, sh_y + 2), (cx + 4, sh_y + 4.5), (cx - 4, sh_y + 4.5)], NEAR)
-    f.circle((cx, sh_y + 2.5), HEAD_R + 1.1, BG)
-    f.circle((cx, sh_y + 2.5), HEAD_R, HEAD)
+    f.circle((cx, sh_y + 3), HEAD_R + 1.1, BG)
+    f.circle((cx, sh_y + 3), HEAD_R, HEAD)
 
 
 @art('push-up-wide')
@@ -465,24 +439,23 @@ def _(f, t):
 
 
 def top_body(f, arms, lifted):
-    """Seen from above, lying face down. arms: list of (shoulder side, elbow, hand)
-    offsets for the figure's right arm (mirrored). lifted adds a shadow."""
+    """Seen from above, lying face down. arms: (elbow (dx, y), hand (dx, y)) for
+    the figure's right arm, mirrored. lifted adds a shadow under the arms."""
     cx = 60
     sh_y, hip_y = 30, 52
-    def limbs(col, dx=0, dy=0, arm_only=False):
-        for s in (-1, 1):
-            shp = (cx + s * 8 + dx, sh_y + dy)
-            e = (cx + s * arms[0][0] + dx, arms[0][1] + dy)
-            h = (cx + s * arms[1][0] + dx, arms[1][1] + dy)
+    def limbs(col, dx=0, dy=0):
+        for sgn in (-1, 1):
+            shp = (cx + dx, sh_y + dy)
+            e = (cx + sgn * arms[0][0] + dx, arms[0][1] + dy)
+            h = (cx + sgn * arms[1][0] + dx, arms[1][1] + dy)
             f.arm_seg(shp, e, h, col)
     if lifted:
         limbs(PROP, 2.2, 2.6)
-        f.front_torso(cx + 2.2, hip_y + 2.6, sh_y - 2.5 + 2.6, PROP)
-    for s in (-1, 1):
-        k = (cx + s * 6, hip_y + 16); a = (cx + s * 6.5, hip_y + 31)
-        f.leg_seg((cx + s * 4.5, hip_y), k, a, (a[0] + s * 0.5, a[1] + 4), NEAR)
-    f.head_seg((cx, sh_y - 2), (cx, sh_y - 8.5))
-    f.front_torso(cx, hip_y, sh_y - 2.5)
+    for sgn in (-1, 1):
+        k = (cx + sgn * 4, hip_y + 15); a = (cx + sgn * 5, hip_y + 30)
+        f.leg_seg((cx, hip_y), k, a, (a[0] + sgn * 0.5, a[1] + 4), NEAR)
+    f.line((cx, hip_y), (cx, sh_y - 2), NEAR, f.SW)
+    f.circle((cx, sh_y - 7.5), HEAD_R, HEAD)
     limbs(NEAR)
 
 
@@ -520,10 +493,9 @@ def _(f, t):
     lift = 0 if t == 0 else 9
     if lift:  # shadows on the floor
         for sgn in (-1, 1):
-            f.capsule((cx + sgn * 8, FLOOR - 0.6), (cx + sgn * 33, FLOOR - 0.6), 1.6, 1.2, PROP)
-    f.capsule((cx - 7, y + 0.5), (cx + 7, y + 0.5), 4.2, 4.2, FAR)
+            f.line((cx + sgn * 4, FLOOR - 0.4), (cx + sgn * 33, FLOOR - 0.4), PROP, 2.6)
     for sgn in (-1, 1):
-        shp = (cx + sgn * 8, y)
+        shp = (cx, y)
         hand = (cx + sgn * 33, FLOOR - 2.2 - lift)
         e = ((shp[0] + hand[0]) / 2, (shp[1] + hand[1]) / 2 - 0.4)
         f.arm_seg(shp, e, hand, NEAR)
@@ -597,7 +569,7 @@ def _(f, t):
     f.leg_seg((60, y + 0.5), (78, y + 1), (95, y + 1.5), (97, y - 2.5), FAR, 0.93)  # bottom leg
     f.head_seg((36, y - 1), (29, y - 5))
     f.arm_seg((36, y - 2), (27, y - 2), (24, y - 9), NEAR)  # arm under head
-    f.capsule((60, y), (37, y - 0.5), 5.0, 5.9, NEAR)       # torso
+    f.line((60, y), (37, y - 0.5), NEAR, f.SW)               # torso
     ang = 0 if t == 0 else -32
     hp = (60, y - 1.5); k = pol(hp, ang, TH); a = pol(k, ang, SH)
     f.leg_seg(hp, k, a, pol(a, ang - 90, FT + 0.8), NEAR)
