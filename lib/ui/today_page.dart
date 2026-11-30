@@ -1332,6 +1332,32 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
     return remaining.clamp(0, _target * 60);
   }
 
+  Future<void> _editTime() async {
+    final ctrl = TextEditingController(text: '${_seconds ~/ 60}');
+    final m = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Minutes studied so far', style: TextStyle(fontSize: 16)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(suffixText: 'min'),
+          onSubmitted: (v) => Navigator.pop(ctx, int.tryParse(v.trim())),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, int.tryParse(ctrl.text.trim())), child: const Text('Set')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (m != null) {
+      s.studyTimerNotice = null;
+      s.setStudyTimerMinutes(m);
+    }
+  }
+
   String get _fmt {
     final total = _displaySeconds;
     final h = total ~/ 3600;
@@ -1430,13 +1456,22 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
             ),
           ),
         Row(children: [
-          Text(_fmt, style: TextStyle(
-            fontSize: 36,
-            fontWeight: FontWeight.w700,
-            fontFamily: 'monospace',
-            color: accentOrMuted,
-            letterSpacing: 1,
-          )),
+          Tooltip(
+            message: 'Click to correct the time',
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: _editTime,
+                child: Text(_fmt, style: TextStyle(
+                  fontSize: 36,
+                  fontWeight: FontWeight.w700,
+                  fontFamily: 'monospace',
+                  color: accentOrMuted,
+                  letterSpacing: 1,
+                )),
+              ),
+            ),
+          ),
           const Spacer(),
           if (!_running)
             _TimerBtn(Icons.play_arrow, _seconds > 0 ? 'Resume' : 'Start', Palette.accent, s.startStudyTimer)
@@ -1449,6 +1484,10 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
         ]),
       ]),
       const SizedBox(height: 6),
+      if (s.studyTimerNotice != null) ...[
+        Text(s.studyTimerNotice!, style: const TextStyle(fontSize: 12, color: Palette.warn)),
+        const SizedBox(height: 4),
+      ],
       // quick stat row
       if (!_running && _seconds > 0) ...[
         const Text('Paused. Press play to continue, or stop to save.',

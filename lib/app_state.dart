@@ -56,12 +56,25 @@ class AppState extends ChangeNotifier {
 
   List<StudySession> studySessions = [];
 
+  // The timer works from the clock, not by counting ticks: macOS slows timers
+  // in background apps, and counted ticks lost minutes. Seconds shown =
+  // _studyBase + time since _studyRunningSince.
+  int _studyBase = 0;
+  DateTime? _studyRunningSince;
+
+  int _studyElapsed() => _studyRunningSince == null
+      ? _studyBase
+      : _studyBase + DateTime.now().difference(_studyRunningSince!).inSeconds;
+
   void startStudyTimer() {
     _studyTimerTick?.cancel();
     _studySessionStart ??= DateTime.now().toUtc();
+    _studyBase = studyTimerSeconds;
+    _studyRunningSince = DateTime.now();
     _studyTimerTick = Timer.periodic(const Duration(seconds: 1), (_) {
-      studyTimerSeconds++;
+      studyTimerSeconds = _studyElapsed();
       if (studyTimerCountdown && studyTimerSeconds >= studyCountdownMinutes * 60) {
+        studyTimerSeconds = studyCountdownMinutes * 60;
         _finishStudySession();
       } else {
         // Checkpoint to disk every 10 s: a quit or crash loses at most that.
@@ -76,6 +89,9 @@ class AppState extends ChangeNotifier {
 
   void pauseStudyTimer() {
     _studyTimerTick?.cancel();
+    studyTimerSeconds = _studyElapsed();
+    _studyBase = studyTimerSeconds;
+    _studyRunningSince = null;
     studyTimerRunning = false;
     _persistStudyTimer();
     notifyListeners();
@@ -85,7 +101,19 @@ class AppState extends ChangeNotifier {
     _studyTimerTick?.cancel();
     studyTimerRunning = false;
     studyTimerSeconds = 0;
+    _studyBase = 0;
+    _studyRunningSince = null;
     _studySessionStart = null;
+    _persistStudyTimer();
+    notifyListeners();
+  }
+
+  /// Sets the timer to [minutes] (for correcting it), keeping it running or paused.
+  void setStudyTimerMinutes(int minutes) {
+    studyTimerSeconds = (minutes.clamp(0, 600)) * 60;
+    _studyBase = studyTimerSeconds;
+    if (_studyRunningSince != null) _studyRunningSince = DateTime.now();
+    _studySessionStart ??= DateTime.now().toUtc().subtract(Duration(seconds: studyTimerSeconds));
     _persistStudyTimer();
     notifyListeners();
   }
@@ -93,7 +121,8 @@ class AppState extends ChangeNotifier {
   void _persistStudyTimer() {
     final empty = studyTimerSeconds == 0 && !studyTimerRunning;
     store.saveStudyTimer(empty ? null : {
-      'seconds': studyTimerSeconds,
+      'seconds': studyTimerRunning ? _studyElapsed() : studyTimerSeconds,
+      'running': studyTimerRunning,
       'start': (_studySessionStart ?? DateTime.now().toUtc()).toIso8601String(),
       'countdown': studyTimerCountdown,
       'countdownMinutes': studyCountdownMinutes,
@@ -101,8 +130,14 @@ class AppState extends ChangeNotifier {
     }).catchError((_) {});
   }
 
-  // Brings back a timer that was running or paused when the app last closed.
-  // It comes back paused, so time while the app was closed is not counted.
+  /// Set when a timer left running for hours came back paused.
+  String? studyTimerNotice;
+
+  // Brings back the timer from when the app last closed. A running timer keeps
+  // running and counts the time the app was closed (restarts for updates no
+  // longer pause it), unless it was closed for over 3 hours: then it comes
+  // back paused at the last saved time, so a timer left running overnight
+  // doesn't log a whole night.
   Future<void> _restoreStudyTimer() async {
     final t = await store.loadStudyTimer();
     if (t == null) return;
@@ -110,7 +145,19 @@ class AppState extends ChangeNotifier {
     _studySessionStart = DateTime.tryParse(t['start'] as String? ?? '');
     studyTimerCountdown = t['countdown'] as bool? ?? studyTimerCountdown;
     studyCountdownMinutes = (t['countdownMinutes'] as num?)?.toInt() ?? studyCountdownMinutes;
+    _studyBase = studyTimerSeconds;
     studyTimerRunning = false;
+    final savedAt = DateTime.tryParse(t['savedAt'] as String? ?? '');
+    if (t['running'] == true && savedAt != null) {
+      final gap = DateTime.now().toUtc().difference(savedAt);
+      if (gap <= const Duration(hours: 3) && !gap.isNegative) {
+        studyTimerSeconds += gap.inSeconds;
+        startStudyTimer();
+      } else {
+        studyTimerNotice = 'The timer was left running while Orlin was closed for '
+            '${gap.inHours} hours, so it was paused at ${studyTimerSeconds ~/ 60} min.';
+      }
+    }
   }
 
   /// Flashcards to do today: reviews due plus today's share of new cards.

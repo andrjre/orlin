@@ -200,3 +200,7 @@ Known loose ends:
   grid with a detail panel (`ExerciseLibrary` in ui/exercise_art.dart). Rota exercise names open the same
   detail in a dialog. Phone: Overview / Exercises chips at the top of the Exercise tab.
   No third-party pictures: Darebee is CC BY-NC-ND (no use inside apps), so it is only linked.
+- Study timer (Mac, 30 Nov): counts from the clock (`_studyBase` + time since `_studyRunningSince`), not
+  ticks; macOS throttles background timers and counted ticks lost minutes. A timer running when the app
+  closes comes back running with the gap counted, unless the gap is over 3 hours (then paused, with
+  `studyTimerNotice`). Click the time on the Today card to correct it (`setStudyTimerMinutes`).
