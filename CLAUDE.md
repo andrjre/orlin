@@ -188,10 +188,11 @@ Known loose ends:
   or fat means auto (2 g/kg, 25% of kcal); carbs are what's left. Saved in health_settings.json.
 - Phone food tab (30 Nov): Targets sheet (`/api/health_settings/set`), Manage mode (`/api/calories/batch`
   move|copy|delete), favourites in the Log food sheet and "Favourite" in Manage (`/api/favourites/add|delete`).
-- Exercise library (Exercises tab, `core/exercise_lib.dart`, `ui/exercises_page.dart`): pictures and steps from
-  free-exercise-db (github.com/yuhonas/free-exercise-db, Unlicense), downloaded on first use to
-  `data/cache/exercises/` (excluded from the Pi sync). `exerciseRefs` maps every rota exercise name to library
-  ids, a checked Darebee slug, or hand-written steps. Darebee content is CC BY-NC-ND and forbids use inside apps,
-  so the app only links to darebee.com. Rota exercise names in the Health tab (and on the phone) open the how-to.
-  The app writes `data/cache/exercise_refs.json` for the phone, which loads pictures straight from GitHub.
-  New rota exercises need an entry in `exerciseRefs`.
+- Exercises (30 Nov): own illustrations, one style, start + finish frames, drawn by `tool/exercise_art.py`
+  (a stick figure solved with 2-bone IK from hip/shoulder/hand/ankle points, plus simple props). The same
+  script holds the steps and the rota-name mapping, and writes `lib/core/exercise_catalog.g.dart` and the
+  `<script id="exart">` block in web/index.html. Run `python3 tool/exercise_art.py` after editing;
+  `python3 tool/exercise_art.py preview out.html` shows every drawing. New rota exercises need an `ex(...)`
+  entry, a drawing and a `ROTA` mapping. Health tab: "Exercises" tile grid (filters by muscle and
+  gym/home), click for steps; rota exercise names open the same view. Phone: tiles card in the Exercise tab.
+  No third-party pictures: Darebee is CC BY-NC-ND (no use inside apps), so it is only linked.

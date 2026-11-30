@@ -400,7 +400,7 @@ _READABLE = {
     'reselling': 'reselling.json', 'settings': 'settings.json', 'goals': 'goals.json',
     'study_sessions': 'study_sessions.json', 'habit_order': 'habit_order.json',
     'rota': 'cache/rota_current.json', 'health_settings': 'health_settings.json',
-    'favourite_foods': 'favourite_foods.json', 'exercise_refs': 'cache/exercise_refs.json',
+    'favourite_foods': 'favourite_foods.json',
 }
 _file_lock = threading.Lock()
 

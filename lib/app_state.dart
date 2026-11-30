@@ -8,7 +8,6 @@ import 'package:flutter/painting.dart' show Color;
 
 import 'core/calendar.dart';
 import 'core/calories.dart';
-import 'core/exercise_lib.dart';
 import 'core/finance.dart';
 import 'core/flashcard.dart';
 import 'core/goals.dart';
@@ -363,38 +362,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ---------------------------------------------------------- exercise library
-  late final exerciseLib = ExerciseLibrary('${store.root}/data/cache/exercises');
-  Future<void>? _libLoading;
-  String? exerciseLibError;
-
-  /// Loads the exercise library (downloads it the first time). Safe to call often.
-  Future<void> loadExerciseLib() => _libLoading ??= () async {
-        try {
-          await exerciseLib.load();
-          exerciseLibError = null;
-        } catch (e) {
-          exerciseLibError = 'Could not load the exercise library: $e';
-          _libLoading = null;
-        }
-        notifyListeners();
-      }();
-
-  /// For the phone site: rota exercise name -> pictures/steps/Darebee link.
-  Future<void> _writeExerciseRefs() async {
-    final f = File('${store.root}/data/cache/exercise_refs.json');
-    await f.parent.create(recursive: true);
-    await f.writeAsString(jsonEncode({
-      for (final e in exerciseRefs.entries)
-        e.key: {
-          if (e.value.ids.isNotEmpty) 'ids': e.value.ids,
-          'darebee': darebeeUrl(e.key, e.value),
-          if (e.value.howTo != null) 'howTo': e.value.howTo,
-          if (e.value.note != null) 'note': e.value.note,
-        },
-    }));
-  }
-
   Future<void> saveHealthSettings(HealthSettings s) async {
     healthSettings = s;
     await store.saveHealthSettings(s);
@@ -567,7 +534,6 @@ class AppState extends ChangeNotifier {
       localEvents = await store.loadLocalEvents();
       rota = await store.loadRota() ?? defaultRota;
       unawaited(store.saveRotaMirror(rota));
-      unawaited(_writeExerciseRefs());
       _habitOrder = await store.loadHabitOrder();
       _taskOrder  = await store.loadTaskOrder();
       ankiCards = await store.loadFlashcards();

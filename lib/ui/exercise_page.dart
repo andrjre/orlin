@@ -14,7 +14,8 @@ import 'rota_editor.dart';
 import '../core/suggest.dart';
 import '../core/weight.dart';
 import 'charts.dart';
-import 'exercises_page.dart';
+import '../core/exercise_catalog.dart';
+import 'exercise_art.dart';
 import 'theme.dart';
 
 /// Health: calories log + gym tracker.
@@ -70,6 +71,9 @@ class _ExercisePageState extends State<ExercisePage> {
                   onChanged: (k) => setState(() => lift = k),
                 ),
               ],
+              const SizedBox(height: 24),
+              const SectionTitle('Exercises'),
+              const ExerciseTiles(),
               const SizedBox(height: 24),
               _WeightSection(state: s),
               const SizedBox(height: 24),
@@ -3671,7 +3675,10 @@ class _HowToNameState extends State<_HowToName> {
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
         child: GestureDetector(
-          onTap: () => showExerciseHowTo(context, widget.state, widget.name),
+          onTap: () {
+            final ex = ExerciseCatalog.instance.forRotaName(widget.name);
+            if (ex != null) showExerciseSteps(context, ex);
+          },
           child: Text.rich(
             TextSpan(children: [
               TextSpan(text: widget.name),
