@@ -184,7 +184,7 @@ const _upperBHome = RotaSession('Upper B', false, [
     RotaExercise('Prone W-raises', scheme: '3 x 12'), // face pull
   ]),
   RotaBlock('Arms', [
-    RotaExercise('Towel hammer curl', scheme: '3 x 10 each arm'), // hammer curl
+    RotaExercise('Under-table row, palms up', scheme: '3 x 8-12'), // biceps + back, bodyweight
     RotaExercise('Bodyweight tricep extension (hands on a chair)', scheme: '3 x 8-15'), // overhead extension
   ]),
 ]);

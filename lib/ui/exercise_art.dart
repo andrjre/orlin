@@ -13,6 +13,7 @@ const _artColours = [
   Color(0xFF46505A), // prop edge / floor
   Color(0xFF93A6B7), // weight
   Color(0xFFD2DBE3), // head
+  Color(0xFF15181C), // background (outline around a head in front of the body)
 ];
 
 /// Paints one frame of an exercise drawing (120 x 84 canvas, scaled to fit).

@@ -21,10 +21,10 @@ ROOT = Path(__file__).resolve().parent.parent
 W, H = 120, 84
 FLOOR = 76.0
 
-TORSO, HEAD_R = 23.0, 5.0
+TORSO, HEAD_R = 23.0, 4.5
 UA, FA = 12.5, 11.5
 TH, SH, FT = 16.0, 15.5, 4.5
-NEAR, FAR, PROP, EDGE, WEIGHT, HEAD = 0, 1, 2, 3, 4, 5
+NEAR, FAR, PROP, EDGE, WEIGHT, HEAD, BG = 0, 1, 2, 3, 4, 5, 6
 LW, FW, TW = 4.6, 4.2, 6.6
 
 
@@ -69,8 +69,23 @@ class F:
                          round(r1, 2), round(r2, 2), col])
 
     # Segment radii: (start, end) half-widths
-    R = dict(th=(3.9, 2.8), sh=(2.8, 1.9), ft=(1.8, 1.3), ua=(2.8, 2.2), fa=(2.2, 1.7), hand=2.0,
-             neck=2.0, torso=(5.0, 5.9))
+    R = dict(th=(3.3, 2.2), sh=(2.3, 1.45), ft=(1.45, 1.0), ua=(2.25, 1.75), fa=(1.75, 1.3), hand=1.6,
+             neck=1.45, delt=2.9)
+
+    # Side-view torso profile along the spine, hip (0) to shoulder (1):
+    # (t, back half-width, front half-width). Glutes, waist, chest, shoulders.
+    PROFILE = [(0.0, 2.9, 2.6), (0.12, 3.5, 2.6), (0.3, 2.8, 2.4), (0.45, 2.5, 2.3),
+               (0.62, 2.8, 3.2), (0.78, 3.1, 3.9), (0.9, 3.1, 3.4), (1.0, 2.6, 2.4)]
+
+    def side_torso(self, hip, sh, face, col=NEAR):
+        u = ((sh[0] - hip[0]) / TORSO, (sh[1] - hip[1]) / TORSO)
+        n = (-u[1] * face, u[0] * face)        # towards the chest
+        at = lambda t, w: (hip[0] + u[0] * TORSO * t + n[0] * w, hip[1] + u[1] * TORSO * t + n[1] * w)
+        front = [at(t, f) for t, b, f in self.PROFILE]
+        back = [at(t, -b) for t, b, f in reversed(self.PROFILE)]
+        # round the hip end
+        bottom = [at(-0.06, 1.2), at(-0.05, -1.6)]
+        self.poly(front + back + bottom[::-1], col)
 
     def leg_seg(self, hip, k, a, toe_pt, col, k_=1.0):
         R = self.R
@@ -78,25 +93,28 @@ class F:
         self.capsule(k, a, R['sh'][0] * k_, R['sh'][1] * k_, col)
         self.capsule(a, toe_pt, R['ft'][0] * k_, R['ft'][1] * k_, col)
 
-    def arm_seg(self, sh, e, w, col, k_=1.0):
+    def arm_seg(self, sh, e, w, col, k_=1.0, delt=True):
         R = self.R
+        if delt:  # shoulder cap
+            self.capsule(sh, pol(sh, angle(sh, e), 3.2), R['delt'] * k_, R['ua'][0] * k_, col)
         self.capsule(sh, e, R['ua'][0] * k_, R['ua'][1] * k_, col)
         self.capsule(e, w, R['fa'][0] * k_, R['fa'][1] * k_, col)
         self.circle(w, R['hand'] * k_, col)
 
     def head_seg(self, sh, hpos, col=None):
         col = HEAD if col is None else col
-        self.capsule(sh, pol(sh, angle(sh, hpos), 3.5), self.R['neck'], self.R['neck'], col)
+        self.capsule(pol(sh, angle(sh, hpos), -1), pol(sh, angle(sh, hpos), 4.5), self.R['neck'], self.R['neck'] * 1.1, col)
         self.circle(hpos, HEAD_R, col)
 
     def front_torso(self, cx, hip_y, top_y, col=NEAR):
         """Front/back view torso: shoulders, waist, hips as one rounded shape."""
         sy = top_y + 2.5
-        pts = [(cx - 10.5, sy + 1.5), (cx - 9.6, sy - 1.6), (cx - 6, sy - 3), (cx + 6, sy - 3), (cx + 9.6, sy - 1.6),
-               (cx + 10.5, sy + 1.5), (cx + 7.6, sy + 11), (cx + 6.6, hip_y - 5), (cx + 7.4, hip_y + 1.5),
-               (cx + 4, hip_y + 4), (cx - 4, hip_y + 4), (cx - 7.4, hip_y + 1.5), (cx - 6.6, hip_y - 5),
-               (cx - 7.6, sy + 11)]
-        self.poly(pts, col)
+        half = [(8.6, sy + 0.6), (8.2, sy + 4), (7.4, sy + 8), (5.6, sy + 13), (5.1, sy + 16),
+                (5.6, hip_y - 2), (5.4, hip_y + 1.5), (3.2, hip_y + 3.4)]
+        right = [(cx + x, y) for x, y in half]
+        left = [(cx - x, y) for x, y in reversed(half)]
+        top = [(cx - 7.6, sy - 1.4), (cx - 3.5, sy - 2.4), (cx + 3.5, sy - 2.4), (cx + 7.6, sy - 1.4)]
+        self.poly(top + right + left, col)
 
     def rect(self, x, y, w, h, col=PROP, r=1.5):
         self.ops.append([2, round(x, 1), round(y, 1), round(w, 1), round(h, 1), r, col])
@@ -172,7 +190,7 @@ class F:
     # ── side-view figure ──
     def fig(self, hip, sh, hand, foot, hand2=None, foot2=None,
             elbow=1, elbow2=None, knee=-1, knee2=None, toe=None, toe2=None,
-            head=None, hold=None, hold2=None, far_first=True):
+            head=None, hold=None, hold2=None, face=1):
         """Side view. Give hip, shoulder, hands and ankles; elbows and knees are
         solved. knee/elbow = +1/-1 bend side (in screen-angle sense). toe is the
         foot direction in degrees (default: forward along the facing)."""
@@ -180,15 +198,14 @@ class F:
         foot2 = foot2 or foot
         elbow2 = elbow if elbow2 is None else elbow2
         knee2 = knee if knee2 is None else knee2
-        face = 1 if sh[0] >= hip[0] - 0.01 else -1
-        if abs(sh[0] - hip[0]) < 4:
-            face = 1 if (head or 0) >= 0 else -1
-        toe = toe if toe is not None else (0 if face > 0 else 180)
+        # face: which side the chest is on. +1 = facing right when upright, or
+        # lying on the back; -1 = face down (push-ups, planks, bent over left).
+        toe = toe if toe is not None else 0
         toe2 = toe2 if toe2 is not None else toe
         tdir = angle(hip, sh)
         # scale shoulder to torso length so proportions never drift
         sh = pol(hip, tdir, TORSO)
-        hpos = pol(sh, tdir if head is None else head, 2.5 + HEAD_R)
+        hpos = pol(sh, tdir if head is None else head, 3.4 + HEAD_R)
 
         def leg(foot, kb, toe, col, k_):
             k, a = ik(hip, foot, TH, SH, kb)
@@ -204,7 +221,7 @@ class F:
         _, w2 = arm(hand2, elbow2, FAR, 0.93)
         if hold2: hold2(self, w2)
         self.head_seg(sh, hpos)
-        self.capsule(hip, pol(hip, tdir, TORSO - 1.5), self.R['torso'][0], self.R['torso'][1], NEAR)
+        self.side_torso(hip, sh, face)
         leg(foot, knee, toe, NEAR, 1.0)
         _, w1 = arm(hand, elbow, NEAR, 1.0)
         if hold: hold(self, w1)
@@ -217,9 +234,9 @@ class F:
         if hip_y is None:
             hip_y = FLOOR - TH - SH + 0.5
         feet = feet or (7, FLOOR)
-        hipL, hipR = (cx - 5, hip_y), (cx + 5, hip_y)
+        hipL, hipR = (cx - 3.4, hip_y + 1), (cx + 3.4, hip_y + 1)
         top = (cx, hip_y - TORSO)
-        shL, shR = (cx - 9.5, top[1] + 2.5), (cx + 9.5, top[1] + 2.5)
+        shL, shR = (cx - 8.4, top[1] + 3.2), (cx + 8.4, top[1] + 3.2)
         for hp, s in ((hipL, -1), (hipR, 1)):
             ft = (cx + s * feet[0], feet[1])
             k, a = ik(hp, ft, TH, SH, -s if knee_out else s * 0.0001)
@@ -272,7 +289,7 @@ def pushup(f, t, hands_y=FLOOR, feet_y=FLOOR - 2.2, hand_x=38, low=10.5):
     up = UA + FA - 0.4 if t == 0 else low
     sh = (hand_x + 1, hand[1] - up)
     hip, ankle = plank_line(sh, feet_y)
-    f.fig(hip, sh, hand, ankle, elbow=1, knee=1, toe=95, head=angle(hip, sh) - 4)
+    f.fig(hip, sh, hand, ankle, elbow=1, knee=1, toe=95, head=angle(hip, sh) - 4, face=-1)
     return hip, sh
 
 
@@ -280,14 +297,33 @@ def pushup(f, t, hands_y=FLOOR, feet_y=FLOOR - 2.2, hand_x=38, low=10.5):
 def _(f, t): pushup(f, t)
 
 
+def pushup_front(f, t, hx, elbow_out):
+    """Seen from the head end: hands on the floor, body going away behind."""
+    f.floor()
+    cx = 60
+    hand_y = FLOOR - 1
+    sh_y = hand_y - (UA + FA - 1.5) if t == 0 else hand_y - 10
+    shL, shR = (cx - 8.4, sh_y), (cx + 8.4, sh_y)
+    f.poly([(cx - 9.2, sh_y + 1.5), (cx - 8.6, sh_y - 2.6), (cx - 4.6, sh_y - 9), (cx + 4.6, sh_y - 9),
+            (cx + 8.6, sh_y - 2.6), (cx + 9.2, sh_y + 1.5)], FAR)
+    f.poly([(cx - 4.4, sh_y - 8.6), (cx - 3.6, sh_y - 13), (cx + 3.6, sh_y - 13), (cx + 4.4, sh_y - 8.6)], FAR)
+    for shp, sgn in ((shL, -1), (shR, 1)):
+        hand = (cx + sgn * hx, hand_y)
+        e, w = ik(shp, hand, UA, FA, sgn * elbow_out)
+        f.arm_seg(shp, e, w, NEAR)
+    f.poly([(cx - 9, sh_y + 2), (cx - 8.4, sh_y - 1.8), (cx - 3, sh_y - 2.8), (cx + 3, sh_y - 2.8),
+            (cx + 8.4, sh_y - 1.8), (cx + 9, sh_y + 2), (cx + 4, sh_y + 4.5), (cx - 4, sh_y + 4.5)], NEAR)
+    f.circle((cx, sh_y + 2.5), HEAD_R + 1.1, BG)
+    f.circle((cx, sh_y + 2.5), HEAD_R, HEAD)
+
+
 @art('push-up-wide')
-def _(f, t):
-    pushup(f, t)
-    if t: f.arrow((30, 40), (30, 50))
+def _(f, t): pushup_front(f, t, 21, -1)
 
 
 @art('push-up-diamond')
-def _(f, t): pushup(f, t, low=11.5)
+def _(f, t):
+    pushup_front(f, t, 2.2, -1)
 
 
 @art('push-up-decline')
@@ -306,7 +342,7 @@ def _(f, t):
         hip = (64, 35); sh = pol(hip, angle(hip, hand), TORSO)
     else:
         hip = (60, 41); sh = (46, 59)
-    f.fig(hip, sh, hand, ankle, elbow=1, knee=1, toe=0, head=angle(hip, sh))
+    f.fig(hip, sh, hand, ankle, elbow=1, knee=1, toe=0, head=angle(hip, sh), face=-1)
 
 
 @art('plank-side')
@@ -319,7 +355,7 @@ def _(f, t):
         hip = (57, FLOOR - 3.6)
         ankle = (57 + TH + SH - 0.3, FLOOR - 2.4)
     hand = (sh[0] + 11, FLOOR - 1.4)
-    f.fig(hip, sh, hand, ankle, hand2=hand, elbow=1, knee=1, toe=-90, head=angle(hip, sh) - 8)
+    f.fig(hip, sh, hand, ankle, hand2=hand, elbow=1, knee=1, toe=-90, head=angle(hip, sh) - 8, face=-1)
 
 
 # ── squats and lunges ──
@@ -425,7 +461,7 @@ def _(f, t):
     lift = 0 if t == 0 else 1
     sh = (39, FLOOR - 4 - lift * 5)
     f.fig(hip, sh, (sh[0] - 22, sh[1] - lift * 6 + 0.5), (96, FLOOR - 3 - lift * 6),
-          elbow=1, knee=1, toe=95, head=180 - lift * 15)
+          elbow=1, knee=1, toe=95, head=180 - lift * 15, face=-1)
 
 
 def top_body(f, arms, lifted):
@@ -464,22 +500,40 @@ def prone_arms(f, t, shape):
     f.fig(hip, sh, hand, (100, FLOOR - 2.5), elbow=1 if shape != 'W' else -1, knee=1, toe=95, head=185 - lift * 2)
 
 
+def prone_side(f, hand, elbow, lift):
+    f.floor(); f.mat()
+    hip = (68, FLOOR - 4)
+    sh = (45, FLOOR - 5 - lift)
+    f.fig(hip, sh, hand, (100, FLOOR - 2.4), elbow=elbow, knee=1, toe=95, head=184 - lift * 2, face=-1)
+
+
 @art('prone-y')
 def _(f, t):
-    f.mat(14, 106)
-    top_body(f, [(16, 18), (24, 7)], t == 1)
+    prone_side(f, (22, FLOOR - 2.2) if t == 0 else (23, FLOOR - 15), 1, 0 if t == 0 else 1.5)
 
 
 @art('prone-t')
 def _(f, t):
-    f.mat(14, 106)
-    top_body(f, [(20, 30), (32, 30)], t == 1)
+    """Seen from the head end, lying face down: arms out in a T."""
+    f.floor(); f.mat()
+    cx, y = 60, FLOOR - 4
+    lift = 0 if t == 0 else 9
+    if lift:  # shadows on the floor
+        for sgn in (-1, 1):
+            f.capsule((cx + sgn * 8, FLOOR - 0.6), (cx + sgn * 33, FLOOR - 0.6), 1.6, 1.2, PROP)
+    f.capsule((cx - 7, y + 0.5), (cx + 7, y + 0.5), 4.2, 4.2, FAR)
+    for sgn in (-1, 1):
+        shp = (cx + sgn * 8, y)
+        hand = (cx + sgn * 33, FLOOR - 2.2 - lift)
+        e = ((shp[0] + hand[0]) / 2, (shp[1] + hand[1]) / 2 - 0.4)
+        f.arm_seg(shp, e, hand, NEAR)
+    f.circle((cx, y + 0.5), HEAD_R + 1.1, BG)
+    f.circle((cx, y + 0.5), HEAD_R, HEAD)
 
 
 @art('prone-w')
 def _(f, t):
-    f.mat(14, 106)
-    top_body(f, [(18, 40), (20, 25)], t == 1)
+    prone_side(f, (36, FLOOR - 2.2) if t == 0 else (36, FLOOR - 11), -1, 0 if t == 0 else 1.5)
 
 
 @art('snow-angel')
@@ -578,9 +632,10 @@ def _(f, t):
 
 @art('hammer-curl')
 def _(f, t):
-    sh_y = STAND_HIP_Y - TORSO
-    hand = (61, sh_y + 23.5) if t == 0 else (66, sh_y + 3)
-    standing(f, hand, elbow=-1, hold=db90)
+    f.floor()
+    sh_y = STAND_HIP_Y - TORSO + 3.2
+    hands = (11.5, sh_y + 22.5) if t == 0 else (12, sh_y + 4)
+    f.front(hands, elbow=1, hold=db90, feet=(5, FLOOR - 2.2))
 
 
 @art('overhead-triceps')
@@ -658,7 +713,7 @@ def _(f, t):
 def _(f, t):
     f.floor(); f.post(104)
     sh = STAND_HIP_Y - TORSO
-    hand = (66, sh + 14) if t == 0 else (80, sh + 11)
+    hand = (63, sh + 13) if t == 0 else (84, sh + 11)
     standing(f, hand, elbow=-1, hold=lambda f, w: (f.cable((104, sh + 12), w), f.handle(w)))
 
 
@@ -688,7 +743,7 @@ def seated(f, hand, elbow=1, hold=None, lean=0, hip=(52, 51), foot=(80, FLOOR - 
 @art('chest-press')
 def _(f, t):
     seat(f)
-    hand = (68, 33) if t == 0 else (78, 32)
+    hand = (64, 33) if t == 0 else (80, 31)
     seated(f, hand, elbow=1, hold=grip)
     f.line((hand[0] + 2, hand[1]), (100, 28), EDGE, 2.2); f.post(100, 10)
 
@@ -696,7 +751,7 @@ def _(f, t):
 @art('shoulder-press')
 def _(f, t):
     seat(f)
-    hand = (58, 21) if t == 0 else (57, 4)
+    hand = (59, 24) if t == 0 else (57, 4)
     seated(f, hand, elbow=-1, hold=grip)
 
 
@@ -739,7 +794,7 @@ def _(f, t):
     f.rect(26, 62, 30, 5, PROP, 1.5)
     hip = (44, 60)
     sh = pol(hip, -120, TORSO)
-    plate_x = 72 if t == 0 else 88
+    plate_x = 64 if t == 0 else 90
     f.line((plate_x, 26), (plate_x + 10, 48), PROP, 5)
     foot = (plate_x + 3, 34)
     f.fig(hip, sh, (46, 54), foot, elbow=1, knee=-1, toe=-60)
@@ -748,7 +803,7 @@ def _(f, t):
 @art('dip-machine')
 def _(f, t):
     seat(f)
-    hand = (52, 44) if t == 0 else (54, 62)
+    hand = (50, 36) if t == 0 else (55, 64)
     seated(f, hand, elbow=1, hold=grip)
 
 
@@ -791,7 +846,7 @@ def _(f, t):
     sh = (49, 40)
     hand = (sh[0] + 1, sh[1] + 23) if t == 0 else (62, 37)
     f.fig(hip, sh, hand, (84, FLOOR - 2.2), hand2=(44, 53.5), foot2=(66, FLOOR - 2.2),
-          elbow=1, elbow2=1, knee=-1, hold=db90, head=185)
+          elbow=1, elbow2=1, knee=-1, hold=db90, head=185, face=-1, toe=180)
 
 
 @art('bench-dip')
@@ -810,7 +865,7 @@ def _(f, t):
     ankle = (98, FLOOR - 2.2)
     sh = (32, 36) if t == 0 else (40, 46)
     hip = pol(ankle, angle(ankle, sh), math.dist(ankle, sh) - TORSO)
-    f.fig(hip, sh, hands, ankle, elbow=1 if t == 0 else -1, knee=1, toe=95, head=angle(hip, sh))
+    f.fig(hip, sh, hands, ankle, elbow=1 if t == 0 else -1, knee=1, toe=95, head=angle(hip, sh), face=-1)
 
 
 @art('towel-curl')
@@ -824,9 +879,17 @@ def _(f, t):
     f.towel((foot[0] + 2, FLOOR - 0.5), hand)
 
 
-@art('towel-hammer-curl')
+@art('table-row')
 def _(f, t):
-    ART['towel-curl'](f, t)
+    f.floor()
+    f.rect(18, 34, 46, 4, PROP, 1.5)
+    for x in (21, 61):
+        f.line((x, 38), (x, FLOOR + 2), EDGE, 2.6)
+    hand = (40, 39.5)
+    ankle = (104, FLOOR - 2.2)
+    sh = (38, 60) if t == 0 else (39, 46)
+    hip = pol(ankle, angle(ankle, sh), math.dist(ankle, sh) - TORSO)
+    f.fig(hip, sh, hand, ankle, elbow=-1, knee=1, toe=-80, head=angle(hip, sh))
 
 
 # ── hanging and suspension ──
@@ -883,7 +946,7 @@ def _(f, t):
         hip = (58, 36)
         ankle = (64, 50)
         knee = 1
-    f.fig(hip, sh, hand, ankle, elbow=-1, knee=knee, toe=0, head=angle(hip, sh))
+    f.fig(hip, sh, hand, ankle, elbow=-1, knee=knee, toe=0, head=angle(hip, sh), face=-1)
     f.strap((100, 6), (ankle[0] + 2, ankle[1]))
 
 
@@ -1106,10 +1169,10 @@ ex('towel-curl', 'Towel curl', 'Arms', 'home', 'towel-curl', [
     'Sit on a chair and loop a towel under one foot, an end in each hand, palms up.',
     'Curl your hands up while pushing down with your foot to make it hard.',
     'Lower slowly, still resisting with your foot.'])
-ex('towel-hammer-curl', 'Towel hammer curl', 'Arms', 'home', 'towel-hammer-curl', [
-    'Sit on a chair and loop a towel under one foot, palms facing each other.',
-    'Curl your hands up while pushing down with your foot.',
-    'Lower slowly, still resisting.'])
+ex('table-row', 'Under-table row, palms up', 'Arms', 'home', 'table-row', [
+    'Lie under a sturdy table and hold its edge with your palms facing you, hands shoulder-width apart.',
+    'Keep your body straight from heels to head and pull your chest up to the table, elbows close to your sides.',
+    'Lower slowly until your arms are straight. Bend your knees to make it easier.'])
 ex('hanging-knee-raise', 'Hanging knee raise', 'Core', 'gym', 'hanging-knee-raise', [
     'Hang from a bar with your arms straight.',
     'Bring your knees up towards your chest without swinging.',
@@ -1152,12 +1215,12 @@ ROTA = {
     'Slow crunches': 'crunch', 'Slow squats (3s down)': 'squat', 'Smith squat': 'smith-squat',
     'Standing dumbbell calf raise': 'calf-raise', 'Superman hold': 'superman',
     'Suspension trainer knee tuck': 'suspension-knee-tuck', 'Suspension trainer row': 'suspension-row',
-    'Towel curl (pull against your foot)': 'towel-curl', 'Towel hammer curl': 'towel-hammer-curl',
+    'Towel curl (pull against your foot)': 'towel-curl', 'Under-table row, palms up': 'table-row',
     'Towel slide leg curl': 'towel-leg-curl', 'Triceps extension': 'triceps-machine',
     'Wall sit': 'wall-sit', 'Wide push-ups, slow (3s down)': 'push-ups-wide',
 }
 
-COLOURS = ['#D2DBE3', '#66727D', '#262C33', '#46505A', '#93A6B7', '#D2DBE3']
+COLOURS = ['#D2DBE3', '#66727D', '#262C33', '#46505A', '#93A6B7', '#D2DBE3', '#15181C']
 
 
 def frames(key):
