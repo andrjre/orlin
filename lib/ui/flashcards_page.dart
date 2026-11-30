@@ -1021,6 +1021,17 @@ class _StudyViewState extends State<_StudyView> {
             ),
             const SizedBox(width: 12),
           ],
+          if (_idx < _queue.length && card.deck.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              margin: const EdgeInsets.only(right: 6),
+              decoration: BoxDecoration(
+                color: Palette.line,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(card.deck.split('::').last,
+                  style: const TextStyle(fontSize: 11, color: Palette.muted)),
+            ),
           TextButton(onPressed: widget.onDone, child: const Text('End session', style: TextStyle(fontSize: 12))),
         ]),
       ),

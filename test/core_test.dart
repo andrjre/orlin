@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:orlin/core/calories.dart';
 import 'package:orlin/core/gym.dart';
 import 'package:orlin/core/local_event.dart';
 import 'package:orlin/core/rota.dart';
@@ -69,10 +70,10 @@ void main() {
 
     test('day index skips Sundays and wraps by cycle length', () {
       final start = DateTime.utc(2026, 11, 25); // Wednesday, Day 1
-      expect(rotaIndex(start, DateTime.utc(2026, 11, 25), 8), 0);
-      expect(rotaIndex(start, DateTime.utc(2026, 11, 29), 8), null); // Sunday
-      expect(rotaIndex(start, DateTime.utc(2026, 11, 30), 8), 4);
-      expect(rotaIndex(start, DateTime.utc(2026, 12, 4), 8), 0);
+      expect(rotaIndex(start, DateTime.utc(2026, 11, 25), 4), 0);
+      expect(rotaIndex(start, DateTime.utc(2026, 11, 29), 4), null); // Sunday
+      expect(rotaIndex(start, DateTime.utc(2026, 11, 30), 4), 0); // 4 training days on
+      expect(rotaIndex(start, DateTime.utc(2026, 12, 1), 4), 1);
     });
 
     test('old log names count as history for the plan names', () {
@@ -82,11 +83,31 @@ void main() {
         ]),
       ];
       const day = RotaSession('t', true, [RotaBlock('Arms', [RotaExercise('Dumbbell bicep curl')])]);
-      final item = rotaItems(day, hist, const {}).single;
+      final item = rotaItems(day, hist).single;
       expect(item.last?.name, 'Bicep curl');
-      expect(item.target, 30);
-      expect(item.progressed, isTrue);
+      // 3 x 10 is inside 8-12 but not the top, so the weight holds until 3 x 12.
+      expect(item.target, 25);
+      expect(item.progressed, isFalse);
+      final hit = rotaItems(day, [
+        GymSession(id: 'g2', date: '2026-11-22', exercises: [
+          ExerciseLog(name: 'Dumbbell bicep curl', weight: 25, unit: 'lbs', sets: 3, reps: 12),
+        ]),
+      ]).single;
+      expect(hit.target, 30);
+      expect(hit.progressed, isTrue);
     });
+  });
+
+  test('each gym workout carries its home version', () {
+    expect(defaultRota.map((s) => s.title), ['Upper A', 'Lower A', 'Upper B', 'Lower B']);
+    // Each home version is that workout done at home: same name, same muscle groups.
+    for (final s in defaultRota) {
+      expect(s.home?.title, s.title);
+      expect(s.home!.blocks.map((b) => b.muscle), s.blocks.map((b) => b.muscle));
+    }
+    final back = RotaSession.fromJson(defaultRota.first.toJson());
+    expect(back.home?.title, 'Upper A');
+    expect(back.home?.exercises.length, defaultRota.first.home!.exercises.length);
   });
 
   group('reselling rows', () {
@@ -97,5 +118,12 @@ void main() {
       expect(TrackerRow.fromJson(a.toJson()).id, a.id);
       expect(a.copyWith(status: 'Shipped').id, a.id);
     });
+  });
+
+  test('barcode forms tried for a lookup', () {
+    expect(barcodeCandidates('05029266000055'), ['05029266000055', '5029266000055']);
+    expect(barcodeCandidates(' 5029266000055 '), ['5029266000055']);
+    expect(barcodeCandidates('012345678905'), ['012345678905', '0012345678905']);
+    expect(barcodeCandidates('abc'), isEmpty);
   });
 }

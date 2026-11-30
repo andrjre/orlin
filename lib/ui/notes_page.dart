@@ -685,6 +685,38 @@ end try''']);
     tab.saveTimer = Timer(const Duration(milliseconds: 800), _flush);
   }
 
+  int _seenNotesRev = 0;
+
+  // A note was edited on another device (phone, via the Pi). Open tabs with
+  // no unsaved edits take the new text, so a later save here can't write the
+  // old text back over it. A tab still waiting to save keeps its own text.
+  void _takeExternalEdits() {
+    final byId = {for (final n in widget.state.notes) n.id: n};
+    var touched = false;
+    for (var i = 0; i < _openTabs.length; i++) {
+      final tab = _openTabs[i];
+      final fresh = byId[tab.noteId];
+      if (fresh == null || (tab.saveTimer?.isActive ?? false)) continue;
+      if (tab.title == fresh.title && tab.body == fresh.body &&
+          (i != _activeTabIndex || identical(_selected, fresh))) continue;
+      tab.title = fresh.title;
+      tab.body = fresh.body;
+      if (i == _activeTabIndex) {
+        _selected = fresh;
+        if (_titleCtrl.text != fresh.title) _titleCtrl.text = fresh.title;
+        if (_bodyCtrl.text != fresh.body) {
+          final at = _bodyCtrl.selection.baseOffset;
+          _bodyCtrl.text = fresh.body;
+          if (at >= 0) {
+            _bodyCtrl.selection = TextSelection.collapsed(offset: at.clamp(0, fresh.body.length));
+          }
+        }
+      }
+      touched = true;
+    }
+    if (touched) setState(() {});
+  }
+
   void _flush() {
     final n = _selected;
     if (n == null) return;
@@ -1555,6 +1587,12 @@ end try''';
   @override
   Widget build(BuildContext context) {
     final s = widget.state;
+    if (s.notesRev != _seenNotesRev) {
+      _seenNotesRev = s.notesRev;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _takeExternalEdits();
+      });
+    }
     final folders = s.noteFolders;
     final allNotes = List.of(s.notes)
       ..sort((a, b) {
@@ -3166,9 +3204,13 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
 
   void _rebuild(String body) {
     _lastText = body;
+    _rebuildBlocks(_parseEdBlocks(body));
+  }
+
+  void _rebuildBlocks(List<_EdBlock> blocks) {
     _clear();
     _lastFocusedCtrl = null;
-    _blocks = _parseEdBlocks(body);
+    _blocks = blocks;
     _gen++;
     var first = true;
     for (final b in _blocks) {
@@ -3186,6 +3228,11 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
       c.addListener(() => _snapOutOfBox(c));
       c.addListener(() => widget.onSelectionChanged?.call());
     }
+    // Up/Down on the first/last line moves into the neighbouring text block.
+    for (final f in _foci) {
+      f.onKeyEvent = (n, e) =>
+          _selectAllKeys(n, e) ?? _arrowNav(n, e) ?? widget.onKeyEvent(n, e);
+    }
     // Track last focused block so toolbar can format even after losing focus.
     for (var i = 0; i < _foci.length; i++) {
       final idx = i;
@@ -3194,6 +3241,111 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
       });
     }
     if (mounted) setState(() {});
+  }
+
+  // ── select all across blocks ────────────────────────────────────────────
+  // Cmd+A (or Ctrl+A) highlights every text block. While the whole note is
+  // selected: copy/cut take the whole note, Delete clears it, typing replaces
+  // it, and any other key or click drops back to a normal caret.
+  bool _allSelected = false;
+
+  void _selectWholeNote() {
+    _allSelected = true;
+    for (final c in _ctrls) {
+      c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length);
+      c.setHighlightAll(true);
+    }
+  }
+
+  void _dropWholeSelection({FocusNode? keep}) {
+    if (!_allSelected) return;
+    _allSelected = false;
+    for (var i = 0; i < _ctrls.length; i++) {
+      _ctrls[i].setHighlightAll(false);
+      if (_foci[i] == keep) continue;
+      _ctrls[i].selection = const TextSelection.collapsed(offset: 0);
+    }
+  }
+
+  void _replaceWholeNote(String text) {
+    _allSelected = false;
+    _setBody(text, reparse: true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) revealOffset(text.length);
+    });
+  }
+
+  KeyEventResult? _selectAllKeys(FocusNode node, KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return null;
+    final hw = HardwareKeyboard.instance;
+    final cmd = hw.isMetaPressed || hw.isControlPressed;
+    final k = e.logicalKey;
+    if (cmd && k == LogicalKeyboardKey.keyA) {
+      _selectWholeNote();
+      return KeyEventResult.handled;
+    }
+    if (!_allSelected) return null;
+    if (<LogicalKeyboardKey>{
+      LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.shiftRight,
+      LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.metaRight,
+      LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.controlRight,
+      LogicalKeyboardKey.altLeft, LogicalKeyboardKey.altRight,
+    }.contains(k)) return null;
+    final body = _edBlocksToBody(_blocks);
+    if (cmd && k == LogicalKeyboardKey.keyC) {
+      Clipboard.setData(ClipboardData(text: body));
+      return KeyEventResult.handled;
+    }
+    if (cmd && k == LogicalKeyboardKey.keyX) {
+      Clipboard.setData(ClipboardData(text: body));
+      _replaceWholeNote('');
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.backspace || k == LogicalKeyboardKey.delete) {
+      _replaceWholeNote('');
+      return KeyEventResult.handled;
+    }
+    final ch = e.character;
+    if (!cmd && ch != null && ch.isNotEmpty && ch.codeUnitAt(0) >= 32) {
+      _replaceWholeNote(ch);
+      return KeyEventResult.handled;
+    }
+    _dropWholeSelection(keep: node);
+    return null;
+  }
+
+  // The note is several text fields (split by images and tables). Arrow keys
+  // at the top or bottom line of one carry on into the next, keeping the
+  // caret's horizontal position.
+  KeyEventResult? _arrowNav(FocusNode node, KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return null;
+    final up = e.logicalKey == LogicalKeyboardKey.arrowUp;
+    final down = e.logicalKey == LogicalKeyboardKey.arrowDown;
+    if (!up && !down) return null;
+    final hw = HardwareKeyboard.instance;
+    if (hw.isShiftPressed || hw.isMetaPressed || hw.isAltPressed || hw.isControlPressed) return null;
+    final ci = _foci.indexOf(node);
+    final to = up ? ci - 1 : ci + 1;
+    if (ci < 0 || to < 0 || to >= _ctrls.length) return null;
+    final sel = _ctrls[ci].selection;
+    if (!sel.isValid || !sel.isCollapsed) return null;
+    final ctx = _textKeys[ci].currentContext, toCtx = _textKeys[to].currentContext;
+    if (ctx == null || toCtx == null) return null;
+    final re = _NotesPageState._findRenderEditable(ctx);
+    final re2 = _NotesPageState._findRenderEditable(toCtx);
+    if (re == null || re2 == null || !re.hasSize || !re2.hasSize) return null;
+    final caret = re.getLocalRectForCaret(sel.extent);
+    final edge = re.getLocalRectForCaret(
+        TextPosition(offset: up ? 0 : _ctrls[ci].text.length));
+    final onEdge = up ? caret.top <= edge.top + 1 : caret.top >= edge.top - 1;
+    if (!onEdge) return null;
+    final gx = re.localToGlobal(caret.center).dx;
+    final lx = re2.globalToLocal(Offset(gx, 0)).dx.clamp(0.0, re2.size.width);
+    final ly = up ? re2.size.height - 4 : 4.0;
+    final pos = re2.getPositionForPoint(re2.localToGlobal(Offset(lx, ly)));
+    _foci[to].requestFocus();
+    _ctrls[to].selection = TextSelection.collapsed(offset: pos.offset);
+    return KeyEventResult.handled;
   }
 
   // The hidden "- [ ] " prefix is not a place to type: keep the caret after it.
@@ -3311,7 +3463,102 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     widget.controller.value = widget.controller.value.copyWith(text: newBody);
     _updating = false;
     widget.onChanged();
+    _scheduleReflow();
   }
+
+  // ── text wrapping around floated images ─────────────────────────────────
+  // Text after a floated image is held in two blocks: the lines that start
+  // beside the image, and the rest, full width below it. Moving lines between
+  // them never changes the note body (blocks are joined by '\n'), so this is
+  // purely layout. It is re-checked after every edit, resize and image load.
+  bool _reflowQueued = false;
+
+  void _scheduleReflow() {
+    if (_reflowQueued) return;
+    _reflowQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _reflowQueued = false;
+      if (mounted) _reflowFloats();
+    });
+  }
+
+  void _reflowFloats() {
+    var ci = 0;
+    for (var bi = 0; bi < _blocks.length; bi++) {
+      final b = _blocks[bi];
+      if (b is _EdText) { ci++; continue; }
+      if (b is! _EdImage || !_isFloatTag(b.tag)) continue;
+      if (bi + 1 >= _blocks.length || _blocks[bi + 1] is! _EdText) continue;
+      final beside = _blocks[bi + 1] as _EdText;
+      final below = bi + 2 < _blocks.length && _blocks[bi + 2] is _EdText
+          ? _blocks[bi + 2] as _EdText : null;
+      final imgBox = _floatImgKeys[bi]?.currentContext?.findRenderObject() as RenderBox?;
+      final txtCtx = _textKeys[ci].currentContext;
+      if (imgBox == null || !imgBox.hasSize || txtCtx == null) continue;
+      final imgH = imgBox.size.height;
+      if (imgH < 30) continue; // image not loaded yet
+      final re = _NotesPageState._findRenderEditable(txtCtx);
+      if (re == null || !re.hasSize) continue;
+
+      final lines = beside.text.split('\n');
+      // First line (after the first) that starts at or below the image's bottom.
+      var off = lines.first.length + 1;
+      int? k;
+      for (var i = 1; i < lines.length; i++) {
+        final y = re.getLocalRectForCaret(TextPosition(offset: off)).top;
+        if (y >= imgH) { k = i; break; }
+        off += lines[i].length + 1;
+      }
+      List<_EdBlock>? next;
+      if (k != null) {
+        final moved = lines.sublist(k).join('\n');
+        next = [
+          ..._blocks.sublist(0, bi + 1),
+          _EdText(lines.sublist(0, k).join('\n')),
+          _EdText(below == null ? moved : '$moved\n${below.text}'),
+          ..._blocks.sublist(below == null ? bi + 2 : bi + 3),
+        ];
+      } else if (below != null && re.size.height < imgH) {
+        // Room left beside the image: pull the next line up.
+        final bl = below.text.split('\n');
+        next = [
+          ..._blocks.sublist(0, bi + 1),
+          _EdText('${beside.text}\n${bl.first}'),
+          if (bl.length > 1) _EdText(bl.sublist(1).join('\n')),
+          ..._blocks.sublist(bi + 3),
+        ];
+      }
+      if (next != null) {
+        _applyLayoutBlocks(next);
+        return; // the next frame checks again
+      }
+    }
+  }
+
+  // Swap in a new block split with the same body, keeping the caret.
+  void _applyLayoutBlocks(List<_EdBlock> next) {
+    int? caret;
+    var start = 0, ci = 0;
+    for (final b in _blocks) {
+      if (b is _EdText) {
+        if (_foci[ci].hasFocus && _ctrls[ci].selection.isValid) {
+          caret = start + _ctrls[ci].selection.baseOffset;
+        }
+        ci++;
+      }
+      start += _edBlocksToBody([b]).length + 1;
+    }
+    _rebuildBlocks(next);
+    if (caret != null) {
+      final at = caret;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) revealOffset(at);
+      });
+    }
+    _scheduleReflow();
+  }
+
+  final _floatImgKeys = <int, GlobalKey>{};
 
   @override
   Widget build(BuildContext context) {
@@ -3336,8 +3583,17 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
             final f = _imgMeta(b).f;
             final next = bi + 1 < _blocks.length ? _blocks[bi + 1] : null;
             if ((f == 'left' || f == 'right') && next is _EdText) {
-              // Floated: the following text sits beside the image.
-              final img = _buildImg(b, starts[bi], maxW * 0.6);
+              // Floated: the lines that start beside the image sit next to it;
+              // _reflowFloats moves the rest into the block below.
+              final img = NotificationListener<SizeChangedLayoutNotification>(
+                onNotification: (_) { _scheduleReflow(); return false; },
+                child: SizeChangedLayoutNotifier(
+                  child: KeyedSubtree(
+                    key: _floatImgKeys.putIfAbsent(bi, GlobalKey.new),
+                    child: _buildImg(b, starts[bi], maxW * 0.6),
+                  ),
+                ),
+              );
               final txt = Expanded(child: _buildTxt(ci++, next, starts[bi + 1]));
               children.add(Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
@@ -3360,6 +3616,7 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
         }
         // Spacer at the bottom so clicking below the last image focuses the last text block
         children.add(const SizedBox(height: 120));
+        _scheduleReflow();
         return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
           child: Column(
@@ -3446,7 +3703,10 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
       onHover: (e) => _onBlockHover(ci, e.localPosition),
       onExit:  (_) => _hideKwTooltip(),
       child: Listener(
-      onPointerDown: (e) => _boxDown = _boxHit(ci, e.position),
+      onPointerDown: (e) {
+        _dropWholeSelection();
+        _boxDown = _boxHit(ci, e.position);
+      },
       onPointerUp: (e) {
         final hit = _boxHit(ci, e.position);
         if (hit != null && hit == _boxDown) _toggleBox(ci, hit);
@@ -3911,6 +4171,10 @@ List<_EdBlock> _parseEdBlocks(String body) {
   return blocks;
 }
 
+bool _isFloatTag(String tag) =>
+    tag.contains('"f":"left"') || tag.contains('"f":"right"');
+
+
 // ── inline formatting: apply/remove a marker pair without overlapping tags ──
 
 final _spanRe = RegExp(r'\*\*(.+?)\*\*(?!\*)|\*(.+?)\*|`(.+?)`|<u>(.+?)</u>|~~(.+?)~~|<kw>(.+?)</kw>|\[\[(.+?)\]\]');
@@ -4047,9 +4311,19 @@ class _MdController extends TextEditingController {
   // regardless of whatever background is behind the editor.
   static const _hide   = Color(0x00000000);
 
+  /// Set while the whole note is selected (Cmd+A): unfocused fields don't
+  /// draw their selection, so the highlight is drawn here instead.
+  bool highlightAll = false;
+  void setHighlightAll(bool v) {
+    if (v == highlightAll) return;
+    highlightAll = v;
+    notifyListeners();
+  }
+
   @override
   TextSpan buildTextSpan({required BuildContext context, TextStyle? style, required bool withComposing}) {
-    final base = (style ?? const TextStyle()).copyWith(color: _text, fontSize: 13, height: 1.6);
+    var base = (style ?? const TextStyle()).copyWith(color: _text, fontSize: 13, height: 1.6);
+    if (highlightAll) base = base.copyWith(backgroundColor: Palette.accent.withValues(alpha: 0.35));
     final spans = <InlineSpan>[];
     final lines = text.split('\n');
     bool inCode = false;
@@ -4342,20 +4616,15 @@ class _MarkdownViewState extends State<_MarkdownView> {
             ? (segs[si + 1] as _TextSeg).text
             : null;
         if ((seg.float == 'left' || seg.float == 'right') && nextText != null) {
-          final img = _buildImage(seg, context);
-          final txt = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: _renderText(nextText),
-          );
           widgets.add(Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: seg.float == 'left'
-                ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    img, const SizedBox(width: 12), Expanded(child: txt),
-                  ])
-                : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Expanded(child: txt), const SizedBox(width: 12), img,
-                  ]),
+            child: _FloatFlow(
+              right: seg.float == 'right',
+              children: [
+                _buildImage(seg, context),
+                ..._renderText(nextText.replaceFirst(RegExp(r'^\n'), '')),
+              ],
+            ),
           ));
           si++; // skip next text segment, already consumed
         } else {
@@ -5361,4 +5630,64 @@ class _DeckLinkDialogState extends State<_DeckLinkDialog> {
     final typed = _newCtrl.text.trim();
     Navigator.pop(context, typed.isNotEmpty ? typed : _deck);
   }
+}
+
+// ── float layout for preview: lines beside the image until its bottom ───────
+
+/// First child is the image; the rest are lines of text. Lines that start
+/// above the image's bottom edge are laid out beside it, the rest full width.
+class _FloatFlow extends MultiChildRenderObjectWidget {
+  const _FloatFlow({required super.children, this.right = false});
+  final bool right;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderFloatFlow(right);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderFloatFlow r) => r.right = right;
+}
+
+class _FloatParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderFloatFlow extends RenderBox
+    with ContainerRenderObjectMixin<RenderBox, _FloatParentData>,
+         RenderBoxContainerDefaultsMixin<RenderBox, _FloatParentData> {
+  _RenderFloatFlow(this._right);
+  static const gap = 14.0;
+  bool _right;
+  set right(bool v) { if (v != _right) { _right = v; markNeedsLayout(); } }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _FloatParentData) child.parentData = _FloatParentData();
+  }
+
+  @override
+  void performLayout() {
+    final w = constraints.maxWidth;
+    final img = firstChild;
+    if (img == null) { size = constraints.smallest; return; }
+    img.layout(BoxConstraints(maxWidth: w * 0.6), parentUsesSize: true);
+    final iw = img.size.width, ih = img.size.height;
+    (img.parentData as _FloatParentData).offset = Offset(_right ? w - iw : 0, 0);
+    var y = 0.0;
+    var c = (img.parentData as _FloatParentData).nextSibling;
+    while (c != null) {
+      final beside = y < ih;
+      final cw = beside ? math.max(0.0, w - iw - gap) : w;
+      c.layout(BoxConstraints.tightFor(width: cw), parentUsesSize: true);
+      (c.parentData as _FloatParentData).offset =
+          Offset(beside && !_right ? iw + gap : 0, y);
+      y += c.size.height;
+      c = (c.parentData as _FloatParentData).nextSibling;
+    }
+    size = constraints.constrain(Size(w, math.max(y, ih)));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) => defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }

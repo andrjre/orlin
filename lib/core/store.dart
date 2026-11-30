@@ -54,6 +54,7 @@ class DataStore {
   File get _picks => File('$root/data/picks.json');
   Directory get importsDir => Directory('$root/imports');
   Directory get _notesDir => Directory('$root/data/notes');
+  Directory get notesDir => _notesDir;
   Directory get notesImagesDir => Directory('$root/data/notes/images');
   File get _keywords => File('$root/data/keywords.json');
   File _calendarCache(String id) => File('$root/data/cache/calendar_$id.ics');
@@ -69,6 +70,7 @@ class DataStore {
   File get _calories    => File('$root/data/calories.json');
   File get _meals       => File('$root/data/meals.json');
   File get _customFoods  => File('$root/data/custom_foods.json');
+  File get _favFoods     => File('$root/data/favourite_foods.json');
   File get _reviewLog      => File('$root/data/review_log.json');
   File get _healthSettings => File('$root/data/health_settings.json');
 
@@ -319,6 +321,16 @@ class DataStore {
   Future<void> saveMeals(List<SavedMeal> meals) =>
       _write(_meals, [for (final m in meals) m.toJson()]);
 
+  /// Favourite foods: FoodEntry templates (quantity included; date unused).
+  Future<List<FoodEntry>> loadFavouriteFoods() async {
+    if (!await _favFoods.exists()) return [];
+    final list = jsonDecode(await _favFoods.readAsString()) as List;
+    return [for (final j in list) FoodEntry.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveFavouriteFoods(List<FoodEntry> favs) =>
+      _write(_favFoods, [for (final e in favs) e.toJson()]);
+
   Future<List<OffProduct>> loadCustomFoods() async {
     if (!await _customFoods.exists()) return [];
     final list = jsonDecode(await _customFoods.readAsString()) as List;
@@ -417,5 +429,14 @@ class DataStore {
     final tmp = File('${f.path}.tmp');
     await tmp.writeAsString(const JsonEncoder.withIndent(' ').convert(json));
     await tmp.rename(f.path);
+    written[f.path] = await File(f.path).lastModified();
   }
+
+  /// Modification time of each file as this app last wrote it, so the file
+  /// watcher can tell its own saves from changes made on another device.
+  final Map<String, DateTime> written = {};
+
+  /// The rota in use, mirrored for the web version (which can't run Dart).
+  Future<void> saveRotaMirror(List<RotaSession> rota) =>
+      _write(File('$root/data/cache/rota_current.json'), [for (final s in rota) s.toJson()]);
 }

@@ -13,6 +13,7 @@ import '../core/study.dart';
 import '../core/rota.dart';
 import '../core/suggest.dart';
 import '../core/tasks.dart';
+import 'habits_page.dart' show showEditHabitDialog;
 import 'theme.dart';
 
 const _gold = Palette.bright;
@@ -70,7 +71,7 @@ class _TodayPageState extends State<TodayPage> {
   Widget build(BuildContext context) {
     final s = widget.state;
     final habits = s.todayHabits;
-    final done = habits.where((h) => isDone(h, s.entryOn(h, _viewKey))).length;
+    final done = habits.where((h) => goalHit(h, s.entryOn(h, _viewKey))).length;
     final total = habits.length;
     final complete = total > 0 && done == total;
 
@@ -616,7 +617,8 @@ class _HabitTile extends StatelessWidget {
     final h = habit;
     final color = habitTone(h);
     final e = state.entryOn(h, dateKey);
-    final done = isDone(h, e);
+    // Ticked only when the goal is met; part-way just moves the bar.
+    final done = goalHit(h, e);
     final value = e?.value ?? 0;
     // Colour strength: full when the goal is met, lighter for partial progress.
     final full = completion(h, e) >= 1;
@@ -705,14 +707,20 @@ class _HabitTile extends StatelessWidget {
                 _StepButton(icon: Icons.remove, onTap: () => state.stepOn(h, -_step, dateKey)),
                 _StepButton(icon: Icons.add, onTap: () => state.stepOn(h, _step, dateKey)),
               ],
-              if (editing)
+              if (editing) ...[
+                TextButton.icon(
+                  onPressed: () => showEditHabitDialog(context, state, h),
+                  icon: const Icon(Icons.edit_outlined, size: 15),
+                  label: const Text('Edit', style: TextStyle(fontSize: 12)),
+                  style: TextButton.styleFrom(foregroundColor: Palette.muted),
+                ),
                 TextButton.icon(
                   onPressed: () => state.archive(h),
                   icon: const Icon(Icons.archive_outlined, size: 15),
                   label: const Text('Archive', style: TextStyle(fontSize: 12)),
                   style: TextButton.styleFrom(foregroundColor: Palette.muted),
-                )
-              else
+                ),
+              ] else
                 CheckOrb(done: done, color: color, size: 28, onTap: () => _primary(context)),
             ],
           ),
@@ -1239,10 +1247,10 @@ class _GymCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final plan = nextGym(state.gym, state.today);
-    final session = state.rotaToday;
+    final session = state.sessionToday;
     final inactive = plan.lastDate != null && (plan.daysSince ?? 0) >= 5;
     const warningOrange = Color(0xFFFF8C00);
-    final items = session == null ? const <RotaItem>[] : rotaItems(session, state.gym, state.settings.gymKit);
+    final items = session == null ? const <RotaItem>[] : rotaItems(session, state.gym);
     return GlowPanel(
       glow: inactive ? warningOrange : Palette.accent,
       child: Column(
@@ -1261,7 +1269,7 @@ class _GymCard extends StatelessWidget {
           if (session == null)
             const Text('Sunday off. Back to the rota tomorrow.', style: TextStyle(color: Palette.muted))
           else ...[
-            Text('${session.label}  ·  Day ${state.rotaDayNumber(state.today)} of ${state.rota.length}',
+            Text('${session.label}${state.doingHomeToday ? '' : '  ·  Day ${state.rotaDayNumber(state.today)} of ${state.rota.length}'}',
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
             for (final it in items)
@@ -1799,7 +1807,8 @@ class _FlashcardDueCard extends StatelessWidget {
     final today = DateTime.utc(DateTime.now().year, DateTime.now().month, DateTime.now().day);
     final log = state.reviewLog;
     final todayKey = ymd(today);
-    final todayReviewed = (log[todayKey]?[1] ?? 0) > 0;
+    final reviewedToday = log[todayKey]?[1] ?? 0;
+    final todayReviewed = reviewedToday > 0;
     int streak = todayReviewed ? 1 : 0;
     if (streak > 0) {
       for (var i = 1; i <= 365; i++) {
@@ -1838,8 +1847,18 @@ class _FlashcardDueCard extends StatelessWidget {
               style: TextStyle(fontSize: 13, color: Palette.muted))
         else ...[
           if (total == 0)
-            const Text('All caught up — nothing due today.',
-                style: TextStyle(fontSize: 13, color: Palette.muted))
+            Row(children: [
+              Expanded(
+                child: Text(
+                    reviewedToday > 0
+                        ? 'Done for today: $reviewedToday card${reviewedToday == 1 ? '' : 's'} reviewed.'
+                        : 'Nothing due today.',
+                    style: const TextStyle(fontSize: 13, color: Palette.muted)),
+              ),
+              if (streak > 0)
+                Text('$streak day streak',
+                    style: const TextStyle(fontSize: 11, color: Palette.muted, fontWeight: FontWeight.w600)),
+            ])
           else
             Row(children: [
               if (due > 0) ...[
@@ -1852,6 +1871,10 @@ class _FlashcardDueCard extends StatelessWidget {
                 Text('+$newToday', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: Palette.muted)),
                 const SizedBox(width: 6),
                 const Text('new', style: TextStyle(fontSize: 13, color: Palette.muted)),
+              ],
+              if (reviewedToday > 0) ...[
+                const SizedBox(width: 16),
+                Text('$reviewedToday done', style: const TextStyle(fontSize: 13, color: Palette.muted)),
               ],
               const Spacer(),
               if (streak > 0)
@@ -1885,7 +1908,7 @@ class _FlashcardDueCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      i == 0 ? 'Today' : _weekdayLetter(forecastDays[i]),
+                      i == 0 ? 'Left' : _weekdayLetter(forecastDays[i]),
                       style: const TextStyle(fontSize: 9, color: Palette.muted),
                     ),
                     Text(
@@ -2095,21 +2118,23 @@ class _EventsCard extends StatelessWidget {
           (state.localEvents.where((x) => x.id == localIdOf(e.uid)).firstOrNull?.isDeadline ?? false);
       final color = isDeadline ? _dlColor(e) : Palette.accent;
       final timeStr = e.allDay
-          ? (isDeadline ? 'deadline' : 'all-day')
+          ? (isDeadline ? 'due' : 'all day')
           : _fmt(e.start.toLocal());
       return Padding(
         padding: const EdgeInsets.only(bottom: 5),
         child: Row(children: [
-          if (isDeadline)
-            Icon(Icons.flag, size: 13, color: color)
-          else
-            Container(width: 3, height: 24, decoration: BoxDecoration(
-              color: dim ? color.withValues(alpha: 0.5) : color,
-              borderRadius: BorderRadius.circular(2))),
-          SizedBox(width: isDeadline ? 6 : 8),
           SizedBox(
-            width: 38,
-            child: Text(timeStr,
+            width: 13,
+            child: isDeadline
+                ? Icon(Icons.flag, size: 13, color: color)
+                : Center(child: Container(width: 3, height: 24, decoration: BoxDecoration(
+                    color: dim ? color.withValues(alpha: 0.5) : color,
+                    borderRadius: BorderRadius.circular(2)))),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 42,
+            child: Text(timeStr, maxLines: 1, softWrap: false, overflow: TextOverflow.clip,
                 style: TextStyle(fontSize: 10,
                     color: dim ? Palette.muted.withValues(alpha: 0.6) : Palette.muted)),
           ),
@@ -2289,7 +2314,7 @@ class _FocusPanel extends StatelessWidget {
 
     // Habits: unticked streak-critical habits → ORANGE (10pm+) or YELLOW (8pm+)
     final unticked = s.todayHabits
-        .where((h) => !isDone(h, s.entryOn(h, todayKey)))
+        .where((h) => !goalHit(h, s.entryOn(h, todayKey)))
         .length;
     if (unticked > 0 && now.hour >= 20) {
       items.add(_FocusData(

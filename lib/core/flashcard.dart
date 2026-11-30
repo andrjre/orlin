@@ -180,6 +180,26 @@ class Flashcard {
     return d + (math.Random().nextInt(delta * 2 + 1) - delta);
   }
 
+  /// Takes every changeable field from [o] (the same card, saved elsewhere),
+  /// keeping this object so open study sessions keep working.
+  void updateFrom(Flashcard o) {
+    front = o.front;
+    back = o.back;
+    tags = o.tags;
+    source = o.source;
+    deck = o.deck;
+    due = o.due;
+    interval = o.interval;
+    easeFactor = o.easeFactor;
+    lapses = o.lapses;
+    reviews = o.reviews;
+    learningStep = o.learningStep;
+    firstSeen = o.firstSeen;
+    suspended = o.suspended;
+    buriedUntil = o.buriedUntil;
+    reviewHistory = o.reviewHistory;
+  }
+
   /// Key used for duplicate detection: normalised front text.
   String get dupKey => front.trim().toLowerCase();
 

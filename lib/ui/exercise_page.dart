@@ -102,7 +102,7 @@ String _ago(int? days) => switch (days) {
   null => '',
   0 => 'today',
   1 => 'yesterday',
-  _ => '$days days ago',
+  _ => '${days}d ago',
 };
 
 /// Today's session from the workout rota (core/rota.dart), laid out as a table:
@@ -124,8 +124,7 @@ class _RotaCard extends StatelessWidget {
         plan: GymPlan(null, null, '', const []),
         title: session.label,
         prefill: [
-          for (final i in items)
-            if (!i.ex.optional) (i.name, i.target, i.ex.setsReps.$1, i.ex.setsReps.$2),
+          for (final i in items) (i.name, i.target, i.ex.setsReps.$1, i.ex.setsReps.$2),
         ],
       ),
     );
@@ -133,9 +132,14 @@ class _RotaCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+      builder: (context, box) => _build(context, box.maxWidth < 600));
+
+  Widget _build(BuildContext context, bool narrow) {
     final today = state.today;
-    final session = state.rotaToday;
+    final planned = state.rotaToday;
+    final session = state.sessionToday;
+    final home = state.doingHomeToday;
     final dayNo = state.rotaDayNumber(today);
     // Next training day (skips Sunday).
     var nd = today.add(const Duration(days: 1));
@@ -143,21 +147,21 @@ class _RotaCard extends StatelessWidget {
     final nextNo = state.rotaDayNumber(nd)!;
     final next = state.rota[nextNo - 1];
 
-    final header = Row(children: [
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(session == null ? 'Rest day' : session.label,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          Text(
-            [
-              if (dayNo != null) 'Day $dayNo of ${state.rota.length}',
-              if (lastDate != null) 'last trained ${_ago(daysSince)}',
-            ].join('  ·  '),
-            style: const TextStyle(fontSize: 13, color: Palette.muted),
-          ),
-        ]),
-      ),
+    final controls = <Widget>[
+      if (planned != null && planned.home != null) ...[
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          segments: const [
+            ButtonSegment(value: false, label: Text('Gym'), icon: Icon(Icons.fitness_center, size: 15)),
+            ButtonSegment(value: true, label: Text('Home'), icon: Icon(Icons.home_outlined, size: 16)),
+          ],
+          selected: {home},
+          onSelectionChanged: (v) => state.setHomeInstead(
+              v.first ? planned.home!.title : null),
+        ),
+      ],
+      if (!narrow) const Spacer(),
       if (session != null) ...[
         IconButton(
           icon: const Icon(Icons.chevron_left, size: 20),
@@ -169,30 +173,57 @@ class _RotaCard extends StatelessWidget {
           color: Palette.muted,
           onPressed: () => state.shiftRota(1),
         ),
-        const SizedBox(width: 6),
       ],
       Builder(builder: (context) => IconButton(
-        tooltip: 'Add a training day of your own',
+        tooltip: 'Add a workout of your own',
         icon: const Icon(Icons.add, size: 20),
         color: Palette.muted,
         onPressed: () => showRotaEditor(context, state, addNew: true),
       )),
       Builder(builder: (context) => IconButton(
-        tooltip: 'Edit training days',
+        tooltip: 'Edit workouts',
         icon: const Icon(Icons.edit_note, size: 20),
         color: Palette.muted,
         onPressed: () => showRotaEditor(context, state),
       )),
-      const SizedBox(width: 6),
-      if (session != null)
-        Builder(builder: (context) {
-          final items = rotaItems(session, state.gym, state.settings.gymKit);
-          return FilledButton.icon(
-            onPressed: () => _log(context, session, items),
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('Log session'),
-          );
-        }),
+    ];
+
+    // Two rows: title + Log session, then the controls. One row squeezed the title.
+    final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(session == null ? 'Rest day' : session.label,
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            WordText(
+              [
+                if (dayNo != null) 'Day $dayNo of ${state.rota.length}',
+                if (home) 'instead of ${planned!.label}',
+                if (session != null) _lastDone(session.title),
+              ].join('  ·  '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, color: Palette.muted),
+            ),
+          ]),
+        ),
+        if (session != null)
+          Builder(builder: (context) {
+            final items = rotaItems(session, state.gym);
+            return FilledButton.icon(
+              onPressed: () => _log(context, session, items),
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(narrow ? 'Log' : 'Log session'),
+            );
+          }),
+      ]),
+      const SizedBox(height: 12),
+      if (narrow)
+        Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, runSpacing: 4,
+            children: controls)
+      else
+        Row(children: controls),
     ]);
 
     if (session == null) {
@@ -206,7 +237,7 @@ class _RotaCard extends StatelessWidget {
       );
     }
 
-    final items = rotaItems(session, state.gym, state.settings.gymKit);
+    final items = rotaItems(session, state.gym);
     final rows = <Widget>[];
     var i = 0;
     for (final block in session.blocks) {
@@ -216,7 +247,7 @@ class _RotaCard extends StatelessWidget {
             style: const TextStyle(fontSize: 10, letterSpacing: 1.4, color: Palette.muted)),
       ));
       for (final _ in block.exercises) {
-        rows.add(_row(items[i++], session.gym));
+        rows.add(narrow ? _rowNarrow(items[i++], session.gym) : _row(items[i++], session.gym));
       }
     }
 
@@ -225,7 +256,7 @@ class _RotaCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         header,
         const SizedBox(height: 6),
-        if (session.gym)
+        if (session.gym && !narrow)
           const Padding(
             padding: EdgeInsets.only(top: 6),
             child: Row(children: [
@@ -237,51 +268,66 @@ class _RotaCard extends StatelessWidget {
           ),
         ...rows,
         const SizedBox(height: 14),
-        Text(
-          session.gym
-              ? 'Hit all 3 x 10 with good form and the weight goes up next time (arrow). '
-                  'Warm up with the walk plus one light set of the first exercise. Rest 60-90s.'
-              : 'Once 3 x 10 is easy, make it harder: slower reps, a harder variation, or a pause at the bottom.',
-          style: const TextStyle(fontSize: 11, color: Palette.muted),
-        ),
-        const SizedBox(height: 4),
-        Text('Short on time? Cut the last exercise.  ·  Next: Day $nextNo, ${next.label}',
-            style: const TextStyle(fontSize: 11, color: Palette.muted)),
+        Text('Next: Day $nextNo, ${next.label}', style: const TextStyle(fontSize: 11, color: Palette.muted)),
+      ]),
+    );
+  }
+
+  // Narrow column (e.g. beside the food log): name on its own line, the
+  // numbers underneath.
+  // When this workout (gym or home version) was last logged.
+  String _lastDone(String title) {
+    DateTime? last;
+    for (final g in state.gym) {
+      final t = g.title.trim();
+      if (t != title && !t.endsWith(': $title')) continue;
+      final d = parseYmd(g.date);
+      if (last == null || d.isAfter(last)) last = d;
+    }
+    if (last == null) return 'not logged yet';
+    return 'last done ${_ago(dayOnly(state.today).difference(last).inDays)}';
+  }
+
+  Widget _rowNarrow(RotaItem it, bool gym) {
+    final target = it.target == null ? 'set start' : '${fmtNum(it.target!)} ${it.unit}';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      decoration: const BoxDecoration(border: Border(top: BorderSide(color: Palette.line))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(it.name, style: const TextStyle(fontSize: 14)),
+        const SizedBox(height: 2),
+        Row(children: [
+          Text(it.ex.scheme, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+          if (gym) ...[
+            const Spacer(),
+            Text(it.last == null ? 'last –' : 'last ${fmtNum(it.last!.weight!)} ${it.unit}',
+                style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            const SizedBox(width: 12),
+            if (it.progressed)
+              const Padding(
+                padding: EdgeInsets.only(right: 3),
+                child: Icon(Icons.arrow_upward_rounded, size: 12, color: Palette.bright),
+              ),
+            Text(it.target == null ? target : 'today $target',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: it.target == null ? FontWeight.w400 : FontWeight.w600,
+                  color: it.target == null ? Palette.muted : (it.progressed ? Palette.bright : Palette.text),
+                )),
+          ],
+        ]),
       ]),
     );
   }
 
   Widget _row(RotaItem it, bool gym) {
     final e = it.ex;
-    final kit = state.settings.gymKit[e.name];
-    final sub = <String>[
-      if (e.check && kit != 'missing' && e.alt != null) 'Not there? ${e.alt}',
-      if (e.check && kit == 'missing') 'Instead of ${e.name} (not at this gym)',
-      if (e.swap != null) 'Busy? ${e.swap}',
-    ];
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 7),
       decoration: const BoxDecoration(border: Border(top: BorderSide(color: Palette.line))),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(
-          flex: 5,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Flexible(child: Text(it.name, style: const TextStyle(fontSize: 14))),
-              if (e.optional)
-                const Padding(
-                  padding: EdgeInsets.only(left: 6),
-                  child: Text('optional', style: TextStyle(fontSize: 11, color: Palette.muted)),
-                ),
-              if (e.check) _KitChip(status: kit, onSet: (v) => state.setGymKit(e.name, v)),
-            ]),
-            if (sub.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(sub.join('  ·  '), style: const TextStyle(fontSize: 11, color: Palette.muted)),
-              ),
-          ]),
-        ),
+      child: Row(children: [
+        Expanded(flex: 5, child: Text(it.name, style: const TextStyle(fontSize: 14))),
         SizedBox(width: 96, child: Text(e.scheme, style: const TextStyle(fontSize: 13, color: Palette.muted))),
         if (gym) ...[
           SizedBox(
@@ -309,43 +355,6 @@ class _RotaCard extends StatelessWidget {
           ),
         ],
       ]),
-    );
-  }
-}
-
-/// Small tag on exercises whose machine isn't confirmed yet. Click to say
-/// whether it's at the gym; "Not there" swaps in the alternative.
-class _KitChip extends StatelessWidget {
-  const _KitChip({required this.status, required this.onSet});
-  final String? status; // null = unchecked, 'there', 'missing'
-  final void Function(String?) onSet;
-
-  @override
-  Widget build(BuildContext context) {
-    final (label, color) = switch (status) {
-      'there'   => ('there', const Color(0xFF7DBF7F)),
-      'missing' => ('not there', Palette.muted),
-      _         => ('check', Palette.warn),
-    };
-    return PopupMenuButton<String>(
-      tooltip: 'Is this machine at the gym?',
-      padding: EdgeInsets.zero,
-      color: Palette.panelHi,
-      onSelected: (v) => onSet(v == 'unknown' ? null : v),
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'there', child: Text('It\'s there')),
-        PopupMenuItem(value: 'missing', child: Text('Not there: use the alternative')),
-        PopupMenuItem(value: 'unknown', child: Text('Not checked yet')),
-      ],
-      child: Container(
-        margin: const EdgeInsets.only(left: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: color.withValues(alpha: 0.6)),
-        ),
-        child: Text(label, style: TextStyle(fontSize: 10, color: color)),
-      ),
     );
   }
 }
@@ -851,6 +860,33 @@ class _WeightSparkline extends CustomPainter {
 String _ymd(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+/// Right-click menu at [pos]. Returns the chosen value or null.
+Future<String?> _ctxMenu(BuildContext context, Offset pos, List<(String, String)> items) {
+  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+  return showMenu<String>(
+    context: context,
+    position: RelativeRect.fromRect(pos & const Size(1, 1), Offset.zero & overlay.size),
+    items: [
+      for (final (value, label) in items)
+        PopupMenuItem(value: value, height: 36, child: Text(label, style: const TextStyle(fontSize: 13))),
+    ],
+  );
+}
+
+String _foodQty(FoodEntry e) {
+  final q = e.quantity;
+  final fmt = q % 1 == 0 ? q.round().toString() : q.toStringAsFixed(1);
+  return switch (e.unit) {
+    'g'    => '${q.round()}g',
+    'ml'   => '${q.round()}ml',
+    'oz'   => '${fmt}oz',
+    'tsp'  => '$fmt tsp',
+    'tbsp' => '$fmt tbsp',
+    'cup'  => '$fmt cup',
+    _      => '×$fmt',
+  };
+}
+
 class _CaloriesPanel extends StatefulWidget {
   const _CaloriesPanel({required this.state});
   final AppState state;
@@ -874,18 +910,285 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   bool _mealMode = false;
   bool _barcodeMode = false;
   bool _savingMeal = false;
+  bool _favMode = false; // pending item will be saved as a favourite, not logged
   bool _barcodeSearching = false;
+  String? _barcodeProblem;
   String? _brandFilter;
   List<FoodEntry> _mealItems = [];
   OffProduct? _pending;
   Timer? _debounce;
   String? _activeMeal;
-  bool _editingTargets = false;
   final _kcalTargetCtrl    = TextEditingController();
   final _proteinTargetCtrl = TextEditingController();
   final _fatTargetCtrl     = TextEditingController();
   // Selected date for viewing/adding entries; null = today.
   DateTime? _selectedDay;
+  // Manage mode: select logged foods to move, copy or delete in a batch.
+  bool _managing = false;
+  final Set<String> _sel = {};
+
+  void _toggleSel(String id) => setState(() => _sel.contains(id) ? _sel.remove(id) : _sel.add(id));
+
+  void _toggleSelAll(Iterable<FoodEntry> group) => setState(() {
+        final ids = group.map((e) => e.id).toSet();
+        if (ids.every(_sel.contains)) {
+          _sel.removeAll(ids);
+        } else {
+          _sel.addAll(ids);
+        }
+      });
+
+  static String _dayLabel(DateTime d) {
+    final today = DateTime.now();
+    final t = DateTime(today.year, today.month, today.day);
+    final diff = DateTime(d.year, d.month, d.day).difference(t).inDays;
+    if (diff == 0) return 'Today';
+    if (diff == -1) return 'Yesterday';
+    if (diff == 1) return 'Tomorrow';
+    const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return '${wd[d.weekday - 1]} ${d.day}/${d.month}';
+  }
+
+  /// Asks where to move or copy the selected foods. Returns (date, meal);
+  /// meal null means each food keeps its own meal.
+  Future<(DateTime, String?)?> _pickTarget({required bool copy}) {
+    final from = _selectedDay ?? DateTime.now();
+    var day = DateTime(from.year, from.month, from.day);
+    String? meal;
+    const meals = [(null, 'Keep meal'), ('breakfast', 'Breakfast'), ('lunch', 'Lunch'),
+                   ('dinner', 'Dinner'), ('snack', 'Snacks')];
+    return showDialog<(DateTime, String?)>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        final noop = !copy && _ymd(day) == _ymd(from) && meal == null;
+        return AlertDialog(
+          title: Text('${copy ? 'Copy' : 'Move'} ${_sel.length} '
+              '${_sel.length == 1 ? 'item' : 'items'}', style: const TextStyle(fontSize: 16)),
+          content: SizedBox(
+            width: 340,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Day', style: TextStyle(fontSize: 11, color: Palette.muted)),
+              Row(children: [
+                IconButton(icon: const Icon(Icons.chevron_left, size: 20), color: Palette.muted,
+                    onPressed: () => setS(() => day = day.subtract(const Duration(days: 1)))),
+                Expanded(
+                  child: TextButton(
+                    onPressed: () async {
+                      final d = await showDatePicker(context: ctx, initialDate: day,
+                          firstDate: DateTime(2023), lastDate: DateTime.now().add(const Duration(days: 365)));
+                      if (d != null) setS(() => day = d);
+                    },
+                    child: Text(_dayLabel(day), style: const TextStyle(fontSize: 14)),
+                  ),
+                ),
+                IconButton(icon: const Icon(Icons.chevron_right, size: 20), color: Palette.muted,
+                    onPressed: () => setS(() => day = day.add(const Duration(days: 1)))),
+              ]),
+              const SizedBox(height: 10),
+              const Text('Meal', style: TextStyle(fontSize: 11, color: Palette.muted)),
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final (k, label) in meals)
+                  ChoiceChip(
+                    label: Text(label, style: const TextStyle(fontSize: 12)),
+                    selected: meal == k,
+                    onSelected: (_) => setS(() => meal = k),
+                  ),
+              ]),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: noop ? null : () => Navigator.pop(ctx, (day, meal)),
+              child: Text(copy ? 'Copy' : 'Move'),
+            ),
+          ],
+        );
+      }),
+    );
+  }
+
+  Future<void> _batch(String action) async {
+    if (_sel.isEmpty) return;
+    final n = _sel.length;
+    final what = '$n ${n == 1 ? 'item' : 'items'}';
+    if (action == 'delete') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          content: Text('Delete $what?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      await widget.state.deleteFoodEntries({..._sel});
+      setState(_sel.clear);
+      _toast('Deleted $what');
+      return;
+    }
+    final copy = action == 'copy';
+    final t = await _pickTarget(copy: copy);
+    if (t == null) return;
+    final (day, meal) = t;
+    if (copy) {
+      await widget.state.copyFoodEntries({..._sel}, _ymd(day), meal: meal);
+    } else {
+      await widget.state.moveFoodEntries({..._sel}, _ymd(day), meal: meal);
+    }
+    setState(_sel.clear);
+    _toast('${copy ? 'Copied' : 'Moved'} $what to ${_dayLabel(day)}'
+        '${meal == null ? '' : ', ${meal == 'snack' ? 'snacks' : meal}'}');
+  }
+
+  Future<void> _editTargets(double goal) async {
+    final hs = widget.state.healthSettings;
+    final w = widget.state.weightEntries;
+    final kg = w.isNotEmpty ? (w.toList()..sort((a, b) => a.date.compareTo(b.date))).last.kg : 70.0;
+    _kcalTargetCtrl.text    = goal > 0 ? goal.round().toString() : '';
+    _proteinTargetCtrl.text = hs.proteinTarget?.toString() ?? '';
+    _fatTargetCtrl.text     = hs.fatTarget?.toString() ?? '';
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        final kcal = int.tryParse(_kcalTargetCtrl.text.trim()) ?? 0;
+        final autoP = (kg * 2.0).round();
+        final autoF = (kcal * 0.25 / 9).round();
+        final p = int.tryParse(_proteinTargetCtrl.text.trim()) ?? autoP;
+        final f = int.tryParse(_fatTargetCtrl.text.trim()) ?? autoF;
+        final c = ((kcal - p * 4 - f * 9) / 4).clamp(0, double.infinity).round();
+        void save() => Navigator.pop(ctx, true);
+        Widget row(String label, TextEditingController ctrl, String unit, {String? hint, bool autofocus = false}) =>
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(children: [
+                SizedBox(width: 90, child: Text(label, style: const TextStyle(fontSize: 13))),
+                SizedBox(
+                  width: 110,
+                  child: TextField(
+                    controller: ctrl,
+                    autofocus: autofocus,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(fontSize: 14),
+                    onChanged: (_) => setS(() {}),
+                    onSubmitted: (_) => save(),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: hint,
+                      hintStyle: const TextStyle(fontSize: 14, color: Palette.muted),
+                      suffixIcon: Padding(
+                        padding: const EdgeInsets.only(left: 4, right: 10),
+                        child: Text(unit, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+                      ),
+                      suffixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(6),
+                        borderSide: const BorderSide(color: Palette.line),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(6),
+                        borderSide: const BorderSide(color: Palette.accent),
+                      ),
+                    ),
+                  ),
+                ),
+              ]),
+            );
+        return AlertDialog(
+          title: const Text('Daily targets', style: TextStyle(fontSize: 16)),
+          content: SizedBox(
+            width: 300,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              row('Calories', _kcalTargetCtrl, 'kcal', autofocus: true),
+              row('Protein', _proteinTargetCtrl, 'g', hint: '$autoP'),
+              row('Fat', _fatTargetCtrl, 'g', hint: '$autoF'),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(children: [
+                  const SizedBox(width: 90, child: Text('Carbs', style: TextStyle(fontSize: 13, color: Palette.muted))),
+                  SizedBox(
+                    width: 110,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Text('$c g', textAlign: TextAlign.right,
+                          style: const TextStyle(fontSize: 14, color: Palette.muted)),
+                    ),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 8),
+              const Text('Carbs fill the calories left over. Leave protein or fat empty to use the '
+                  'suggestion shown (protein 2g per kg of body weight, fat 25% of calories).',
+                  style: TextStyle(fontSize: 11, color: Palette.muted, height: 1.4)),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: save, child: const Text('Save')),
+          ],
+        );
+      }),
+    );
+    if (saved != true) return;
+    await widget.state.saveHealthSettings(HealthSettings(
+      kcalGoal:      int.tryParse(_kcalTargetCtrl.text.trim()),
+      proteinTarget: int.tryParse(_proteinTargetCtrl.text.trim()),
+      fatTarget:     int.tryParse(_fatTargetCtrl.text.trim()),
+    ));
+  }
+
+  Widget _manageBar(List<FoodEntry> entries) {
+    final all = entries.isNotEmpty && entries.every((e) => _sel.contains(e.id));
+    final has = _sel.isNotEmpty;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+      decoration: BoxDecoration(
+        color: Palette.panel,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Palette.accent.withValues(alpha: 0.5)),
+      ),
+      child: Row(children: [
+        InkWell(
+          onTap: entries.isEmpty ? null : () => _toggleSelAll(entries),
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+            child: Row(children: [
+              _SelectCircle(on: all),
+              const SizedBox(width: 8),
+              const Text('Select all', style: TextStyle(fontSize: 13)),
+            ]),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Text(has ? '${_sel.length} selected' : '',
+            style: const TextStyle(fontSize: 12, color: Palette.muted)),
+        const Spacer(),
+        TextButton.icon(
+          onPressed: has ? () => _batch('move') : null,
+          icon: const Icon(Icons.drive_file_move_outline, size: 16),
+          label: const Text('Move'),
+        ),
+        TextButton.icon(
+          onPressed: has ? () => _batch('copy') : null,
+          icon: const Icon(Icons.copy_outlined, size: 16),
+          label: const Text('Copy'),
+        ),
+        TextButton.icon(
+          onPressed: has ? () => _batch('delete') : null,
+          icon: const Icon(Icons.delete_outline, size: 16),
+          label: const Text('Delete'),
+        ),
+      ]),
+    );
+  }
 
   String get _activeDate => _selectedDay != null ? _ymd(_selectedDay!) : _ymd(DateTime.now());
   bool get _isToday => _selectedDay == null || _ymd(_selectedDay!) == _ymd(DateTime.now());
@@ -893,7 +1196,10 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   void _shiftDay(int delta) {
     final base = _selectedDay ?? DateTime.now();
     final next = base.add(Duration(days: delta));
-    setState(() => _selectedDay = _ymd(next) == _ymd(DateTime.now()) ? null : next);
+    setState(() {
+      _selectedDay = _ymd(next) == _ymd(DateTime.now()) ? null : next;
+      _sel.clear();
+    });
   }
 
   @override
@@ -1134,11 +1440,12 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     }
     final local = _searchLocalWithCustom(q);
     setState(() { _results = local; _searching = true; });
-    _debounce = Timer(const Duration(milliseconds: 300), () => _doSearch(q, local));
+    _debounce = Timer(const Duration(milliseconds: 600), () => _doSearch(q, local));
   }
 
   static const _brandPrefixes = {
-    'sainsburys': "sainsbury's", "sainsbury's": "sainsbury's",
+    'sainsburys': 'sainsbury-s', "sainsbury's": 'sainsbury-s', 'sainsbury': 'sainsbury-s',
+    'walkers': 'walkers', 'morrisons': 'morrisons',
     'lidl': 'lidl', 'tesco': 'tesco', 'asda': 'asda',
     'waitrose': 'waitrose', 'm&s': 'marks-spencer',
     'marks and spencer': 'marks-spencer', 'marks & spencer': 'marks-spencer',
@@ -1152,11 +1459,13 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
         .replaceAll('“', '"').replaceAll('”', '"'); // curly " " → "
     var brand = _brandFilter;
     if (brand == null) {
-      final lower = searchQ.toLowerCase();
+      // Brand anywhere in the query ("waitrose nduja", "nduja waitrose")
+      final lower = ' ${searchQ.toLowerCase()} ';
       for (final kv in _brandPrefixes.entries) {
-        if (lower.startsWith('${kv.key} ')) {
+        final i = lower.indexOf(' ${kv.key} ');
+        if (i >= 0) {
           brand = kv.value;
-          searchQ = searchQ.substring(kv.key.length).trim();
+          searchQ = (lower.substring(0, i) + lower.substring(i + kv.key.length + 1)).trim();
           break;
         }
       }
@@ -1192,12 +1501,35 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     if (total > 0) _qtyCtrl.text = total == total.truncateToDouble() ? total.toInt().toString() : total.toStringAsFixed(2).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
   }
 
+  /// Search hits carry only a name and photo; load the nutrition first.
+  Future<bool> _pickProduct(OffProduct p) async {
+    if (!p.needsDetails) { _selectProduct(p); return true; }
+    setState(() => _searching = true);
+    final full = await productDetails(p);
+    if (!mounted) return false;
+    setState(() => _searching = false);
+    if (full != null && full.kcalPer100g > 0) { _selectProduct(full); return true; }
+    if (full == null && p.kcalPer100g > 0) {
+      // Product details refused (rate limit): use the kcal from the search hit.
+      _selectProduct(OffProduct(name: p.name, kcalPer100g: p.kcalPer100g, imageUrl: p.imageUrl,
+          protein: p.protein, servingGrams: p.servingGrams, servingName: p.servingName,
+          brand: p.brand, code: p.code));
+      _toast('Only kcal and protein loaded; Open Food Facts is busy');
+      return true;
+    }
+    _toast(full == null
+        ? "Couldn't load ${p.name} from Open Food Facts. Try again in a minute."
+        : '${p.name} has no calories on Open Food Facts. Add it manually.');
+    return false;
+  }
+
   void _selectProduct(OffProduct p) {
     _manProtCtrl.clear();
     _manCarbCtrl.clear();
     _manFatCtrl.clear();
     setState(() {
       _pending = p;
+      _favMode = false;
       _unit = 'g';
       _itemMode = !p.perServing && p.servingName != null && p.servingGrams != null;
       if (_itemMode) {
@@ -1289,12 +1621,71 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
     }
     // Save OFF items to local custom foods so they appear instantly next time
     if (!p.isLocal) unawaited(widget.state.saveCustomFood(p));
+    if (_favMode) {
+      await widget.state.addFavourite(entry);
+      _toast('Added ${entry.name} (${_foodQty(entry)}) to favourites');
+      setState(() { _pending = null; _favMode = false; });
+      return;
+    }
     if (_mealMode) {
       setState(() { _mealItems.add(entry); _pending = null; _searchCtrl.clear(); _results = []; });
     } else {
       await widget.state.addFoodEntry(entry);
       // Keep the search open in the same meal section so the user can add more
       setState(() { _pending = null; _searchCtrl.clear(); _results = []; });
+    }
+  }
+
+  void _toast(String msg) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(msg), duration: const Duration(seconds: 2)));
+  }
+
+  Future<void> _logFavourite(FoodEntry f) async {
+    final e = FoodEntry(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      date: _activeDate, name: f.name, meal: _activeMeal,
+      kcal: f.kcal, quantity: f.quantity, unit: f.unit,
+      protein: f.protein, carbs: f.carbs, fat: f.fat,
+    );
+    if (_mealMode) {
+      setState(() => _mealItems.add(e));
+    } else {
+      await widget.state.addFoodEntry(e);
+    }
+  }
+
+  /// Right-click on a search result: pick the quantity, then save as favourite.
+  Future<void> _productMenu(OffProduct p, Offset pos) async {
+    final c = await _ctxMenu(context, pos, [('fav', 'Add to favourites…')]);
+    if (c != 'fav' || !mounted) return;
+    if (await _pickProduct(p)) setState(() => _favMode = true);
+  }
+
+  Future<void> _favouriteMenu(FoodEntry f, Offset pos) async {
+    final c = await _ctxMenu(context, pos, [('qty', 'Change quantity'), ('del', 'Remove from favourites')]);
+    if (!mounted) return;
+    if (c == 'del') {
+      await widget.state.removeFavourite(f.id);
+    } else if (c == 'qty') {
+      final ctrl = TextEditingController(text: f.quantity % 1 == 0 ? f.quantity.round().toString() : '${f.quantity}');
+      final v = await showDialog<double>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(f.name, style: const TextStyle(fontSize: 15)),
+          content: TextField(
+            controller: ctrl, autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: f.unit == 'serving' ? 'servings' : f.unit),
+            onSubmitted: (t) => Navigator.pop(ctx, double.tryParse(t.trim())),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, double.tryParse(ctrl.text.trim())), child: const Text('Save')),
+          ],
+        ),
+      );
+      if (v != null && v > 0) await widget.state.setFavouriteQty(f.id, v);
     }
   }
 
@@ -1355,14 +1746,14 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   Future<void> _lookupBarcode() async {
     final code = _barcodeCtrl.text.trim();
     if (code.isEmpty) return;
-    setState(() { _barcodeSearching = true; });
-    final product = await lookupBarcode(code);
+    setState(() { _barcodeSearching = true; _barcodeProblem = null; });
+    final r = await lookupBarcode(code);
     if (!mounted) return;
-    if (product != null) {
-      _selectProduct(product);
+    if (r.product != null) {
+      _selectProduct(r.product!);
       setState(() { _barcodeMode = false; _barcodeCtrl.clear(); _barcodeSearching = false; });
     } else {
-      setState(() { _barcodeSearching = false; });
+      setState(() { _barcodeSearching = false; _barcodeProblem = r.problem; });
     }
   }
 
@@ -1462,7 +1853,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                   ),
                   IconButton(
-                    onPressed: () => setState(() { _barcodeMode = !_barcodeMode; _barcodeCtrl.clear(); }),
+                    onPressed: () => setState(() { _barcodeMode = !_barcodeMode; _barcodeCtrl.clear(); _barcodeProblem = null; }),
                     icon: Icon(Icons.qr_code_scanner, size: 20,
                         color: _barcodeMode ? Palette.accent : Palette.muted),
                     tooltip: 'Barcode',
@@ -1478,7 +1869,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     child: const Text('Manual', style: TextStyle(fontSize: 12)),
                   ),
                   TextButton(
-                    onPressed: () => setState(() { _barcodeMode = !_barcodeMode; _barcodeCtrl.clear(); }),
+                    onPressed: () => setState(() { _barcodeMode = !_barcodeMode; _barcodeCtrl.clear(); _barcodeProblem = null; }),
                     style: TextButton.styleFrom(minimumSize: const Size(0, 32),
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         foregroundColor: _barcodeMode ? Palette.accent : Palette.muted),
@@ -1549,6 +1940,58 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   ),
               ]),
             ),
+            if (_barcodeProblem != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(42, 0, 14, 10),
+                child: Row(children: [
+                  Expanded(child: Text(_barcodeProblem!,
+                      style: const TextStyle(fontSize: 12, color: Palette.warn))),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _barcodeMode = false; _barcodeProblem = null; _barcodeCtrl.clear(); _manualMode = true;
+                    }),
+                    style: TextButton.styleFrom(minimumSize: const Size(0, 30),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        foregroundColor: Palette.accent),
+                    child: const Text('Add manually', style: TextStyle(fontSize: 12)),
+                  ),
+                ]),
+              ),
+          ],
+
+          // Favourites: one click logs them with their saved quantity
+          if (_searchCtrl.text.trim().isEmpty && !_barcodeMode && !_manualMode && _pending == null &&
+              widget.state.favouriteFoods.isNotEmpty) ...[
+            const Divider(height: 1, color: Palette.line),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(12, 8, 12, 2),
+              child: Text('Favourites', style: TextStyle(
+                  fontSize: 11, color: Palette.muted, fontWeight: FontWeight.w600)),
+            ),
+            for (final f in widget.state.favouriteFoods) ...[
+              GestureDetector(
+                onSecondaryTapDown: (d) => _favouriteMenu(f, d.globalPosition),
+                child: InkWell(
+                  onTap: () => _logFavourite(f),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    child: Row(children: [
+                      const Icon(Icons.star_rounded, size: 16, color: Palette.accent),
+                      const SizedBox(width: 10),
+                      Expanded(child: WordText(f.name,
+                          style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
+                      Text(_foodQty(f), style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                      const SizedBox(width: 8),
+                      SizedBox(width: 60, child: Text('${f.total.round()} kcal',
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(fontSize: 12, color: Palette.muted))),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.add, size: 16, color: Palette.muted),
+                    ]),
+                  ),
+                ),
+              ),
+            ],
           ],
 
           // Recent foods (shown when search is empty)
@@ -1581,7 +2024,17 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                 ),
                 for (int i = 0; i < recent.length; i++) ...[
                   if (i > 0) const Divider(height: 1, color: Palette.line),
-                  InkWell(
+                  GestureDetector(
+                    onSecondaryTapDown: (d) async {
+                      final e = recent[i];
+                      final c = await _ctxMenu(context, d.globalPosition,
+                          [('fav', 'Add to favourites (${_foodQty(e)})')]);
+                      if (c == 'fav') {
+                        await widget.state.addFavourite(e);
+                        _toast('Added ${e.name} (${_foodQty(e)}) to favourites');
+                      }
+                    },
+                    child: InkWell(
                     onTap: () {
                       final e = recent[i];
                       final p = OffProduct(
@@ -1614,7 +2067,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                         Icon(Icons.history, size: 14, color: Palette.muted.withValues(alpha: 0.5)),
                       ]),
                     ),
-                  ),
+                  )),
                 ],
               ]);
             }(),
@@ -1627,8 +2080,10 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               final per100    = _results.where((p) => p.isLocal && !p.perServing).toList();
               final branded   = _results.where((p) => !p.isLocal).toList();
 
-              Widget _row(OffProduct p) => InkWell(
-                onTap: () => _selectProduct(p),
+              Widget _row(OffProduct p) => GestureDetector(
+                onSecondaryTapDown: (d) => _productMenu(p, d.globalPosition),
+                child: InkWell(
+                onTap: () => _pickProduct(p),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   child: Row(children: [
@@ -1642,7 +2097,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     _SearchMacros(p: p),
                   ]),
                 ),
-              );
+              ));
 
               Widget _section(String title, List<OffProduct> items, {bool scroll = false}) {
                 if (items.isEmpty) return const SizedBox.shrink();
@@ -1677,8 +2132,10 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               }
 
               // Grid card for branded products
-              Widget _brandCard(OffProduct p) => InkWell(
-                onTap: () => _selectProduct(p),
+              Widget _brandCard(OffProduct p) => GestureDetector(
+                onSecondaryTapDown: (d) => _productMenu(p, d.globalPosition),
+                child: InkWell(
+                onTap: () => _pickProduct(p),
                 borderRadius: BorderRadius.circular(8),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.center, children: [
                   ClipRRect(
@@ -1692,10 +2149,10 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     style: const TextStyle(fontSize: 11),
                     maxLines: 2, overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center),
-                  Text('${p.kcalPer100g.round()} kcal/100g',
+                  Text(p.kcalPer100g > 0 ? '${p.kcalPer100g.round()} kcal/100g' : 'kcal on tap',
                     style: const TextStyle(fontSize: 10, color: Palette.muted)),
                 ]),
-              );
+              ));
 
               Widget _brandedGrid(List<OffProduct> items) {
                 if (items.isEmpty) return const SizedBox.shrink();
@@ -1720,10 +2177,18 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                 ]);
               }
 
+              // Built-in foods matching only some words ("tomato" for "tomato and
+              // mascarpone") go below Open Food Facts results.
+              const filler = {'and', 'with', 'the', 'of', 'in', '&'};
+              final words = _searchCtrl.text.toLowerCase().split(RegExp(r'\s+'))
+                  .where((w) => w.isNotEmpty && !filler.contains(w)).toList();
+              bool full(OffProduct p) => words.every((w) => p.name.toLowerCase().contains(w));
+              final strong = [...portions, ...per100].any(full);
               return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (!strong) _brandedGrid(branded),
                 _section('Portions', portions),
                 _section('Per 100g', per100),
-                _brandedGrid(branded),
+                if (strong) _brandedGrid(branded),
               ]);
             }(),
           ],
@@ -1963,11 +2428,11 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       onPressed: _confirm,
                       style: FilledButton.styleFrom(minimumSize: const Size(56, 36),
                           padding: const EdgeInsets.symmetric(horizontal: 12)),
-                      child: Text(_mealMode ? 'Add to meal' : 'Add'),
+                      child: Text(_favMode ? 'Save favourite' : _mealMode ? 'Add to meal' : 'Add'),
                     ),
                     const SizedBox(width: 4),
                     TextButton(
-                      onPressed: () => setState(() { _pending = null; }),
+                      onPressed: () => setState(() { _pending = null; _favMode = false; }),
                       style: TextButton.styleFrom(minimumSize: const Size(0, 36)),
                       child: const Text('×'),
                     ),
@@ -2083,7 +2548,12 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   firstDate: DateTime(2023),
                   lastDate: DateTime.now(),
                 );
-                if (d != null) setState(() => _selectedDay = _ymd(d) == _ymd(DateTime.now()) ? null : d);
+                if (d != null) {
+                  setState(() {
+                    _selectedDay = _ymd(d) == _ymd(DateTime.now()) ? null : d;
+                    _sel.clear();
+                  });
+                }
               },
               child: MouseRegion(
                 cursor: SystemMouseCursors.click,
@@ -2103,8 +2573,26 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               onPressed: _isToday ? null : () => _shiftDay(1),
               tooltip: 'Next day',
             ),
+            const Spacer(),
+            _HeaderButton(
+              icon: Icons.tune,
+              label: 'Targets',
+              onTap: () => _editTargets(goal),
+            ),
+            const SizedBox(width: 4),
+            _HeaderButton(
+              icon: _managing ? Icons.check : Icons.checklist,
+              label: _managing ? 'Done' : 'Manage',
+              active: _managing,
+              onTap: () => setState(() {
+                _managing = !_managing;
+                _sel.clear();
+                if (_managing) { _activeMeal = null; _pending = null; _results = []; _searchCtrl.clear(); }
+              }),
+            ),
           ],
         ),
+        if (_managing) _manageBar(entries),
         // ── Total + progress ──────────────────────────────────────
         Row(
           crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -2117,41 +2605,8 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               goal > 0 ? '/ ${goal.round()} kcal' : 'kcal',
               style: const TextStyle(fontSize: 15, color: Palette.muted),
             ),
-            const Spacer(),
-            IconButton(
-              icon: Icon(_editingTargets ? Icons.check : Icons.tune, size: 16),
-              color: _editingTargets ? Palette.accent : Palette.muted,
-              tooltip: 'Edit targets',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              onPressed: () {
-                if (_editingTargets) {
-                  final kcal    = int.tryParse(_kcalTargetCtrl.text.trim());
-                  final protein = int.tryParse(_proteinTargetCtrl.text.trim());
-                  final fat     = int.tryParse(_fatTargetCtrl.text.trim());
-                  widget.state.saveHealthSettings(HealthSettings(
-                    kcalGoal:      kcal,
-                    proteinTarget: protein,
-                    fatTarget:     fat,
-                  ));
-                } else {
-                  _kcalTargetCtrl.text    = goal > 0 ? goal.round().toString() : '';
-                  _proteinTargetCtrl.text = (hs.proteinTarget ?? '').toString();
-                  _fatTargetCtrl.text     = (hs.fatTarget     ?? '').toString();
-                }
-                setState(() => _editingTargets = !_editingTargets);
-              },
-            ),
           ],
         ),
-        if (_editingTargets) ...[
-          const SizedBox(height: 10),
-          _TargetsEditor(
-            kcalCtrl: _kcalTargetCtrl,
-            proteinCtrl: _proteinTargetCtrl,
-            fatCtrl: _fatTargetCtrl,
-          ),
-        ],
         if (goal > 0) ...[
           const SizedBox(height: 10),
           ClipRRect(
@@ -2245,6 +2700,14 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               },
               onDelete: widget.state.deleteFoodEntry,
               onEdit: widget.state.editFoodEntry,
+              onFavourite: (e) async {
+                await widget.state.addFavourite(e);
+                _toast('Added ${e.name} (${_foodQty(e)}) to favourites');
+              },
+              selecting: _managing,
+              selected: _sel,
+              onToggle: _toggleSel,
+              onToggleAll: () => _toggleSelAll(entries.where((e) => e.meal == mealKey)),
             );
           }(),
           // Search box appears inline right below the section it belongs to
@@ -2259,6 +2722,18 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
         () {
           final unassigned = entries.where((e) => e.meal == null).toList();
           if (unassigned.isEmpty) return const SizedBox.shrink();
+          if (_managing) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _MealSection(
+                label: 'Other', icon: Icons.restaurant_outlined, entries: unassigned,
+                isActive: false, onAdd: () {},
+                onDelete: widget.state.deleteFoodEntry, onEdit: widget.state.editFoodEntry,
+                selecting: true, selected: _sel, onToggle: _toggleSel,
+                onToggleAll: () => _toggleSelAll(unassigned),
+              ),
+            );
+          }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2488,7 +2963,16 @@ class _MealSection extends StatefulWidget {
     required this.onEdit,
     this.onCopyYesterday,
     this.hasYesterday = false,
+    this.onFavourite,
+    this.selecting = false,
+    this.selected = const {},
+    this.onToggle,
+    this.onToggleAll,
   });
+  final bool selecting;
+  final Set<String> selected;
+  final void Function(String id)? onToggle;
+  final VoidCallback? onToggleAll;
   final String label;
   final IconData icon;
   final List<FoodEntry> entries;
@@ -2498,6 +2982,7 @@ class _MealSection extends StatefulWidget {
   final Future<void> Function(String id, double qty) onEdit;
   final VoidCallback? onCopyYesterday;
   final bool hasYesterday;
+  final Future<void> Function(FoodEntry e)? onFavourite;
 
   @override
   State<_MealSection> createState() => _MealSectionState();
@@ -2526,19 +3011,7 @@ class _MealSectionState extends State<_MealSection> {
 
   void _cancelEdit() => setState(() => _editingId = null);
 
-  String _qtyLabel(FoodEntry e) {
-    final q = e.quantity;
-    final fmt = q % 1 == 0 ? q.round().toString() : q.toStringAsFixed(1);
-    return switch (e.unit) {
-      'g'    => '${q.round()}g',
-      'ml'   => '${q.round()}ml',
-      'oz'   => '${fmt}oz',
-      'tsp'  => '$fmt tsp',
-      'tbsp' => '$fmt tbsp',
-      'cup'  => '$fmt cup',
-      _      => '×$fmt',
-    };
-  }
+  String _qtyLabel(FoodEntry e) => _foodQty(e);
 
   @override
   Widget build(BuildContext context) {
@@ -2556,11 +3029,17 @@ class _MealSectionState extends State<_MealSection> {
         children: [
           // Header row
           InkWell(
-            onTap: widget.onAdd,
+            onTap: widget.selecting
+                ? (entries.isEmpty ? null : widget.onToggleAll)
+                : widget.onAdd,
             borderRadius: BorderRadius.circular(10),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
               child: Row(children: [
+                if (widget.selecting && entries.isNotEmpty) ...[
+                  _SelectCircle(on: entries.every((e) => widget.selected.contains(e.id))),
+                  const SizedBox(width: 10),
+                ],
                 Icon(widget.icon, size: 16, color: widget.isActive ? Palette.accent : Palette.muted),
                 const SizedBox(width: 8),
                 Text(widget.label, style: TextStyle(
@@ -2570,7 +3049,7 @@ class _MealSectionState extends State<_MealSection> {
                 const Spacer(),
                 if (total > 0)
                   Text('$total kcal', style: const TextStyle(fontSize: 12, color: Palette.muted)),
-                if (widget.hasYesterday && !widget.isActive) ...[
+                if (widget.hasYesterday && !widget.isActive && !widget.selecting) ...[
                   const SizedBox(width: 4),
                   Tooltip(
                     message: 'Copy from yesterday',
@@ -2584,12 +3063,14 @@ class _MealSectionState extends State<_MealSection> {
                     ),
                   ),
                 ],
-                const SizedBox(width: 4),
-                Icon(
-                  widget.isActive ? Icons.close : Icons.add,
-                  size: 18,
-                  color: widget.isActive ? Palette.accent : Palette.muted,
-                ),
+                if (!widget.selecting) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    widget.isActive ? Icons.close : Icons.add,
+                    size: 18,
+                    color: widget.isActive ? Palette.accent : Palette.muted,
+                  ),
+                ],
               ]),
             ),
           ),
@@ -2597,7 +3078,7 @@ class _MealSectionState extends State<_MealSection> {
           if (entries.isNotEmpty) ...[
             const Divider(height: 1, color: Palette.line),
             for (final e in entries) ...[
-              if (_editingId == e.id)
+              if (_editingId == e.id && !widget.selecting)
                 // ── Inline edit row ──────────────────────────────────
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
@@ -2651,11 +3132,27 @@ class _MealSectionState extends State<_MealSection> {
                 )
               else
                 // ── Normal display row ──────────────────────────────
-                InkWell(
-                  onTap: () => _startEdit(e),
+                GestureDetector(
+                  onSecondaryTapDown: widget.onFavourite == null || widget.selecting ? null : (d) async {
+                    final c = await _ctxMenu(context, d.globalPosition,
+                        [('fav', 'Add to favourites (${_qtyLabel(e)})'), ('edit', 'Change quantity'), ('del', 'Delete')]);
+                    if (c == 'fav') {
+                      await widget.onFavourite!(e);
+                    } else if (c == 'edit') {
+                      _startEdit(e);
+                    } else if (c == 'del') {
+                      await widget.onDelete(e.id);
+                    }
+                  },
+                  child: InkWell(
+                  onTap: widget.selecting ? () => widget.onToggle?.call(e.id) : () => _startEdit(e),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 7, 10, 7),
                     child: Row(children: [
+                      if (widget.selecting) ...[
+                        _SelectCircle(on: widget.selected.contains(e.id)),
+                        const SizedBox(width: 10),
+                      ],
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2690,16 +3187,19 @@ class _MealSectionState extends State<_MealSection> {
                             style: const TextStyle(fontSize: 12, color: Palette.muted),
                             textAlign: TextAlign.right),
                       ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        icon: const Icon(Icons.close, size: 14),
-                        color: Palette.muted,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                        onPressed: () => widget.onDelete(e.id),
-                      ),
+                      if (!widget.selecting) ...[
+                        const SizedBox(width: 4),
+                        IconButton(
+                          icon: const Icon(Icons.close, size: 14),
+                          color: Palette.muted,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          onPressed: () => widget.onDelete(e.id),
+                        ),
+                      ],
                     ]),
                   ),
+                ),
                 ),
               if (e != entries.last) const Divider(height: 1, color: Palette.line),
             ],
@@ -2708,6 +3208,17 @@ class _MealSectionState extends State<_MealSection> {
       ),
     );
   }
+}
+
+class _SelectCircle extends StatelessWidget {
+  const _SelectCircle({required this.on});
+  final bool on;
+  @override
+  Widget build(BuildContext context) => Icon(
+        on ? Icons.check_circle : Icons.radio_button_unchecked,
+        size: 18,
+        color: on ? Palette.accent : Palette.muted,
+      );
 }
 
 // In-memory image cache keyed by URL.
@@ -2819,9 +3330,11 @@ class _SearchMacros extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final kcalLabel = p.perServing
-        ? '${p.kcalPer100g.round()} kcal'
-        : '${p.kcalPer100g.round()} kcal/100g';
+    final kcalLabel = p.kcalPer100g <= 0
+        ? 'kcal on tap'
+        : p.perServing
+            ? '${p.kcalPer100g.round()} kcal'
+            : '${p.kcalPer100g.round()} kcal/100g';
     if (p.protein == null && p.carbs == null && p.fat == null) {
       return Text(kcalLabel, style: const TextStyle(fontSize: 11, color: Palette.muted));
     }
@@ -2844,60 +3357,28 @@ class _SearchMacros extends StatelessWidget {
   }
 }
 
-class _TargetsEditor extends StatelessWidget {
-  const _TargetsEditor({required this.kcalCtrl, required this.proteinCtrl, required this.fatCtrl});
-  final TextEditingController kcalCtrl;
-  final TextEditingController proteinCtrl;
-  final TextEditingController fatCtrl;
-
-  Widget _field(TextEditingController ctrl, String label, String suffix) => SizedBox(
-    width: 100,
-    child: TextField(
-      controller: ctrl,
-      keyboardType: TextInputType.number,
-      style: const TextStyle(fontSize: 13),
-      decoration: InputDecoration(
-        labelText: label,
-        suffixText: suffix,
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(6),
-          borderSide: const BorderSide(color: Palette.line),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(6),
-          borderSide: const BorderSide(color: Palette.accent),
-        ),
-      ),
-    ),
-  );
-
+class _HeaderButton extends StatelessWidget {
+  const _HeaderButton({required this.icon, required this.label, required this.onTap, this.active = false});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(10),
-    decoration: BoxDecoration(
-      color: Palette.panel,
-      borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: Palette.line),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('Daily targets', style: TextStyle(fontSize: 11, color: Palette.muted, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        Row(children: [
-          _field(kcalCtrl,    'Calories', 'kcal'),
-          const SizedBox(width: 8),
-          _field(proteinCtrl, 'Protein',  'g'),
-          const SizedBox(width: 8),
-          _field(fatCtrl,     'Fat',      'g'),
+  Widget build(BuildContext context) {
+    final color = active ? Palette.accent : Palette.muted;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 5),
+          Text(label, style: TextStyle(fontSize: 13, color: color)),
         ]),
-        const SizedBox(height: 6),
-        const Text('Carbs fill whatever calories remain. Tap ✓ above to save.', style: TextStyle(fontSize: 10, color: Palette.muted)),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 class _MacroBar extends StatelessWidget {

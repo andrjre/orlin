@@ -35,6 +35,11 @@ class _RotaEditorState extends State<_RotaEditor> {
     if (s != null) await _save([...days]..[i] = s);
   }
 
+  Future<void> _editHome(int i) async {
+    final h = await showSessionEditor(context, days[i].home, gym: false);
+    if (h != null) await _save([...days]..[i] = days[i].copyWith(home: h));
+  }
+
   Future<void> _add() async {
     final s = await showSessionEditor(context, null);
     if (s != null) await _save([...days, s]);
@@ -85,11 +90,11 @@ class _RotaEditorState extends State<_RotaEditor> {
         ? null
         : widget.state.rotaDayNumber(widget.state.today)! - 1;
     return AlertDialog(
-      title: const Text('Training days'),
+      title: const Text('Workouts'),
       content: SizedBox(
         width: 460,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('The cycle runs in this order, skipping Sundays.',
+          const Text('The cycle runs in this order, skipping Sundays. The house button sets what to do at home instead.',
               style: TextStyle(fontSize: 12, color: Palette.muted)),
           const SizedBox(height: 10),
           Flexible(
@@ -112,7 +117,7 @@ class _RotaEditorState extends State<_RotaEditor> {
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Row(children: [
-                              Flexible(child: Text(days[i].label,
+                              Flexible(child: Text(days[i].title,
                                   style: const TextStyle(fontWeight: FontWeight.w600))),
                               if (i == todayIdx) ...[
                                 const SizedBox(width: 8),
@@ -127,7 +132,9 @@ class _RotaEditorState extends State<_RotaEditor> {
                                 ),
                               ],
                             ]),
-                            Text('${days[i].exercises.length} exercises',
+                            Text(
+                                '${days[i].exercises.length} exercises'
+                                '${days[i].home == null ? '  ·  no home version' : '  ·  at home: ${days[i].home!.title}'}',
                                 style: const TextStyle(fontSize: 11, color: Palette.muted)),
                           ]),
                         ),
@@ -143,7 +150,9 @@ class _RotaEditorState extends State<_RotaEditor> {
                       ),
                     _Icon(Icons.arrow_upward, 'Move up', i > 0 ? () => _move(i, -1) : null),
                     _Icon(Icons.arrow_downward, 'Move down', i < days.length - 1 ? () => _move(i, 1) : null),
-                    _Icon(Icons.edit_outlined, 'Edit', () => _edit(i)),
+                    _Icon(Icons.edit_outlined, 'Edit gym workout', () => _edit(i)),
+                    _Icon(Icons.home_outlined, days[i].home == null ? 'Add home version' : 'Edit home version',
+                        () => _editHome(i)),
                     _Icon(Icons.delete_outline, 'Remove', days.length > 1 ? () => _remove(i) : null),
                   ]),
                 ),
@@ -153,7 +162,7 @@ class _RotaEditorState extends State<_RotaEditor> {
           OutlinedButton.icon(
             onPressed: _add,
             icon: const Icon(Icons.add, size: 16),
-            label: const Text('Add training day'),
+            label: const Text('Add workout'),
           ),
         ]),
       ),
@@ -187,8 +196,9 @@ class _Icon extends StatelessWidget {
 // ── one training day ────────────────────────────────────────────────────────
 
 /// Edit (or, with null, create) a training day. Returns null if cancelled.
-Future<RotaSession?> showSessionEditor(BuildContext context, RotaSession? s) =>
-    showDialog<RotaSession>(context: context, builder: (_) => _SessionEditor(initial: s));
+/// [gym] false edits a workout's home version.
+Future<RotaSession?> showSessionEditor(BuildContext context, RotaSession? s, {bool gym = true}) =>
+    showDialog<RotaSession>(context: context, builder: (_) => _SessionEditor(initial: s, gym: gym));
 
 class _ExDraft {
   _ExDraft(RotaExercise e)
@@ -207,7 +217,7 @@ class _ExDraft {
     if (n.isEmpty) return null;
     String? opt(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
     return RotaExercise(n,
-        scheme: scheme.text.trim().isEmpty ? '3 x 10' : scheme.text.trim(),
+        scheme: scheme.text.trim().isEmpty ? '3 x 8-12' : scheme.text.trim(),
         alt: opt(alt),
         swap: opt(swap),
         check: src.check && n == src.name,
@@ -227,8 +237,9 @@ class _BlockDraft {
 }
 
 class _SessionEditor extends StatefulWidget {
-  const _SessionEditor({required this.initial});
+  const _SessionEditor({required this.initial, required this.gym});
   final RotaSession? initial;
+  final bool gym;
 
   @override
   State<_SessionEditor> createState() => _SessionEditorState();
@@ -236,7 +247,7 @@ class _SessionEditor extends StatefulWidget {
 
 class _SessionEditorState extends State<_SessionEditor> {
   late final title = TextEditingController(text: widget.initial?.title ?? '');
-  late bool gym = widget.initial?.gym ?? true;
+  late final bool gym = widget.gym;
   late final List<_BlockDraft> blocks = [
     for (final b in widget.initial?.blocks ?? const [RotaBlock('', [RotaExercise('')])]) _BlockDraft(b),
   ];
@@ -258,7 +269,7 @@ class _SessionEditorState extends State<_SessionEditor> {
     }
     if (t.isEmpty) return setState(() => error = 'Give the day a name.');
     if (out.isEmpty) return setState(() => error = 'Add at least one exercise.');
-    Navigator.pop(context, RotaSession(t, gym, out));
+    Navigator.pop(context, RotaSession(t, gym, out, home: widget.initial?.home));
   }
 
   InputDecoration _dec(String hint) => InputDecoration(
@@ -275,25 +286,12 @@ class _SessionEditorState extends State<_SessionEditor> {
           Expanded(flex: 5, child: TextField(controller: e.name, decoration: _dec('Exercise'),
               style: const TextStyle(fontSize: 13))),
           const SizedBox(width: 8),
-          SizedBox(width: 90, child: TextField(controller: e.scheme, decoration: _dec('3 x 10'),
+          SizedBox(width: 90, child: TextField(controller: e.scheme, decoration: _dec('3 x 8-12'),
               style: const TextStyle(fontSize: 13))),
-          _Icon(e.showMore ? Icons.expand_less : Icons.expand_more, 'Alternatives',
-              () => setState(() => e.showMore = !e.showMore)),
           _Icon(Icons.close, 'Remove exercise', () => setState(() {
             b.exercises.removeAt(i).dispose();
           })),
         ]),
-        if (e.showMore)
-          Padding(
-            padding: const EdgeInsets.only(left: 16, top: 4, right: 64),
-            child: Row(children: [
-              Expanded(child: TextField(controller: e.alt, decoration: _dec('Not there? use…'),
-                  style: const TextStyle(fontSize: 12))),
-              const SizedBox(width: 8),
-              Expanded(child: TextField(controller: e.swap, decoration: _dec('Busy? use…'),
-                  style: const TextStyle(fontSize: 12))),
-            ]),
-          ),
       ]),
     );
   }
@@ -301,7 +299,9 @@ class _SessionEditorState extends State<_SessionEditor> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.initial == null ? 'New training day' : 'Edit ${widget.initial!.label}'),
+      title: Text(widget.initial == null
+          ? (gym ? 'New workout' : 'New home version')
+          : 'Edit ${widget.initial!.label}'),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -309,16 +309,6 @@ class _SessionEditorState extends State<_SessionEditor> {
             Row(children: [
               Expanded(child: TextField(controller: title, autofocus: widget.initial == null,
                   decoration: const InputDecoration(labelText: 'Name, e.g. Push or Full body', isDense: true))),
-              const SizedBox(width: 12),
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: true, label: Text('Gym')),
-                  ButtonSegment(value: false, label: Text('Home')),
-                ],
-                selected: {gym},
-                showSelectedIcon: false,
-                onSelectionChanged: (v) => setState(() => gym = v.first),
-              ),
             ]),
             const SizedBox(height: 16),
             for (var bi = 0; bi < blocks.length; bi++) ...[

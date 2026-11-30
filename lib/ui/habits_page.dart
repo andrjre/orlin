@@ -16,8 +16,8 @@ class HabitsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = state.activeHabits.toList()
       ..sort((a, b) {
-        final ad = isDone(a, state.entryToday(a)) ? 0 : 1;
-        final bd = isDone(b, state.entryToday(b)) ? 0 : 1;
+        final ad = goalHit(a, state.entryToday(a)) ? 0 : 1;
+        final bd = goalHit(b, state.entryToday(b)) ? 0 : 1;
         if (ad != bd) return ad.compareTo(bd);
         final s = currentStreak(b, state.today).compareTo(currentStreak(a, state.today));
         return s != 0 ? s : a.name.compareTo(b.name);
@@ -162,6 +162,68 @@ class HabitCard extends StatelessWidget {
   }
 }
 
+/// Edit a habit's name, emoji and daily goal (goal only for habits that have an amount).
+Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) async {
+  final name = TextEditingController(text: h.name.trim());
+  final emoji = TextEditingController(text: h.emoji);
+  final hasGoal = h.kind != HabitKind.check && !h.quit;
+  final unit = h.kind == HabitKind.time ? 'min' : h.unit;
+  final goal = TextEditingController(text: h.goal == null ? '' : fmtNum(h.goal!));
+  String? error;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) {
+        Future<void> save() async {
+          final g = double.tryParse(goal.text.trim());
+          if (hasGoal && (g == null || g <= 0)) return setS(() => error = 'Enter a goal above 0.');
+          final ok = await state.editHabit(h, name: name.text, emoji: emoji.text, goal: g);
+          if (!ok) return setS(() => error = 'That name is empty or already used.');
+          if (ctx.mounted) Navigator.pop(ctx);
+        }
+        return AlertDialog(
+          backgroundColor: Palette.panelHi,
+          title: const Text('Edit habit'),
+          content: SizedBox(
+            width: 320,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                SizedBox(
+                  width: 56,
+                  child: TextField(controller: emoji, textAlign: TextAlign.center,
+                      decoration: const InputDecoration(labelText: 'Emoji', isDense: true)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: TextField(controller: name, autofocus: true,
+                    decoration: const InputDecoration(labelText: 'Name', isDense: true))),
+              ]),
+              if (hasGoal) ...[
+                const SizedBox(height: 14),
+                TextField(
+                  controller: goal,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  onSubmitted: (_) => save(),
+                  decoration: InputDecoration(
+                      labelText: 'Daily goal', isDense: true, suffixText: unit.isEmpty ? null : unit),
+                ),
+              ],
+              if (error != null) ...[
+                const SizedBox(height: 10),
+                Text(error!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+              ],
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(onPressed: save, child: const Text('Save')),
+          ],
+        );
+      },
+    ),
+  );
+  name.dispose(); emoji.dispose(); goal.dispose();
+}
+
 class HabitDetailPage extends StatefulWidget {
   const HabitDetailPage({super.key, required this.habit, required this.state});
 
@@ -206,6 +268,14 @@ class _HabitDetailPageState extends State<HabitDetailPage> {
                 if (mounted) setState(() {});
               },
             ),
+          TextButton.icon(
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: const Text('Edit'),
+            onPressed: () async {
+              await showEditHabitDialog(context, widget.state, h);
+              if (mounted) setState(() {});
+            },
+          ),
           IconButton(
             tooltip: 'Delete habit',
             icon: const Icon(Icons.delete_outline, color: Palette.muted),

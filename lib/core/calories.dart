@@ -71,6 +71,9 @@ class OffProduct {
     this.fat,
     this.servingGrams,  // grams per 1 item, from OFF serving_size field
     this.servingName,   // item name, e.g. "dipper", "biscuit", "finger"
+    this.brand,         // OFF brands field, comma-separated
+    this.code,          // barcode
+    this.needsDetails = false, // search hit only: fetch nutrition before logging
   });
   final String name;
   final double kcalPer100g;  // kcal/100g, OR total kcal when perServing=true
@@ -82,6 +85,9 @@ class OffProduct {
   final double? fat;
   final double? servingGrams;
   final String? servingName;
+  final String? brand;
+  final String? code;
+  final bool needsDetails;
 }
 
 // Parse "N name (Xg)" → grams per single item; falls back to last gram value.
@@ -1707,39 +1713,67 @@ class SavedMeal {
   );
 }
 
-Future<OffProduct?> lookupBarcode(String barcode) async {
-  if (barcode.trim().isEmpty) return null;
+/// Barcode forms to try: as typed, then 14-digit codes with a leading 0 as
+/// 13-digit EAN, and 12-digit UPC-A with a 0 added (Open Food Facts stores EAN-13).
+List<String> barcodeCandidates(String raw) {
+  final d = raw.replaceAll(RegExp(r'\D'), '');
+  if (d.isEmpty) return const [];
+  return {
+    d,
+    if (d.length == 14 && d.startsWith('0')) d.substring(1),
+    if (d.length == 12) '0$d',
+  }.toList();
+}
+
+/// Looks a barcode up on Open Food Facts. [problem] says why nothing came
+/// back, in words to show the user.
+Future<({OffProduct? product, String? problem})> lookupBarcode(String barcode) async {
+  final codes = barcodeCandidates(barcode);
+  if (codes.isEmpty) return (product: null, problem: 'Type the numbers under the barcode.');
   final client = HttpClient();
   client.connectionTimeout = const Duration(seconds: 8);
+  String? foundName;
   try {
-    final uri = Uri.https('world.openfoodfacts.org',
-        '/api/v2/product/${barcode.trim()}',
-        {'fields': 'product_name,nutriments,image_thumb_url,serving_size'});
-    final req = await client.getUrl(uri);
-    req.headers.set('User-Agent', 'OrlinApp/1.0 - open source personal productivity app');
-    final res = await req.close();
-    final body = await res.transform(utf8.decoder).join();
-    final data = jsonDecode(body) as Map<String, dynamic>;
-    if (data['status'] != 1) return null;
-    final p = data['product'] as Map<String, dynamic>?;
-    if (p == null) return null;
-    final name = (p['product_name'] as String?)?.trim() ?? '';
-    if (name.isEmpty) return null;
-    final nut = p['nutriments'] as Map<String, dynamic>?;
-    if (nut == null) return null;
-    final k = (nut['energy-kcal_100g'] as num?)?.toDouble() ??
-              (nut['energy-kcal'] as num?)?.toDouble();
-    if (k == null || k <= 0) return null;
-    final img = p['image_thumb_url'] as String?;
-    return OffProduct(
-      name: name, kcalPer100g: k, imageUrl: img,
-      protein: (nut['proteins_100g'] as num?)?.toDouble(),
-      carbs: (nut['carbohydrates_100g'] as num?)?.toDouble(),
-      fat: (nut['fat_100g'] as num?)?.toDouble(),
-      servingGrams: _parseServingGrams(p['serving_size'] as String?),
+    for (final code in codes) {
+      final uri = Uri.https('world.openfoodfacts.org', '/api/v2/product/$code',
+          {'fields': 'product_name,nutriments,image_thumb_url,serving_size'});
+      final req = await client.getUrl(uri);
+      req.headers.set('User-Agent', 'OrlinApp/1.0 - open source personal productivity app');
+      final res = await req.close();
+      final body = await res.transform(utf8.decoder).join();
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      if (data['status'] != 1) continue;
+      final p = data['product'] as Map<String, dynamic>?;
+      if (p == null) continue;
+      final name = (p['product_name'] as String?)?.trim() ?? '';
+      if (name.isNotEmpty) foundName = name;
+      final nut = p['nutriments'] as Map<String, dynamic>?;
+      if (nut == null || name.isEmpty) continue;
+      // Some products only list energy in kJ.
+      final kj = (nut['energy-kj_100g'] as num?)?.toDouble() ?? (nut['energy_100g'] as num?)?.toDouble();
+      final k = (nut['energy-kcal_100g'] as num?)?.toDouble() ??
+          (nut['energy-kcal'] as num?)?.toDouble() ??
+          (kj != null ? kj / 4.184 : null);
+      if (k == null || k <= 0) continue;
+      return (
+        product: OffProduct(
+          name: name, kcalPer100g: k, imageUrl: p['image_thumb_url'] as String?,
+          protein: (nut['proteins_100g'] as num?)?.toDouble(),
+          carbs: (nut['carbohydrates_100g'] as num?)?.toDouble(),
+          fat: (nut['fat_100g'] as num?)?.toDouble(),
+          servingGrams: _parseServingGrams(p['serving_size'] as String?),
+        ),
+        problem: null,
+      );
+    }
+    return (
+      product: null,
+      problem: foundName != null
+          ? '"$foundName" is in Open Food Facts but has no calories listed. Add it manually from the pack.'
+          : 'Not in Open Food Facts. Add it manually from the pack; it\'ll be in your recent foods after.',
     );
   } catch (_) {
-    return null;
+    return (product: null, problem: 'Couldn\'t reach Open Food Facts. Check your connection and try again.');
   } finally {
     client.close();
   }
@@ -1785,57 +1819,251 @@ List<OffProduct> searchLocal(String query) {
   return results;
 }
 
+final _searchCache = <String, List<OffProduct>>{};
+final _productCache = <String, OffProduct?>{};
+const _ua = 'OrlinApp/1.0 - open source personal productivity app';
+
+/// Food search. Uses Open Food Facts' search service (search.openfoodfacts.org),
+/// which is fast and indexes brands, then fetches nutrition for the top hits
+/// from the product API. Falls back to the old /cgi/search.pl, which often
+/// answers 503. [brand] is an OFF brand tag ("waitrose", "sainsbury-s"):
+/// that brand's products come first. UK products come before others.
 Future<List<OffProduct>> searchFood(String query, {String? brand}) async {
-  if (query.trim().isEmpty) return [];
-  final client = HttpClient();
-  client.connectionTimeout = const Duration(seconds: 8);
-  try {
-    final params = <String, String>{
-      'search_terms': query.trim(),
-      'json': '1',
-      'page_size': '100',
-      'fields': 'product_name,nutriments,image_front_display_url,image_front_small_url,languages_tags,brands,serving_size',
-      'sort_by': 'unique_scans_n',
-      'lc': 'en',
-    };
-    if (brand != null) params['brands'] = brand;
-    final uri = Uri.https('world.openfoodfacts.org', '/cgi/search.pl', params);
-    final req = await client.getUrl(uri);
-    req.headers.set('User-Agent', 'OrlinApp/1.0 - open source personal productivity app');
-    final res = await req.close();
-    final body = await res.transform(utf8.decoder).join();
-    final data = jsonDecode(body) as Map<String, dynamic>;
-    final products = (data['products'] as List?) ?? [];
-    final out = <OffProduct>[];
-    for (final p in products) {
-      final name = (p['product_name'] as String?)?.trim() ?? '';
-      if (name.isEmpty) continue;
-      // Skip names containing non-Latin characters (Cyrillic, Arabic, CJK etc.)
-      if (name.runes.any((r) => r > 0x024F)) continue;
-      final nut = p['nutriments'] as Map<String, dynamic>?;
-      if (nut == null) continue;
-      final k = (nut['energy-kcal_100g'] as num?)?.toDouble() ??
-                (nut['energy-kcal'] as num?)?.toDouble();
-      if (k == null || k <= 0) continue;
-      final img = (p['image_front_display_url'] as String?)?.isNotEmpty == true
-          ? p['image_front_display_url'] as String
-          : (p['image_front_small_url'] as String?)?.isNotEmpty == true
-              ? p['image_front_small_url'] as String
-              : null;
-      final servingRaw = p['serving_size'] as String?;
-      out.add(OffProduct(
-        name: name, kcalPer100g: k, imageUrl: img,
-        protein: (nut['proteins_100g'] as num?)?.toDouble(),
-        carbs: (nut['carbohydrates_100g'] as num?)?.toDouble(),
-        fat: (nut['fat_100g'] as num?)?.toDouble(),
-        servingGrams: _parseServingGrams(servingRaw),
-        servingName: _parseServingName(servingRaw),
-      ));
+  final q = query.trim();
+  if (q.isEmpty) return [];
+  final key = '${q.toLowerCase()}|${brand ?? ''}';
+  final cached = _searchCache[key];
+  if (cached != null) return cached;
+
+  final tag = brand == null ? null : brand.replaceAll("'", '-').replaceAll(' ', '-').toLowerCase();
+  final terms = q.replaceAll(RegExp(r'[":()\[\]{}^~*?\\/!+-]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (terms.isEmpty) return [];
+  // Typos: words of 5+ letters match one letter off ("mascapone"); filler words dropped.
+  const filler = {'and', 'with', 'the', 'of', 'in', '&'};
+  final words = terms.toLowerCase().split(' ').where((w) => !filler.contains(w)).toList();
+  final fuzzy = (words.isEmpty ? [terms] : words).map((w) => w.length >= 5 ? '$w~1' : w).join(' ');
+  final codes = <String>[];
+  final hitByCode = <String, OffProduct?>{};
+  var ok = false;
+  Future<void> add(String lucene) async {
+    final hits = await _saSearch(lucene);
+    if (hits == null) return;
+    ok = true;
+    for (final (c, p) in hits) {
+      if (!codes.contains(c)) { codes.add(c); hitByCode[c] = p; }
     }
-    return out;
+  }
+  if (tag != null) await add('$fuzzy (brands:"xx:$tag" OR brands:"$tag")');
+  await add(fuzzy);
+  if (ok && codes.length < 5) {
+    // Every word must match by default; loosen to any word when that finds little.
+    await add(fuzzy.split(' ').join(' OR '));
+  }
+  List<OffProduct> out;
+  if (ok) {
+    out = [for (final c in codes) if (hitByCode[c] != null) hitByCode[c]!];
+  } else {
+    out = await _offSearch(q) ?? [];
+    if (out.isEmpty) return out; // don't cache a failure
+    if (tag != null) {
+      String norm(String x) => x.toLowerCase().replaceAll(RegExp(r'^xx:'), '').replaceAll(RegExp(r'[^a-z0-9]'), '');
+      final want = norm(tag);
+      bool isBrand(OffProduct p) => (p.brand ?? '').split(',').any((b) => norm(b).contains(want));
+      out = [...out.where(isBrand), ...out.where((p) => !isBrand(p))];
+    }
+  }
+  _searchCache[key] = out;
+  return out;
+}
+
+/// search.openfoodfacts.org hits in relevance order, UK products first.
+/// Each hit is a light product (name, brand, photo, kcal from the Nutri-Score
+/// data when present); full nutrition comes from [productDetails].
+/// Null when the service fails.
+Future<List<(String, OffProduct?)>?> _saSearch(String lucene) async {
+  final client = HttpClient();
+  client.connectionTimeout = const Duration(seconds: 6);
+  try {
+    final uri = Uri.https('search.openfoodfacts.org', '/search', {
+      'q': lucene, 'page_size': '60',
+      'fields': 'code,countries,product_name,product_name_en,brands,images,nutriscore_data,serving_size,lang',
+    });
+    final req = await client.getUrl(uri);
+    req.headers.set('User-Agent', _ua);
+    final res = await req.close().timeout(const Duration(seconds: 8));
+    final body = await res.transform(utf8.decoder).join();
+    if (res.statusCode != 200) return null;
+    final hits = ((jsonDecode(body) as Map<String, dynamic>)['hits'] as List?) ?? [];
+    bool uk(dynamic h) => ((h['countries'] as List?) ?? const []).contains('en:united-kingdom');
+    return [
+      for (final h in hits) if (uk(h)) (h['code'] as String, _lightProduct(h as Map<String, dynamic>)),
+      for (final h in hits) if (!uk(h)) (h['code'] as String, _lightProduct(h as Map<String, dynamic>)),
+    ];
   } catch (_) {
-    return [];
+    return null;
   } finally {
     client.close();
   }
+}
+
+OffProduct? _lightProduct(Map<String, dynamic> h) {
+  final code = h['code'] as String;
+  var name = ((h['product_name'] as String?) ?? '').trim();
+  if (name.isEmpty) name = ((h['product_name_en'] as String?) ?? '').trim();
+  if (name.isEmpty || name.runes.any((r) => r > 0x024F)) return null;
+  final brandList = [
+    for (final b in (h['brands'] as List?) ?? const []) _prettyBrand((b as String).replaceFirst(RegExp(r'^xx:'), '')),
+  ];
+  final brands = brandList.isEmpty ? null : brandList.join(', ');
+  name = _withBrand(name, brands);
+  double? kj, prot;
+  final comps = (h['nutriscore_data'] as Map?)?['components'] as Map?;
+  for (final side in const ['negative', 'positive']) {
+    for (final c in (comps?[side] as List?) ?? const []) {
+      if (c['id'] == 'energy') kj = (c['value'] as num?)?.toDouble();
+      if (c['id'] == 'proteins') prot = (c['value'] as num?)?.toDouble();
+    }
+  }
+  String? img;
+  final front = ((h['images'] as Map?)?['selected'] as Map?)?['front'] as Map?;
+  if (front != null && front.isNotEmpty) {
+    final lang = front.containsKey('en') ? 'en' : front.keys.first as String;
+    final rev = (front[lang] as Map?)?['rev'];
+    if (rev != null) img = '${_imageBase(code)}/front_$lang.$rev.200.jpg';
+  }
+  final servingRaw = h['serving_size'] as String?;
+  return OffProduct(
+    name: name, kcalPer100g: kj == null ? 0 : kj / 4.184, imageUrl: img, brand: brands,
+    protein: prot, code: code, needsDetails: true,
+    servingGrams: _parseServingGrams(servingRaw), servingName: _parseServingName(servingRaw),
+  );
+}
+
+/// "sainsbury-s" -> "Sainsbury's", "walkers" -> "Walkers"; leaves "M&S Food" alone.
+String _prettyBrand(String b) {
+  if (b != b.toLowerCase()) return b;
+  return b.replaceAll(RegExp(r'-s$'), "'s").replaceAll('-s-', "'s ").replaceAll('-', ' ')
+      .split(' ').map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1)).join(' ');
+}
+
+String _imageBase(String code) {
+  final path = code.length > 8
+      ? RegExp(r'^(...)(...)(...)(.*)$').firstMatch(code.padLeft(13, '0'))!.groups([1, 2, 3, 4]).join('/')
+      : code;
+  return 'https://images.openfoodfacts.org/images/products/$path';
+}
+
+String _withBrand(String name, String? brands) {
+  final first = brands?.split(',').first.trim() ?? '';
+  if (first.isEmpty || first.contains(':') || name.toLowerCase().contains(first.toLowerCase())) return name;
+  return '$first $name';
+}
+
+/// Full nutrition for a search hit. Returns the hit unchanged when it already
+/// has it, and null when it can't be loaded (OFF rate-limits product reads).
+Future<OffProduct?> productDetails(OffProduct p) async {
+  if (!p.needsDetails || p.code == null) return p;
+  final full = await _productByCode(p.code!);
+  if (full == null) return null;
+  return OffProduct(
+    name: p.name, kcalPer100g: full.kcalPer100g, imageUrl: full.imageUrl ?? p.imageUrl,
+    brand: full.brand ?? p.brand, code: p.code,
+    protein: full.protein, carbs: full.carbs, fat: full.fat,
+    servingGrams: full.servingGrams ?? p.servingGrams, servingName: full.servingName ?? p.servingName,
+  );
+}
+
+/// Full product (with nutrition) by barcode, or null if it has no kcal.
+Future<OffProduct?> _productByCode(String code) async {
+  if (_productCache.containsKey(code)) return _productCache[code];
+  final client = HttpClient();
+  client.connectionTimeout = const Duration(seconds: 6);
+  try {
+    final uri = Uri.https('world.openfoodfacts.org', '/api/v2/product/$code.json', {
+      'fields': 'product_name,product_name_en,nutriments,image_front_display_url,image_front_small_url,brands,serving_size',
+    });
+    final req = await client.getUrl(uri);
+    req.headers.set('User-Agent', _ua);
+    final res = await req.close().timeout(const Duration(seconds: 8));
+    final body = await res.transform(utf8.decoder).join();
+    if (res.statusCode != 200) return null; // not cached: may work next time
+    final p = (jsonDecode(body) as Map<String, dynamic>)['product'] as Map<String, dynamic>?;
+    if (p != null && ((p['product_name'] as String?) ?? '').trim().isEmpty) {
+      p['product_name'] = p['product_name_en'];
+    }
+    final list = p == null ? <OffProduct>[] : _parseProducts([p]);
+    final r = list.isEmpty ? null : list.first;
+    _productCache[code] = r;
+    return r;
+  } catch (_) {
+    return null;
+  } finally {
+    client.close();
+  }
+}
+
+Future<List<OffProduct>?> _offSearch(String query) async {
+  final params = <String, String>{
+    'search_terms': query,
+    'json': '1',
+    'page_size': '100',
+    'fields': 'product_name,nutriments,image_front_display_url,image_front_small_url,languages_tags,brands,serving_size',
+    'sort_by': 'unique_scans_n',
+    'lc': 'en',
+  };
+  final uri = Uri.https('world.openfoodfacts.org', '/cgi/search.pl', params);
+  for (var attempt = 0; attempt < 2; attempt++) {
+    final client = HttpClient();
+    client.connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client.getUrl(uri);
+      req.headers.set('User-Agent', 'OrlinApp/1.0 - open source personal productivity app');
+      final res = await req.close();
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode != 200) {
+        if (attempt == 0) { await Future<void>.delayed(const Duration(seconds: 2)); continue; }
+        return null;
+      }
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      return _parseProducts((data['products'] as List?) ?? []);
+    } catch (_) {
+      if (attempt == 0) { await Future<void>.delayed(const Duration(seconds: 2)); continue; }
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+  return null;
+}
+
+List<OffProduct> _parseProducts(List products) {
+  final out = <OffProduct>[];
+  for (final p in products) {
+    var name = (p['product_name'] as String?)?.trim() ?? '';
+    if (name.isEmpty) continue;
+    // Skip names containing non-Latin characters (Cyrillic, Arabic, CJK etc.)
+    if (name.runes.any((r) => r > 0x024F)) continue;
+    final nut = p['nutriments'] as Map<String, dynamic>?;
+    if (nut == null) continue;
+    final k = (nut['energy-kcal_100g'] as num?)?.toDouble() ??
+              (nut['energy-kcal'] as num?)?.toDouble();
+    if (k == null || k <= 0) continue;
+    final img = (p['image_front_display_url'] as String?)?.isNotEmpty == true
+        ? p['image_front_display_url'] as String
+        : (p['image_front_small_url'] as String?)?.isNotEmpty == true
+            ? p['image_front_small_url'] as String
+            : null;
+    final brands = (p['brands'] as String?)?.trim();
+    name = _withBrand(name, brands);
+    final servingRaw = p['serving_size'] as String?;
+    out.add(OffProduct(
+      name: name, kcalPer100g: k, imageUrl: img, brand: brands,
+      protein: (nut['proteins_100g'] as num?)?.toDouble(),
+      carbs: (nut['carbohydrates_100g'] as num?)?.toDouble(),
+      fat: (nut['fat_100g'] as num?)?.toDouble(),
+      servingGrams: _parseServingGrams(servingRaw),
+      servingName: _parseServingName(servingRaw),
+    ));
+  }
+  return out;
 }

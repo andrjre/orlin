@@ -230,6 +230,7 @@ class AppState extends ChangeNotifier {
   Future<void> saveRota(List<RotaSession> r) async {
     rota = r.isEmpty ? defaultRota : List.unmodifiable(r);
     await store.saveRota(rota);
+    await store.saveRotaMirror(rota);
     notifyListeners();
   }
 
@@ -250,6 +251,24 @@ class AppState extends ChangeNotifier {
     return i == null ? null : rota[i];
   }
 
+  /// What today's workout actually is: the rota's session, or the home routine
+  /// picked because the gym isn't happening today.
+  RotaSession? get sessionToday {
+    final s = rotaToday;
+    if (s == null || !s.gym || !doingHomeToday) return s;
+    return homeFor(s) ?? s;
+  }
+
+  bool get doingHomeToday =>
+      (settings.homeInstead ?? '').startsWith('$todayKey|') && rotaToday?.home != null;
+
+  /// Do today's gym session at home ([title] = which home routine), or null to go back to the gym.
+  Future<void> setHomeInstead(String? title) async {
+    settings.homeInstead = title == null ? null : '$todayKey|$title';
+    await store.saveSettings(settings);
+    notifyListeners();
+  }
+
   /// Rota day number (1-8) for [day], or null on Sundays.
   int? rotaDayNumber(DateTime day) {
     final i = rotaIndex(rotaStart, day, rota.length);
@@ -266,17 +285,6 @@ class AppState extends ChangeNotifier {
   /// Nudge which rota day today is (after a missed or extra session).
   Future<void> shiftRota(int delta) async {
     settings.rotaStart = ymd(shiftRotaStart(rotaStart, delta));
-    await store.saveSettings(settings);
-    notifyListeners();
-  }
-
-  /// Mark a "check" machine as seen at the gym, missing, or back to unknown (null).
-  Future<void> setGymKit(String exercise, String? status) async {
-    if (status == null) {
-      settings.gymKit.remove(exercise);
-    } else {
-      settings.gymKit[exercise] = status;
-    }
     await store.saveSettings(settings);
     notifyListeners();
   }
@@ -312,6 +320,45 @@ class AppState extends ChangeNotifier {
     foodLog.removeWhere((e) => e.id == id);
     await store.saveCalories(foodLog);
     await _syncCaloriesHabit(dates: {date});
+    notifyListeners();
+  }
+
+  /// Moves entries [ids] to [date]. [meal] null keeps each entry's own meal.
+  Future<void> moveFoodEntries(Set<String> ids, String date, {String? meal}) async {
+    final touched = <String>{date};
+    for (final e in foodLog.where((e) => ids.contains(e.id))) {
+      touched.add(e.date);
+      e.date = date;
+      if (meal != null) e.meal = meal;
+    }
+    await store.saveCalories(foodLog);
+    await _syncCaloriesHabit(dates: touched);
+    notifyListeners();
+  }
+
+  /// Copies entries [ids] to [date]. [meal] null keeps each entry's own meal.
+  Future<void> copyFoodEntries(Set<String> ids, String date, {String? meal}) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var i = 0;
+    final copies = [
+      for (final e in foodLog.where((e) => ids.contains(e.id)))
+        FoodEntry(
+          id: '${now}_c${i++}', date: date, name: e.name, meal: meal ?? e.meal,
+          kcal: e.kcal, quantity: e.quantity, unit: e.unit,
+          protein: e.protein, carbs: e.carbs, fat: e.fat,
+        ),
+    ];
+    foodLog.addAll(copies);
+    await store.saveCalories(foodLog);
+    await _syncCaloriesHabit(dates: {date});
+    notifyListeners();
+  }
+
+  Future<void> deleteFoodEntries(Set<String> ids) async {
+    final dates = foodLog.where((e) => ids.contains(e.id)).map((e) => e.date).toSet();
+    foodLog.removeWhere((e) => ids.contains(e.id));
+    await store.saveCalories(foodLog);
+    await _syncCaloriesHabit(dates: dates);
     notifyListeners();
   }
 
@@ -360,6 +407,33 @@ class AppState extends ChangeNotifier {
     foodLog.addAll(entries);
     await store.saveCalories(foodLog);
     await _syncCaloriesHabit(dates: entries.map((e) => e.date).toSet());
+    notifyListeners();
+  }
+
+  /// Saves [e] (with its quantity) as a favourite. Same food at the same
+  /// quantity is kept once.
+  Future<void> addFavourite(FoodEntry e) async {
+    favouriteFoods.removeWhere((f) => f.name == e.name && f.unit == e.unit && f.quantity == e.quantity);
+    favouriteFoods.add(FoodEntry(
+      id: 'fav${DateTime.now().millisecondsSinceEpoch}', date: '', name: e.name,
+      kcal: e.kcal, quantity: e.quantity, unit: e.unit,
+      protein: e.protein, carbs: e.carbs, fat: e.fat,
+    ));
+    await store.saveFavouriteFoods(favouriteFoods);
+    notifyListeners();
+  }
+
+  Future<void> removeFavourite(String id) async {
+    favouriteFoods.removeWhere((f) => f.id == id);
+    await store.saveFavouriteFoods(favouriteFoods);
+    notifyListeners();
+  }
+
+  Future<void> setFavouriteQty(String id, double qty) async {
+    for (final f in favouriteFoods) {
+      if (f.id == id) f.quantity = qty;
+    }
+    await store.saveFavouriteFoods(favouriteFoods);
     notifyListeners();
   }
 
@@ -422,6 +496,7 @@ class AppState extends ChangeNotifier {
   List<FoodEntry> foodLog = [];
   List<SavedMeal> savedMeals = [];
   List<OffProduct> customFoods = [];
+  List<FoodEntry> favouriteFoods = [];
   HealthSettings healthSettings = HealthSettings();
 
   // Review log: date string → [correct, total]
@@ -458,6 +533,7 @@ class AppState extends ChangeNotifier {
       keywords = await store.loadKeywords();
       localEvents = await store.loadLocalEvents();
       rota = await store.loadRota() ?? defaultRota;
+      unawaited(store.saveRotaMirror(rota));
       _habitOrder = await store.loadHabitOrder();
       _taskOrder  = await store.loadTaskOrder();
       ankiCards = await store.loadFlashcards();
@@ -469,6 +545,7 @@ class AppState extends ChangeNotifier {
       foodLog = await store.loadCalories();
       savedMeals = await store.loadMeals();
       customFoods = await store.loadCustomFoods();
+      favouriteFoods = await store.loadFavouriteFoods();
       healthSettings = await store.loadHealthSettings();
       reviewLog = await store.loadReviewLog();
       waterLog = await store.loadWater();
@@ -478,6 +555,7 @@ class AppState extends ChangeNotifier {
       await _syncDeadlineEventTitles();
       await _syncCaloriesHabit();
       await _syncStudyHabit();
+      await _syncWorkoutHabit(todayKey, clear: false);
       await _loadCalendarCache();
       await refreshLiyals();
       _watchLiyals();
@@ -507,6 +585,7 @@ class AppState extends ChangeNotifier {
       keywords = await store.loadKeywords();
       localEvents = await store.loadLocalEvents();
       rota = await store.loadRota() ?? defaultRota;
+      unawaited(store.saveRotaMirror(rota));
       _habitOrder = await store.loadHabitOrder();
       _taskOrder  = await store.loadTaskOrder();
       ankiCards = await store.loadFlashcards();
@@ -517,12 +596,14 @@ class AppState extends ChangeNotifier {
       foodLog = await store.loadCalories();
       savedMeals = await store.loadMeals();
       customFoods = await store.loadCustomFoods();
+      favouriteFoods = await store.loadFavouriteFoods();
       healthSettings = await store.loadHealthSettings();
       reviewLog = await store.loadReviewLog();
       waterLog = await store.loadWater();
       goals = await store.loadGoals();
       await _syncCaloriesHabit();
       await _syncStudyHabit();
+      await _syncWorkoutHabit(todayKey, clear: false);
       await refreshCalendar();
     } catch (_) {}
     notifyListeners();
@@ -617,7 +698,8 @@ class AppState extends ChangeNotifier {
   Future<void> setToday(Habit h, double value) => setOn(h, value, todayKey);
 
   Future<void> toggleOn(Habit h, String dk) {
-    final done = isDone(h, entryOn(h, dk));
+    // Part-way there: the tick completes it. Only a completed day goes back to 0.
+    final done = goalHit(h, entryOn(h, dk));
     final target = (h.kind == HabitKind.check) ? 1.0 : (h.goal ?? 1);
     return setOn(h, done ? 0 : target, dk);
   }
@@ -651,6 +733,30 @@ class AppState extends ChangeNotifier {
     await store.saveHabits(habits);
     await store.saveSettings(settings);
     notifyListeners();
+  }
+
+  /// Change a habit's name, emoji and daily goal. Renaming carries its
+  /// history, order, pin and archive state over to the new name.
+  /// Returns false if the new name is empty or already taken.
+  Future<bool> editHabit(Habit h, {required String name, required String emoji, double? goal}) async {
+    final n = name.trim();
+    if (n.isEmpty || (n != h.name && habits.containsKey(n))) return false;
+    final old = h.name;
+    h.emoji = emoji.trim();
+    if (goal != null && goal > 0 && h.kind != HabitKind.check) h.goal = goal;
+    if (n != old) {
+      habits.remove(old);
+      h.name = n;
+      habits[n] = h;
+      if (settings.pinned.remove(old)) settings.pinned.add(n);
+      if (settings.archived.remove(old)) settings.archived.add(n);
+      _habitOrder = [for (final x in _habitOrder) x == old ? n : x];
+      await store.saveHabitOrder(_habitOrder);
+      await store.saveSettings(settings);
+    }
+    await store.saveHabits(habits);
+    notifyListeners();
+    return true;
   }
 
   Future<void> toggleCursorGlow() async {
@@ -689,19 +795,22 @@ class AppState extends ChangeNotifier {
     final base = tasks.where((t) => t.visibleOn(todayKey)).toList();
     final undone = base.where((t) => !t.done).toList();
     final done   = base.where((t) =>  t.done).toList();
-    // Apply user-defined order to undone tasks; new tasks append at end.
+    // Newest first: ids carry the creation time in microseconds.
+    int newestFirst(Task a, Task b) {
+      final c = b.created.compareTo(a.created);
+      return c != 0 ? c : b.id.compareTo(a.id);
+    }
+    // Apply user-defined order to undone tasks; tasks added since go on top.
     if (_taskOrder.isNotEmpty) {
       final ordered = <Task>[];
       for (final id in _taskOrder) {
         final t = undone.firstWhere((x) => x.id == id, orElse: () => Task(id: '', title: '', created: ''));
         if (t.id.isNotEmpty) ordered.add(t);
       }
-      for (final t in undone) {
-        if (!_taskOrder.contains(t.id)) ordered.add(t);
-      }
-      return [...ordered, ...done..sort((a, b) => (b.doneOn ?? '').compareTo(a.doneOn ?? ''))];
+      final fresh = undone.where((t) => !_taskOrder.contains(t.id)).toList()..sort(newestFirst);
+      return [...fresh, ...ordered, ...done..sort((a, b) => (b.doneOn ?? '').compareTo(a.doneOn ?? ''))];
     }
-    return [...undone..sort((a, b) => a.created.compareTo(b.created)),
+    return [...undone..sort(newestFirst),
             ...done..sort((a, b) => (b.doneOn ?? '').compareTo(a.doneOn ?? ''))];
   }
 
@@ -875,13 +984,42 @@ class AppState extends ChangeNotifier {
     gym.add(s);
     gym.sort((a, b) => b.date.compareTo(a.date));
     await store.saveGym(gym);
+    await _syncWorkoutHabit(s.date);
     notifyListeners();
   }
 
   Future<void> deleteSession(String id) async {
+    final gone = gym.where((s) => s.id == id).map((s) => s.date).toSet();
     gym.removeWhere((s) => s.id == id);
     await store.saveGym(gym);
+    for (final d in gone) {
+      await _syncWorkoutHabit(d);
+    }
     notifyListeners();
+  }
+
+  /// The habit that tracks training days: named Workout, else the 💪 one.
+  Habit? get _workoutHabit =>
+      habits['Workout'] ??
+      habits.values.where((h) => h.emoji == '💪' && !isArchived(h)).firstOrNull;
+
+  /// Ticks the workout habit on [date] when a session is logged that day, and
+  /// clears it again when the last session that day is deleted (unless the
+  /// day has a memo, which came from the habit app's own log).
+  Future<void> _syncWorkoutHabit(String date, {bool clear = true}) async {
+    final h = _workoutHabit;
+    if (h == null) return;
+    final target = h.kind == HabitKind.check ? 1.0 : (h.goal ?? 1);
+    final old = h.entries[date];
+    final logged = gym.any((s) => s.date == date);
+    if (logged) {
+      if ((old?.value ?? 0) >= target) return;
+      h.entries[date] = HabitEntry(target, old?.memo ?? '');
+    } else {
+      if (!clear || old == null || old.memo.isNotEmpty) return;
+      h.entries.remove(date);
+    }
+    await store.saveHabits(habits);
   }
 
   /// Most recent log per exercise, for quick-add in the log dialog.
@@ -1060,9 +1198,95 @@ class AppState extends ChangeNotifier {
           }
           _habitsMtime = m;
         }
+        if (await _reloadChangedNotes()) changed = true;
+        if (await _reloadOtherFiles()) changed = true;
         if (changed) notifyListeners();
       } catch (_) {}
     });
+  }
+
+  final Map<String, DateTime> _seenMtimes = {};
+
+  /// Reloads data files the web version writes (gym, weight, water, money,
+  /// flashcards, food, settings, study, events) when they change on disk and
+  /// the change wasn't this app's own save.
+  Future<bool> _reloadOtherFiles() async {
+    final loaders = <String, Future<void> Function()>{
+      'gym.json': () async {
+        gym = await store.loadGym();
+        await _syncWorkoutHabit(todayKey, clear: false);
+      },
+      'weight.json': () async => weightEntries = await store.loadWeight(),
+      'water.json': () async => waterLog = await store.loadWater(),
+      'paychecks.json': () async => paychecks = await store.loadPaychecks(),
+      'review_log.json': () async => reviewLog = await store.loadReviewLog(),
+      'calories.json': () async {
+        foodLog = await store.loadCalories();
+        await _syncCaloriesHabit();
+      },
+      'settings.json': () async => settings = await store.loadSettings(),
+      'study_sessions.json': () async {
+        studySessions = await store.loadStudySessions();
+        await _syncStudyHabit();
+      },
+      'events.json': () async => localEvents = await store.loadLocalEvents(),
+      'flashcard_decks.json': () async => flashcardDecks = await store.loadFlashcardDecks(),
+      'flashcards.json': () async {
+        final fresh = await store.loadFlashcards();
+        final byId = {for (final c in ankiCards) c.id: c};
+        ankiCards = [
+          for (final c in fresh)
+            if (byId[c.id] != null) (byId[c.id]!..updateFrom(c)) else c,
+        ];
+      },
+    };
+    var changed = false;
+    for (final e in loaders.entries) {
+      final f = File('${store.root}/data/${e.key}');
+      if (!await f.exists()) continue;
+      final m = await f.lastModified();
+      final prev = _seenMtimes[f.path];
+      _seenMtimes[f.path] = m;
+      if (prev == null || !m.isAfter(prev) || store.written[f.path] == m) continue;
+      try {
+        await e.value();
+        changed = true;
+      } catch (_) {}
+    }
+    return changed;
+  }
+
+  /// Bumped when notes were changed by another device (the phone, via the Pi).
+  /// The notes page refreshes open tabs that have no unsaved edits.
+  int notesRev = 0;
+
+  /// Picks up note files written outside the app: new notes, and notes whose
+  /// `modified` stamp is newer than the one in memory (our own saves match).
+  Future<bool> _reloadChangedNotes() async {
+    final dir = store.notesDir;
+    if (!await dir.exists()) return false;
+    final byId = {for (final n in notes) n.id: n};
+    var changed = false;
+    await for (final e in dir.list()) {
+      if (e is! File || !e.path.endsWith('.md')) continue;
+      final id = e.uri.pathSegments.last.replaceAll('.md', '');
+      final Note fresh;
+      try {
+        fresh = Note.fromFile(id, await e.readAsString());
+      } catch (_) {
+        continue;
+      }
+      final cur = byId[id];
+      if (cur != null && !fresh.modified.isAfter(cur.modified)) continue;
+      final i = notes.indexWhere((n) => n.id == id);
+      if (i >= 0) notes[i] = fresh; else notes.add(fresh);
+      changed = true;
+    }
+    if (changed) {
+      notes.sort((a, b) => b.modified.compareTo(a.modified));
+      notesRev++;
+    }
+    return changed;
   }
 
   Timer? _piSyncTimer;

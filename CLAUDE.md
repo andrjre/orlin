@@ -142,3 +142,47 @@ Known loose ends:
 5. **Calories** (after Flashcards) — food log on the phone with Open Food Facts (no API key; send an
    identifying User-Agent; searches limited to 10/min per IP). Barcode scan, saved custom foods for
    home cooking, daily total feeds the existing "Calories" habit.
+
+## Web / phone version (Raspberry Pi)
+
+`web/index.html` (one file) is served by `sync/pi_server.py` on `raspberrypi.local:8080`.
+- Data: Mac -> Pi every 30s (`sync/mac_to_pi.sh`, launchd). Pi -> Mac: the server rsyncs each file it
+  writes back to the Mac (needs the Mac in the Pi's `~/.ssh/known_hosts`; that entry was missing until 27 Nov).
+- Deploy: back up the Pi copies, `scp web/index.html andrjre@raspberrypi.local:orlin/web/` and
+  `scp sync/pi_server.py andrjre@raspberrypi.local:orlin/sync/`, then restart. The server is not under
+  systemd; restart with `pkill -f 'pi_server.py$'` (a plain `pkill -f "python3 sync/pi_server.py"` kills
+  your own ssh command) and `cd ~/orlin && setsid nohup python3 sync/pi_server.py > /tmp/orlin-server.log 2>&1 < /dev/null &`.
+- The repo copies were behind the Pi until 27 Nov (the Pi had calories, the repo had the study timer);
+  they were merged. Keep the repo as the source and deploy from it.
+- Notes on the web: list by folder, search, full-screen reader rendered like the app, edit as markdown,
+  new notes, tick boxes. Saves send the `modified` stamp they loaded; the server refuses (409) if the
+  file changed since. The Mac app reloads notes changed on disk every 5s and refreshes open tabs that
+  have no unsaved edits.
+- Tabs (27 Nov): bottom bar mirrors the app: Today, Habits, Exercise (workout + food), Notes, Cards,
+  Calendar, Money. Page scrolls inside `#scroll`; the bar is a flex footer, not position:fixed.
+  New tabs read `/api/data?f=...` (whitelist `_READABLE` in pi_server.py) and write through specific
+  endpoints (`/api/gym/add|delete`, `/api/weight/set`, `/api/water/set`, `/api/paycheck/add|delete`,
+  `/api/flashcards/review`, `/api/habit/set`, `/api/rota/home`). Each write first pulls the Mac's copy
+  of that file (`_pull_file`, rsync --update) so it starts from the latest data.
+- The Mac app writes `data/cache/rota_current.json` (the rota in use) for the web, and reloads files the
+  web writes when their mtime changes and it wasn't its own save (`store.written`).
+- Flashcard scheduling is ported to JS (`reviewCard` in index.html); keep it in step with
+  `Flashcard.review` in lib/core/flashcard.dart.
+- Barcodes on iPhone: Safari has no BarcodeDetector and no camera stream over plain http, so the food
+  log takes a photo (`<input capture>`) and reads it with ZXing (`web/zxing.min.js`, MIT, served at
+  /zxing.min.js). Deploy that file with index.html.
+- Web can add/edit/suspend/delete flashcards (`/api/flashcards/edit|delete|suspend`) and add photos to
+  notes (`/api/note/image`, saved to notes/images and pushed to the Mac). Deleting notes from the web is
+  not supported (the Mac app would keep the note in memory and write it back).
+- Food search (Mac `searchFood` in core/calories.dart, web `searchOFF` in index.html): names come from
+  search.openfoodfacts.org (fast, indexes brands; brand words like "waitrose" become a brands: filter,
+  UK products first). Nutrition is fetched from the product API only for the item picked: that API
+  answers 429 to bursts. The old /cgi/search.pl and brand-filtered searches mostly return 503.
+- Favourite foods (Mac only): `data/favourite_foods.json`, FoodEntry templates with quantity. Right-click
+  a logged food, a Recent row or a search result to add; they list at the top of each meal's add box.
+- Food log Manage mode (Mac only): "Manage" next to the date shows select circles on each food, a
+  Select all bar, and per-meal select (tap the meal header). Move / Copy pick a day and a meal ("Keep
+  meal" keeps each item's own); Delete asks first. AppState `moveFoodEntries`, `copyFoodEntries`,
+  `deleteFoodEntries` resync the Calories habit for every day touched.
+- Calorie targets: "Targets" (next to Manage, by the date) opens a Daily targets dialog. Empty protein
+  or fat means auto (2 g/kg, 25% of kcal); carbs are what's left. Saved in health_settings.json.

@@ -89,9 +89,8 @@ class Settings {
     List<String>? extraFolders,
     Map<String, String>? folderDecks,
     this.rotaStart,
-    Map<String, String>? gymKit,
+    this.homeInstead,
   })  : folderDecks = folderDecks ?? {},
-        gymKit = gymKit ?? {},
         archived = archived ?? {'Ordering in'},
         pinned = pinned ?? {},
         hiddenPicks = hiddenPicks ?? {},
@@ -123,8 +122,9 @@ class Settings {
   final Map<String, String> folderDecks;
   /// yyyy-mm-dd that counts as Day 1 of the workout rota (core/rota.dart).
   String? rotaStart;
-  /// Gym machines still marked "check" in the rota: name -> 'there' | 'missing'.
-  final Map<String, String> gymKit;
+  /// "yyyy-mm-dd|<home routine title>" when that day's gym session is being
+  /// done at home instead. Ignored on any other day.
+  String? homeInstead;
 
   Map<String, dynamic> toJson() => {
         'archived': archived.toList()..sort(),
@@ -141,7 +141,7 @@ class Settings {
         'extraFolders': extraFolders..sort(),
         if (folderDecks.isNotEmpty) 'folderDecks': folderDecks,
         if (rotaStart != null) 'rotaStart': rotaStart,
-        if (gymKit.isNotEmpty) 'gymKit': gymKit,
+        if (homeInstead != null) 'homeInstead': homeInstead,
       };
 
   factory Settings.fromJson(Map<String, dynamic> j) {
@@ -174,10 +174,7 @@ class Settings {
           e.key: e.value as String,
       },
       rotaStart: j['rotaStart'] as String?,
-      gymKit: {
-        for (final e in (j['gymKit'] as Map<String, dynamic>? ?? const {}).entries)
-          e.key: e.value as String,
-      },
+      homeInstead: j['homeInstead'] as String?,
     );
   }
 }

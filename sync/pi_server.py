@@ -59,6 +59,11 @@ MIME = {
     'js':   'text/javascript',
     'css':  'text/css',
     'png':  'image/png',
+    'jpg':  'image/jpeg',
+    'jpeg': 'image/jpeg',
+    'gif':  'image/gif',
+    'webp': 'image/webp',
+    'md':   'text/markdown; charset=utf-8',
     'ico':  'image/x-icon',
 }
 
@@ -261,15 +266,6 @@ def _add_habit(name: str, emoji: str, goal: float, unit: str) -> None:
     _sync_file_to_mac('habits.json')
 
 
-def _add_study_session(start: str, minutes: int) -> None:
-    p = DATA_DIR / 'study_sessions.json'
-    sessions: list = json.loads(p.read_text()) if p.exists() else []
-    sessions.append({'start': start, 'minutes': minutes})
-    sessions.sort(key=lambda s: s.get('start', ''), reverse=True)
-    _atomic_write(p, json.dumps(sessions, indent=1, ensure_ascii=False))
-    _sync_file_to_mac('study_sessions.json')
-
-
 def _add_event(title: str, start: str, end: str = '', color: str = '') -> None:
     event_id = str(int(_time.time() * 1000))
     events_path = DATA_DIR / 'events.json'
@@ -287,6 +283,239 @@ def _add_event(title: str, start: str, end: str = '', color: str = '') -> None:
     events.append(ev)
     _atomic_write(events_path, json.dumps(events, indent=1, ensure_ascii=False))
     _sync_file_to_mac('events.json')
+
+
+
+def _add_study_session(start: str, minutes: int) -> None:
+    p = DATA_DIR / 'study_sessions.json'
+    sessions: list = json.loads(p.read_text()) if p.exists() else []
+    sessions.append({'start': start, 'minutes': minutes})
+    sessions.sort(key=lambda s: s.get('start', ''), reverse=True)
+    _atomic_write(p, json.dumps(sessions, indent=1, ensure_ascii=False))
+    _sync_file_to_mac('study_sessions.json')
+
+
+# ── notes ─────────────────────────────────────────────────────────────────────
+# Same file format as the Mac app (lib/core/notes.dart): YAML-ish frontmatter
+# (id, title, created, modified, folder) then a blank line and the markdown.
+import re as _re
+_NOTE_ID = _re.compile(r'^[0-9A-Za-z_-]{1,40}$')
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
+
+
+def _parse_note(nid: str, text: str) -> dict:
+    lines = text.split('\n')
+    meta = {'id': nid, 'title': nid, 'folder': '', 'created': '', 'modified': ''}
+    start = 0
+    if lines and lines[0].strip() == '---':
+        end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), -1)
+        if end > 0:
+            for l in lines[1:end]:
+                if ':' not in l:
+                    continue
+                k, v = l.split(':', 1)
+                k, v = k.strip(), v.strip()
+                if k in ('title', 'folder', 'created', 'modified'):
+                    meta[k] = v
+            start = end + 1
+            if start < len(lines) and not lines[start].strip():
+                start += 1
+    meta['body'] = '\n'.join(lines[start:]).rstrip()
+    return meta
+
+
+def _note_text(n: dict) -> str:
+    out = ['---', f"id: {n['id']}", f"title: {n['title']}".replace('\n', ' '),
+           f"created: {n['created']}", f"modified: {n['modified']}"]
+    if n.get('folder'):
+        out.append(f"folder: {n['folder']}")
+    out.append('---')
+    text = '\n'.join(out) + '\n'
+    if n.get('body'):
+        text += '\n' + n['body']
+    return text
+
+
+def _list_notes() -> list:
+    d = DATA_DIR / 'notes'
+    if not d.exists():
+        return []
+    out = []
+    for p in d.iterdir():
+        if p.is_file() and p.suffix == '.md':
+            try:
+                n = _parse_note(p.stem, p.read_text())
+            except Exception:
+                continue
+            body = n.pop('body')
+            # Plain-text preview: drop markup, image tags and flag comments.
+            prev = _re.sub(r'!\[[^\]]*\]\([^)]*\)|<!--.*?-->|</?kw>|</?u>|[#*`~>|\[\]⚑]', '', body)
+            n['preview'] = ' '.join(prev.split())[:140]
+            out.append(n)
+    out.sort(key=lambda n: n.get('modified', ''), reverse=True)
+    return out
+
+
+def _save_note(b: dict):
+    """Create or update a note. If [base] (the modified stamp the phone loaded)
+    no longer matches the file, the note changed elsewhere: refuse and return
+    the current version so nothing is overwritten."""
+    title = (b.get('title') or '').strip().replace('\n', ' ') or 'Untitled'
+    folder = (b.get('folder') or '').strip().replace('\n', ' ')
+    body = (b.get('body') or '').replace('\r\n', '\n').rstrip()
+    nid = (b.get('id') or '').strip()
+    d = DATA_DIR / 'notes'
+    if nid:
+        if not _NOTE_ID.match(nid):
+            raise ValueError('bad id')
+        p = d / f'{nid}.md'
+        if not p.exists():
+            raise ValueError('no such note')
+        cur = _parse_note(nid, p.read_text())
+        base = b.get('base')
+        if base and base != cur['modified']:
+            return cur, True
+        created = cur['created'] or _now_iso()
+    else:
+        nid = str(int(_time.time() * 1000))
+        p = d / f'{nid}.md'
+        created = _now_iso()
+    n = {'id': nid, 'title': title, 'folder': folder, 'created': created,
+         'modified': _now_iso(), 'body': body}
+    _atomic_write(p, _note_text(n))
+    _sync_file_to_mac(f'notes/{nid}.md')
+    return n, False
+
+
+# ── generic data files (web tabs) ────────────────────────────────────────────
+# Files the web page may read through /api/data. Writes go through the specific
+# endpoints below, each a read-modify-write of the freshest copy.
+_READABLE = {
+    'habits': 'habits.json', 'gym': 'gym.json', 'weight': 'weight.json',
+    'water': 'water.json', 'paychecks': 'paychecks.json', 'flashcards': 'flashcards.json',
+    'flashcard_decks': 'flashcard_decks.json', 'review_log': 'review_log.json',
+    'reselling': 'reselling.json', 'settings': 'settings.json', 'goals': 'goals.json',
+    'study_sessions': 'study_sessions.json', 'habit_order': 'habit_order.json',
+    'rota': 'cache/rota_current.json', 'health_settings': 'health_settings.json',
+}
+_file_lock = threading.Lock()
+
+
+def _pull_file(rel: str) -> None:
+    """Fetch one file from the Mac if its copy is newer, so a write here starts
+    from the latest data instead of a copy up to 30s old. Best-effort."""
+    if not MAC_HOST or not MAC_USER or not MAC_DATA:
+        return
+    try:
+        subprocess.run(
+            ['rsync', '-az', '--update', '--timeout=4',
+             f'{MAC_USER}@{MAC_HOST}:{MAC_DATA}/{rel}', str(DATA_DIR / rel)],
+            timeout=6, capture_output=True,
+        )
+    except Exception:
+        pass
+
+
+def _read_json(rel: str, default):
+    p = DATA_DIR / rel
+    if not p.exists():
+        return default
+    try:
+        return json.loads(p.read_text())
+    except Exception:
+        return default
+
+
+def _write_json(rel: str, obj) -> None:
+    _atomic_write(DATA_DIR / rel, json.dumps(obj, indent=1, ensure_ascii=False))
+    _sync_file_to_mac(rel)
+
+
+def _update_json(rel: str, default, fn):
+    """Pull the freshest copy, apply fn(data) -> data, write and push back."""
+    with _file_lock:
+        _pull_file(rel)
+        data = fn(_read_json(rel, default))
+        _write_json(rel, data)
+        return data
+
+
+def _set_workout_habit(date: str, logged: bool) -> None:
+    """Tick the Workout habit when a session is logged that day; clear it when
+    the day's last session goes, unless the day has a memo (habit-app log)."""
+    def fn(habits):
+        h = next((x for x in habits if x.get('name') == 'Workout'), None) \
+            or next((x for x in habits if x.get('emoji') == '💪'), None)
+        if h is None:
+            return habits
+        entries = h.setdefault('entries', {})
+        goal = float(h.get('goal') or 1)
+        old = entries.get(date)
+        if logged:
+            if old and float(old.get('v', 0)) >= goal:
+                return habits
+            e = {'v': goal}
+            if old and old.get('m'):
+                e['m'] = old['m']
+            entries[date] = e
+        elif old is not None and not old.get('m'):
+            del entries[date]
+        return habits
+    _update_json('habits.json', [], fn)
+
+
+def _set_habit_value(name: str, date: str, value: float) -> None:
+    def fn(habits):
+        for h in habits:
+            if h.get('name') == name:
+                entries = h.setdefault('entries', {})
+                old = entries.get(date) or {}
+                if value <= 0 and not old.get('m'):
+                    entries.pop(date, None)
+                else:
+                    e = {'v': max(0.0, float(value))}
+                    if old.get('m'):
+                        e['m'] = old['m']
+                    entries[date] = e
+                # keep entries in date order, like the app writes them
+                h['entries'] = dict(sorted(entries.items()))
+                break
+        return habits
+    _update_json('habits.json', [], fn)
+
+
+def _review_card(card: dict, correct: bool, today: str) -> None:
+    cid = card.get('id')
+    def fn(cards):
+        for i, c in enumerate(cards):
+            if c.get('id') == cid:
+                cards[i] = card
+                break
+        else:
+            raise ValueError('card not found')
+        return cards
+    _update_json('flashcards.json', [], fn)
+    def log(rl):
+        e = rl.get(today) or [0, 0]
+        rl[today] = [e[0] + (1 if correct else 0), e[1] + 1]
+        return rl
+    _update_json('review_log.json', {}, log)
+
+
+def _load_calories() -> list:
+    p = DATA_DIR / 'calories.json'
+    return json.loads(p.read_text()) if p.exists() else []
+
+def _save_calories(entries: list) -> None:
+    _atomic_write(DATA_DIR / 'calories.json',
+                  json.dumps(entries, indent=1, ensure_ascii=False))
+
+def _load_health_settings() -> dict:
+    p = DATA_DIR / 'health_settings.json'
+    return json.loads(p.read_text()) if p.exists() else {}
 
 
 class _ThreadingServer(ThreadingMixIn, HTTPServer):
@@ -312,6 +541,9 @@ class Handler(BaseHTTPRequestHandler):
             self._file(WEB_DIR / 'index.html', 'text/html')
         elif path == '/manifest.json':
             self._file(WEB_DIR / 'manifest.json', 'application/manifest+json')
+        elif path == '/zxing.min.js':
+            # ZXing barcode reader (MIT), used to read barcodes from photos on iPhone
+            self._file(WEB_DIR / 'zxing.min.js', 'text/javascript')
         elif path == '/icon.svg':
             self._file(WEB_DIR / 'icon.svg', 'image/svg+xml')
         elif path.startswith('/data/'):
@@ -363,14 +595,45 @@ class Handler(BaseHTTPRequestHandler):
                 })
             except Exception as e:
                 self._err(500, str(e))
+        elif path == '/api/calories':
+            from urllib.parse import parse_qs
+            qs = parse_qs(urlparse(self.path).query)
+            date_filter = (qs.get('date') or [None])[0]
+            try:
+                entries = _load_calories()
+                if date_filter:
+                    entries = [e for e in entries if e.get('date') == date_filter]
+                self._json(entries)
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/health_settings':
+            try:
+                self._json(_load_health_settings())
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/data':
+            from urllib.parse import parse_qs
+            q = parse_qs(urlparse(self.path).query)
+            names = [n for n in (q.get('f', [''])[0]).split(',') if n in _READABLE]
+            try:
+                self._json({n: _read_json(_READABLE[n], None) for n in names})
+            except Exception as e:
+                self._err(500, str(e))
         elif path == '/api/notes':
-            notes_dir = DATA_DIR / 'notes'
-            if not notes_dir.exists():
-                self._json([])
-                return
-            files = sorted(p.name for p in notes_dir.iterdir()
-                           if p.is_file() and p.suffix == '.md')
-            self._json(files)
+            try:
+                self._json(_list_notes())
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/note':
+            from urllib.parse import parse_qs
+            nid = (parse_qs(urlparse(self.path).query).get('id') or [''])[0]
+            if not _NOTE_ID.match(nid):
+                self._err(400, 'bad id'); return
+            p = DATA_DIR / 'notes' / f'{nid}.md'
+            if not p.exists():
+                self._err(404, 'no such note'); return
+            note = _parse_note(nid, p.read_text())
+            self._json(note)
         else:
             self._err(404, 'not found')
 
@@ -471,7 +734,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._err(500, str(e))
 
         elif path == '/api/study/session':
-            start2   = body.get('start', '').strip()
+            start2  = body.get('start', '').strip()
             minutes = body.get('minutes')
             if not start2 or minutes is None:
                 self._err(400, 'start and minutes required')
@@ -482,6 +745,223 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._err(500, str(e))
 
+        elif path == '/api/note/save':
+            try:
+                note, conflict = _save_note(body)
+                if conflict:
+                    self._json({'ok': False, 'conflict': True, 'note': note}, 409)
+                else:
+                    self._json({'ok': True, 'note': note})
+            except ValueError as e:
+                self._err(400, str(e))
+            except Exception as e:
+                self._err(500, str(e))
+
+        elif path == '/api/calories/add':
+            entry = body
+            if not entry.get('id') or not entry.get('name') or not entry.get('date'):
+                self._err(400, 'id, name and date required'); return
+            try:
+                entries = _load_calories()
+                entries = [e for e in entries if e.get('id') != entry['id']]
+                entries.append(entry)
+                _save_calories(entries)
+                _sync_file_to_mac('calories.json')
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/calories/delete':
+            eid = body.get('id', '').strip()
+            if not eid: self._err(400, 'id required'); return
+            try:
+                entries = [e for e in _load_calories() if e.get('id') != eid]
+                _save_calories(entries)
+                _sync_file_to_mac('calories.json')
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/gym/add':
+            sess = body.get('session') or {}
+            if not sess.get('id') or not _re.match(r'^\d{4}-\d{2}-\d{2}$', sess.get('date', '')):
+                self._err(400, 'session id and date required'); return
+            try:
+                def fn(gym):
+                    gym = [g for g in gym if g.get('id') != sess['id']]
+                    gym.append(sess)
+                    gym.sort(key=lambda g: g.get('date', ''), reverse=True)
+                    return gym
+                _update_json('gym.json', [], fn)
+                _set_workout_habit(sess['date'], True)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/gym/delete':
+            sid = body.get('id', '')
+            try:
+                gone = []
+                def fn(gym):
+                    gone.extend(g.get('date') for g in gym if g.get('id') == sid)
+                    return [g for g in gym if g.get('id') != sid]
+                gym = _update_json('gym.json', [], fn)
+                for d in gone:
+                    if not any(g.get('date') == d for g in gym):
+                        _set_workout_habit(d, False)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/weight/set':
+            date = body.get('date', ''); kg = body.get('kg')
+            if not _re.match(r'^\d{4}-\d{2}-\d{2}$', date):
+                self._err(400, 'date required'); return
+            try:
+                def fn(ws):
+                    ws = [w for w in ws if w.get('date') != date]
+                    if kg is not None and float(kg) > 0:
+                        ws.append({'date': date, 'kg': float(kg)})
+                    ws.sort(key=lambda w: w['date'])
+                    return ws
+                _update_json('weight.json', [], fn)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/water/set':
+            date = body.get('date', ''); ml = int(body.get('ml') or 0)
+            if not _re.match(r'^\d{4}-\d{2}-\d{2}$', date):
+                self._err(400, 'date required'); return
+            try:
+                def fn(w):
+                    if ml > 0: w[date] = ml
+                    else: w.pop(date, None)
+                    return dict(sorted(w.items()))
+                _update_json('water.json', {}, fn)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/paycheck/add':
+            date = body.get('date', ''); amount = body.get('amount')
+            if not _re.match(r'^\d{4}-\d{2}-\d{2}$', date) or amount is None:
+                self._err(400, 'date and amount required'); return
+            try:
+                pc = {'id': str(int(_time.time() * 1000)), 'date': date, 'amount': float(amount)}
+                if (body.get('notes') or '').strip():
+                    pc['notes'] = body['notes'].strip()
+                _update_json('paychecks.json', [], lambda ps: ps + [pc])
+                self._json({'ok': True, 'paycheck': pc})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/paycheck/delete':
+            pid = body.get('id', '')
+            try:
+                _update_json('paychecks.json', [], lambda ps: [p for p in ps if p.get('id') != pid])
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/flashcards/review':
+            card = body.get('card') or {}
+            today = body.get('today', '')
+            if not card.get('id') or not _re.match(r'^\d{4}-\d{2}-\d{2}$', today):
+                self._err(400, 'card and today required'); return
+            try:
+                _review_card(card, bool(body.get('correct')), today)
+                self._json({'ok': True})
+            except ValueError as e:
+                self._err(404, str(e))
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/habit/set':
+            name = body.get('name', ''); date = body.get('date', '')
+            if not name or not _re.match(r'^\d{4}-\d{2}-\d{2}$', date):
+                self._err(400, 'name and date required'); return
+            try:
+                _set_habit_value(name, date, float(body.get('value') or 0))
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/flashcards/edit':
+            front = (body.get('front') or '').strip(); back = (body.get('back') or '').strip()
+            deck = (body.get('deck') or '').strip(); cid = body.get('id') or ''
+            if not front or not back:
+                self._err(400, 'front and back required'); return
+            try:
+                out = {}
+                def fn(cards):
+                    if cid:
+                        for c in cards:
+                            if c.get('id') == cid:
+                                c['front'] = front; c['back'] = back
+                                if deck: c['deck'] = deck
+                                else: c.pop('deck', None)
+                                out['card'] = c
+                                return cards
+                        raise ValueError('card not found')
+                    import random
+                    nid = format(int(_time.time() * 1000), 'x') + format(random.randrange(0xfffff), '05x')
+                    c = {'id': nid, 'front': front, 'back': back, 'source': 'manual',
+                         'created': _now_iso(), 'interval': 0, 'easeFactor': 2.5, 'lapses': 0, 'reviews': 0}
+                    if deck: c['deck'] = deck
+                    cards.append(c)
+                    out['card'] = c
+                    return cards
+                _update_json('flashcards.json', [], fn)
+                if deck:
+                    def addDeck(ds):
+                        return ds if deck in ds else sorted(ds + [deck])
+                    _update_json('flashcard_decks.json', [], addDeck)
+                self._json({'ok': True, 'card': out['card']})
+            except ValueError as e:
+                self._err(404, str(e))
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/flashcards/delete':
+            cid = body.get('id') or ''
+            try:
+                _update_json('flashcards.json', [], lambda cs: [c for c in cs if c.get('id') != cid])
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/flashcards/suspend':
+            cid = body.get('id') or ''; val = bool(body.get('value'))
+            try:
+                def fn(cards):
+                    for c in cards:
+                        if c.get('id') == cid:
+                            if val: c['suspended'] = True
+                            else: c.pop('suspended', None)
+                    return cards
+                _update_json('flashcards.json', [], fn)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/note/image':
+            import base64
+            ext = (body.get('ext') or 'jpg').lower()
+            if ext not in ('jpg', 'jpeg', 'png'):
+                self._err(400, 'jpg or png only'); return
+            try:
+                raw = base64.b64decode(body.get('data') or '', validate=True)
+                if not raw or len(raw) > 15 * 1024 * 1024:
+                    self._err(400, 'empty or too large'); return
+                name = f'{int(_time.time() * 1000)}.{ext}'
+                dest = DATA_DIR / 'notes' / 'images' / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(raw)
+                _sync_file_to_mac(f'notes/images/{name}')
+                self._json({'ok': True, 'name': name})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/rota/home':
+            today = body.get('today', ''); title = body.get('title')
+            if not _re.match(r'^\d{4}-\d{2}-\d{2}$', today):
+                self._err(400, 'today required'); return
+            try:
+                def fn(st):
+                    if title: st['homeInstead'] = f'{today}|{title}'
+                    else: st.pop('homeInstead', None)
+                    return st
+                _update_json('settings.json', {}, fn)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
         else:
             self._err(404, 'not found')
 
