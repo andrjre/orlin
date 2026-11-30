@@ -400,6 +400,7 @@ _READABLE = {
     'reselling': 'reselling.json', 'settings': 'settings.json', 'goals': 'goals.json',
     'study_sessions': 'study_sessions.json', 'habit_order': 'habit_order.json',
     'rota': 'cache/rota_current.json', 'health_settings': 'health_settings.json',
+    'favourite_foods': 'favourite_foods.json', 'exercise_refs': 'cache/exercise_refs.json',
 }
 _file_lock = threading.Lock()
 
@@ -777,6 +778,65 @@ class Handler(BaseHTTPRequestHandler):
                 entries = [e for e in _load_calories() if e.get('id') != eid]
                 _save_calories(entries)
                 _sync_file_to_mac('calories.json')
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/calories/batch':
+            # Manage mode: move / copy / delete several logged foods at once.
+            action = body.get('action')
+            ids = set(body.get('ids') or [])
+            date = body.get('date') or ''
+            meal = body.get('meal') or None
+            if action not in ('move', 'copy', 'delete') or not ids:
+                self._err(400, 'action and ids required'); return
+            if action != 'delete' and not _re.match(r'^\d{4}-\d{2}-\d{2}$', date):
+                self._err(400, 'date required'); return
+            try:
+                def fn(entries):
+                    if action == 'delete':
+                        return [e for e in entries if e.get('id') not in ids]
+                    if action == 'move':
+                        for e in entries:
+                            if e.get('id') in ids:
+                                e['date'] = date
+                                if meal: e['meal'] = meal
+                        return entries
+                    stamp = str(int(_time.time() * 1000))
+                    copies = []
+                    for i, e in enumerate([e for e in entries if e.get('id') in ids]):
+                        c = dict(e); c['id'] = f'{stamp}_c{i}'; c['date'] = date
+                        if meal: c['meal'] = meal
+                        copies.append(c)
+                    return entries + copies
+                _update_json('calories.json', [], fn)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/favourites/add':
+            f = body.get('entry') or {}
+            if not f.get('name'):
+                self._err(400, 'entry with name required'); return
+            try:
+                def fn(favs):
+                    favs = [x for x in favs if not (x.get('name') == f['name'] and x.get('unit', 'serving') == f.get('unit', 'serving')
+                                                    and x.get('qty', 1) == f.get('qty', 1))]
+                    favs.append(f)
+                    return favs
+                _update_json('favourite_foods.json', [], fn)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/favourites/delete':
+            fid = body.get('id', '')
+            try:
+                _update_json('favourite_foods.json', [], lambda favs: [x for x in favs if x.get('id') != fid])
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/health_settings/set':
+            try:
+                out = {k: int(body[k]) for k in ('kcal', 'protein', 'fat') if body.get(k) not in (None, '')}
+                _update_json('health_settings.json', {}, lambda _: out)
                 self._json({'ok': True})
             except Exception as e:
                 self._err(500, str(e))

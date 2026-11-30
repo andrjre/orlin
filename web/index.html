@@ -133,6 +133,29 @@ body.modal-open #tab-bar { display: none; }
 
 /* exercise tab */
 .ex-block { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin: 10px 0 4px; }
+.food-head-btns { margin-left: auto; display: flex; gap: 6px; }
+.food-sel { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none; margin-right: 10px;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--bg); }
+.food-sel.on { background: var(--accent); border-color: var(--accent); }
+.food-manage-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 10px; margin: 8px 0 4px;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); border-radius: 10px; background: var(--panel); }
+.food-manage-bar { font-size: 13px; }
+.food-manage-bar .grow { flex: 1; }
+.food-manage-bar .acts { display: flex; gap: 6px; width: 100%; }
+.food-manage-bar .acts .btn { flex: 1; }
+a.btn { text-decoration: none; display: inline-block; }
+.food-kcal-goal { font-size: 15px; color: var(--muted); margin-left: 6px; }
+.fav-row { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.fav-row .grow { flex: 1; min-width: 0; }
+.howto-pics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 4px; }
+.howto-pics img { width: 100%; aspect-ratio: 850/567; object-fit: contain; background: #fff; border-radius: 8px; display: block; }
+.howto-steps { padding-left: 20px; margin: 10px 0; line-height: 1.5; font-size: 14px; }
+.howto-steps li { margin-bottom: 6px; }
+.howto-note { color: var(--warn, #C9B48F); font-size: 13px; margin: 8px 0; }
+.ex-name { cursor: pointer; }
+.ex-name::after { content: ' ⓘ'; color: var(--muted); font-size: 12px; }
+.lib-row { display: flex; align-items: center; gap: 10px; font-size: 14px; padding: 7px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.lib-row img, .lib-row .noimg { width: 46px; height: 46px; object-fit: cover; border-radius: 6px; background: var(--panel); flex: none; }
 .ex-line { display: flex; gap: 10px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .ex-line:last-child { border-bottom: none; }
 .ex-meta { font-size: 12px; color: var(--muted); }
@@ -993,11 +1016,16 @@ body.modal-open { overflow: hidden; }
       <button class="food-date-btn" onclick="foodShift(-1)">◂</button>
       <span class="food-date-label section-title" id="food-date-label">Today</span>
       <button class="food-date-btn" onclick="foodShift(1)">▸</button>
+      <div class="food-head-btns">
+        <button class="btn small" onclick="openTargets()">Targets</button>
+        <button class="btn small" id="food-manage-btn" onclick="toggleFoodManage()">Manage</button>
+      </div>
     </div>
+    <div id="food-manage-bar"></div>
     <div class="food-summary">
       <div class="food-kcal-row">
         <span class="food-kcal-num" id="food-kcal-total">0</span>
-        <span class="food-kcal-unit">kcal</span>
+        <span class="food-kcal-unit" id="food-kcal-goal">kcal</span>
       </div>
       <div class="food-macro-row">
         <div class="food-macro">
@@ -1722,7 +1750,7 @@ let todayKcal = 0;
 
 async function loadExtra() {
   try {
-    const d = await fetchJSON('/api/data?f=habits,gym,weight,water,paychecks,flashcards,flashcard_decks,review_log,reselling,rota,settings,habit_order,health_settings');
+    const d = await fetchJSON('/api/data?f=habits,gym,weight,water,paychecks,flashcards,flashcard_decks,review_log,reselling,rota,settings,habit_order,health_settings,favourite_foods,exercise_refs');
     try {
       const food = await fetchJSON('/api/calories?date=' + todayUTC());
       todayKcal = (Array.isArray(food) ? food : []).reduce((s, e) => s + (e.kcal || 0) * (e.qty ?? 1), 0);
@@ -1733,7 +1761,7 @@ async function loadExtra() {
   renderXTabs();
 }
 function renderXTabs() {
-  for (const f of [renderHabits, renderTodayTop, renderHabitStats, renderGym, renderCards, renderMoney]) {
+  for (const f of [renderHabits, renderTodayTop, renderHabitStats, renderGym, renderCards, renderMoney, renderFood]) {
     try { f(); } catch (e) { console.error(f.name, e); }
   }
 }
@@ -2055,6 +2083,69 @@ function lastDone(title) {
 }
 
 let gymShowAll = false, gymLift = null;
+// ── exercise how-to: pictures/steps from free-exercise-db (public domain), links to Darebee ──
+const EXDB = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main';
+let _exLib = null;
+async function exLib() {
+  if (_exLib) return _exLib;
+  const r = await fetch(EXDB + '/dist/exercises.json');
+  if (!r.ok) throw new Error('library ' + r.status);
+  const list = (await r.json()).sort((a, b) => a.name.localeCompare(b.name));
+  return (_exLib = { list, byId: Object.fromEntries(list.map(e => [e.id, e])) });
+}
+const _cap = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+function howToHtml(name, ex, ref) {
+  ref = ref || {};
+  const steps = ref.howTo || (ex ? ex.instructions : []) || [];
+  const tags = ex ? [ex.equipment === 'body only' ? 'Bodyweight' : _cap(ex.equipment || ''), _cap(ex.level || ''),
+    ...(ex.primaryMuscles || []).map(_cap)].filter(Boolean) : [];
+  const dare = ref.darebee || 'https://duckduckgo.com/?q=' + encodeURIComponent('site:darebee.com ' + name);
+  return `${tags.length ? `<div class="chips">${tags.map(t => `<span class="chip">${esc(t)}</span>`).join('')}</div>` : ''}
+    ${ex && ex.images && ex.images.length ? `<div class="howto-pics">${ex.images.slice(0, 2).map((im, i) =>
+      `<div><img loading="lazy" src="${EXDB}/exercises/${esc(im)}" alt=""><div class="small muted" style="margin-top:3px">${i ? 'Finish' : 'Start'}</div></div>`).join('')}</div>` : ''}
+    ${ref.note ? `<div class="howto-note">${esc(ref.note)}</div>` : ''}
+    ${steps.length ? `<ol class="howto-steps">${steps.map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}
+    <a class="btn" href="${esc(dare)}" target="_blank" rel="noopener">${/darebee\.com\/exercises/.test(dare) ? 'Open on Darebee' : 'Search Darebee'}</a>
+    ${ex ? '<div class="small muted" style="margin-top:10px">Pictures: free-exercise-db (public domain)</div>' : ''}`;
+}
+async function showHowTo(name) {
+  const ref = (X.exercise_refs || {})[name];
+  openSheet(name, '<div class="muted small">Loading…</div>');
+  let ex = null;
+  if (ref && ref.ids && ref.ids.length) {
+    try { ex = (await exLib()).byId[ref.ids[0]]; } catch (e) { console.error(e); }
+  }
+  if (!ref && !ex) { setSheet(howToHtml(name, null, null) ); return; }
+  setSheet(howToHtml(name, ex, ref));
+}
+let _libEquip = 'body only', _libQ = '';
+async function openExLibrary() {
+  openSheet('Exercise library', '<div class="muted small">Loading…</div>');
+  try { await exLib(); } catch (e) { setSheet('<div class="muted small">Could not load the exercise library. Check the internet connection.</div>'); return; }
+  setSheet(`<input class="inp" id="lib-q" type="search" placeholder="Search exercises" value="${esc(_libQ)}" oninput="_libQ=this.value;renderLibList()" style="width:100%;margin-bottom:8px">
+    <div class="chips" id="lib-eq" style="margin-bottom:8px">${[['', 'All'], ['body only', 'Bodyweight'], ['dumbbell', 'Dumbbell'], ['machine', 'Machine'], ['cable', 'Cable']]
+      .map(([k, l]) => `<button class="chip${k === _libEquip ? ' on' : ''}" data-k="${k}" onclick="_libEquip='${k}';document.querySelectorAll('#lib-eq .chip').forEach(c=>c.classList.toggle('on',c.dataset.k===_libEquip));renderLibList()">${l}</button>`).join('')}</div>
+    <div id="lib-list"></div>`);
+  renderLibList();
+}
+function renderLibList() {
+  const el = document.getElementById('lib-list');
+  if (!el || !_exLib) return;
+  const ws = _libQ.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = _exLib.list.filter(e => (!_libEquip || e.equipment === _libEquip) && ws.every(w => e.name.toLowerCase().includes(w)));
+  el.innerHTML = `<div class="small muted" style="margin-bottom:4px">${hits.length} exercises</div>` + hits.slice(0, 150).map(e =>
+    `<div class="lib-row" onclick="showLibEx('${esc(e.id)}')">${e.images && e.images[0] ? `<img loading="lazy" src="${EXDB}/exercises/${esc(e.images[0])}" alt="">` : '<span class="noimg"></span>'}
+      <div><div>${esc(e.name)}</div><div class="small muted">${esc((e.primaryMuscles || []).map(_cap).join(', '))}</div></div></div>`).join('')
+    + (hits.length > 150 ? '<div class="small muted" style="padding:8px 0">Search to narrow it down.</div>' : '');
+}
+function showLibEx(id) {
+  const ex = _exLib && _exLib.byId[id];
+  if (!ex) return;
+  document.getElementById('sh-title').textContent = ex.name;
+  setSheet(`<button class="btn small" style="margin-bottom:10px" onclick="openExLibrary()">‹ Back</button>` + howToHtml(ex.name, ex, null));
+  document.getElementById('sh-body').scrollTop = 0;
+}
+
 function renderGym() {
   const el = document.getElementById('gym-main');
   if (!el) return;
@@ -2078,7 +2169,7 @@ function renderGym() {
         const it = items.find(i => i.ex === ex);
         const last = it && it.last ? `last ${exSummary(it.last)}` : '';
         const tgt = it && it.target != null ? `<span class="${it.progressed ? 'up' : ''}">today ${fmtNum(it.target)} ${it.last.unit || 'lbs'}${it.progressed ? ' ↑' : ''}</span>` : '';
-        blocks += `<div class="ex-line"><div class="grow">${esc(ex.name)}${ex.optional ? ' <span class="muted small">(optional)</span>' : ''}
+        blocks += `<div class="ex-line"><div class="grow"><span class="ex-name" data-ex="${esc(ex.name)}" onclick="showHowTo(this.dataset.ex)">${esc(ex.name)}</span>${ex.optional ? ' <span class="muted small">(optional)</span>' : ''}
           <div class="ex-meta">${esc(ex.scheme || '')}${last ? ' · ' + esc(last) : ''}${tgt ? ' · ' + tgt : ''}</div></div></div>`;
       }
     }
@@ -2088,6 +2179,7 @@ function renderGym() {
       <div class="small muted" style="margin:2px 0 8px">${ld == null ? 'not logged yet' : 'last done ' + agoText(ld)}</div>
       <div class="row" style="flex-wrap:wrap;margin-bottom:4px">
         <button class="btn fill" onclick="openLogWorkout()">Log workout</button>
+        <button class="btn" onclick="openExLibrary()">Exercise library</button>
         ${base && base.home ? `<button class="btn" onclick="toggleHome()">${doingHomeToday() ? 'Back to the gym' : 'At home instead'}</button>` : ''}
       </div>
       ${blocks}
@@ -3738,13 +3830,16 @@ function renderFood() {
   }
   const setEl = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   setEl('food-kcal-total', Math.round(totalKcal));
-  setEl('food-prot-val', Math.round(totalProt) + 'g');
-  setEl('food-carb-val', Math.round(totalCarb) + 'g');
-  setEl('food-fat-val',  Math.round(totalFat)  + 'g');
+  const T = foodTargets();
+  setEl('food-kcal-goal', T.kcal ? `/ ${T.kcal} kcal` : 'kcal');
+  setEl('food-prot-val', Math.round(totalProt) + (T.kcal ? ` / ${T.p}g` : 'g'));
+  setEl('food-carb-val', Math.round(totalCarb) + (T.kcal ? ` / ${T.c}g` : 'g'));
+  setEl('food-fat-val',  Math.round(totalFat)  + (T.kcal ? ` / ${T.f}g` : 'g'));
   const setW = (id, pct) => { const el = document.getElementById(id); if (el) el.style.width = Math.min(100,pct) + '%'; };
-  setW('food-prot-bar', totalProt / 150 * 100);
-  setW('food-carb-bar', totalCarb / 250 * 100);
-  setW('food-fat-bar',  totalFat  /  70 * 100);
+  setW('food-prot-bar', totalProt / (T.p || 150) * 100);
+  setW('food-carb-bar', totalCarb / (T.c || 250) * 100);
+  setW('food-fat-bar',  totalFat  / (T.f || 70) * 100);
+  renderFoodManageBar();
 
   const meals = { breakfast:[], lunch:[], dinner:[], snack:[] };
   for (const e of foodEntries) {
@@ -3757,14 +3852,191 @@ function renderFood() {
     const list = meals[key];
     if (!list.length) continue;
     const mk = list.reduce((s,e) => s + (e.kcal||0) * (e.qty ?? 1), 0);
-    html += `<div class="food-meal"><div class="food-meal-head">${esc(label)} <span class="food-meal-kcal">${Math.round(mk)} kcal</span></div>`;
+    const allOn = list.every(e => foodSel.has(e.id));
+    html += `<div class="food-meal"><div class="food-meal-head" ${foodManaging ? `onclick="foodSelMeal('${key}')" style="cursor:pointer"` : ''}>${foodManaging ? `<span class="food-sel${allOn ? ' on' : ''}">${allOn ? '✓' : ''}</span>` : ''}${esc(label)} <span class="food-meal-kcal">${Math.round(mk)} kcal</span></div>`;
     for (const e of list) {
-      html += `<div class="food-entry"><span class="food-entry-name">${esc(e.name)}</span><span class="food-entry-kcal">${Math.round((e.kcal || 0) * (e.qty ?? 1))} kcal</span><button class="food-entry-del" onclick="deleteFood('${esc(e.id)}')">×</button></div>`;
+      const on = foodSel.has(e.id);
+      html += foodManaging
+        ? `<div class="food-entry" onclick="foodToggleSel('${esc(e.id)}')" style="cursor:pointer"><span class="food-sel${on ? ' on' : ''}">${on ? '✓' : ''}</span><span class="food-entry-name">${esc(e.name)}</span><span class="food-entry-kcal">${Math.round((e.kcal || 0) * (e.qty ?? 1))} kcal</span></div>`
+        : `<div class="food-entry"><span class="food-entry-name">${esc(e.name)}</span><span class="food-entry-kcal">${Math.round((e.kcal || 0) * (e.qty ?? 1))} kcal</span><button class="food-entry-del" onclick="deleteFood('${esc(e.id)}')">×</button></div>`;
     }
     html += '</div>';
   }
   const mealsEl = document.getElementById('food-meals');
   if (mealsEl) mealsEl.innerHTML = html;
+}
+
+// ── targets (same rules as the app: protein 2g/kg, fat 25% of kcal, carbs the rest) ──
+function foodTargets() {
+  const hs = X.health_settings || {};
+  const kcal = hs.kcal || 0;
+  const ws = [...(X.weight || [])].sort((a, b) => a.date.localeCompare(b.date));
+  const kg = ws.length ? ws[ws.length - 1].kg : 70;
+  const p = hs.protein ?? Math.round(kg * 2);
+  const f = hs.fat ?? Math.round(kcal * 0.25 / 9);
+  const c = Math.max(0, Math.round((kcal - p * 4 - f * 9) / 4));
+  return { kcal, p, f, c, autoP: Math.round(kg * 2), kg };
+}
+function openTargets() {
+  const hs = X.health_settings || {};
+  openSheet('Daily targets', `
+    <div class="small muted" style="margin-bottom:12px">Carbs fill the calories left over. Leave protein or fat empty to use the suggestion shown (protein 2g per kg, fat 25% of calories).</div>
+    <label class="small muted">Calories (kcal)</label>
+    <input class="inp" id="tg-kcal" type="number" inputmode="numeric" value="${hs.kcal ?? ''}" oninput="targetsPreview()" style="width:100%;margin:4px 0 12px">
+    <label class="small muted">Protein (g)</label>
+    <input class="inp" id="tg-p" type="number" inputmode="numeric" value="${hs.protein ?? ''}" oninput="targetsPreview()" style="width:100%;margin:4px 0 12px">
+    <label class="small muted">Fat (g)</label>
+    <input class="inp" id="tg-f" type="number" inputmode="numeric" value="${hs.fat ?? ''}" oninput="targetsPreview()" style="width:100%;margin:4px 0 12px">
+    <div id="tg-carbs" style="margin:4px 0 16px"></div>
+    <button class="btn fill" style="width:100%" onclick="saveTargets()">Save</button>`);
+  targetsPreview();
+}
+function targetsPreview() {
+  const kcal = +document.getElementById('tg-kcal').value || 0;
+  const pIn = document.getElementById('tg-p'), fIn = document.getElementById('tg-f');
+  const autoP = foodTargets().autoP, autoF = Math.round(kcal * 0.25 / 9);
+  pIn.placeholder = autoP; fIn.placeholder = autoF;
+  const p = pIn.value === '' ? autoP : +pIn.value, f = fIn.value === '' ? autoF : +fIn.value;
+  document.getElementById('tg-carbs').innerHTML = `Carbs: <b>${Math.max(0, Math.round((kcal - p * 4 - f * 9) / 4))}g</b>`;
+}
+async function saveTargets() {
+  const v = id => document.getElementById(id).value.trim();
+  const body = { kcal: v('tg-kcal'), protein: v('tg-p'), fat: v('tg-f') };
+  try {
+    await postJSON('/api/health_settings/set', body);
+    X.health_settings = Object.fromEntries(Object.entries({ kcal: body.kcal, protein: body.protein, fat: body.fat })
+      .filter(([, x]) => x !== '').map(([k, x]) => [k, parseInt(x)]));
+    closeSheet(); renderFood();
+  } catch (e) { alert('Could not save: ' + e.message); }
+}
+
+// ── manage: select foods, then move / copy / favourite / delete ──
+let foodManaging = false;
+const foodSel = new Set();
+function toggleFoodManage() {
+  foodManaging = !foodManaging; foodSel.clear();
+  document.getElementById('food-manage-btn').textContent = foodManaging ? 'Done' : 'Manage';
+  document.getElementById('food-manage-btn').classList.toggle('primary', foodManaging);
+  renderFood();
+}
+function foodToggleSel(id) { foodSel.has(id) ? foodSel.delete(id) : foodSel.add(id); renderFood(); }
+function foodSelMeal(meal) {
+  const ids = foodEntries.filter(e => (e.meal || 'snack') === meal).map(e => e.id);
+  const all = ids.every(i => foodSel.has(i));
+  ids.forEach(i => all ? foodSel.delete(i) : foodSel.add(i)); renderFood();
+}
+function foodSelAll() {
+  const all = foodEntries.length && foodEntries.every(e => foodSel.has(e.id));
+  foodSel.clear(); if (!all) foodEntries.forEach(e => foodSel.add(e.id)); renderFood();
+}
+function renderFoodManageBar() {
+  const el = document.getElementById('food-manage-bar');
+  if (!el) return;
+  if (!foodManaging) { el.innerHTML = ''; return; }
+  const all = foodEntries.length && foodEntries.every(e => foodSel.has(e.id));
+  const n = foodSel.size, dis = n ? '' : 'disabled';
+  el.innerHTML = `<div class="food-manage-bar">
+    <span onclick="foodSelAll()" style="display:flex;align-items:center;cursor:pointer"><span class="food-sel${all ? ' on' : ''}">${all ? '✓' : ''}</span>Select all</span>
+    <span class="grow small muted" style="text-align:right">${n ? n + ' selected' : ''}</span>
+    <div class="acts">
+    <button class="btn small" ${dis} onclick="foodBatchSheet('move')">Move</button>
+    <button class="btn small" ${dis} onclick="foodBatchSheet('copy')">Copy</button>
+    <button class="btn small" ${dis} onclick="foodFavSelected()">Favourite</button>
+    <button class="btn small" ${dis} onclick="foodBatch('delete')">Delete</button></div></div>`;
+}
+let _batchMeal = '';
+function foodBatchSheet(action) {
+  _batchMeal = '';
+  const n = foodSel.size;
+  const meals = [['', 'Keep meal'], ['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
+  openSheet(`${action === 'move' ? 'Move' : 'Copy'} ${n} ${n === 1 ? 'item' : 'items'}`, `
+    <div class="small muted" style="margin-bottom:6px">Day</div>
+    <div class="row" style="gap:8px;align-items:center;margin-bottom:6px">
+      <button class="btn" onclick="batchDay(-1)">◂</button>
+      <input class="inp" id="batch-date" type="date" value="${foodDate}" style="flex:1">
+      <button class="btn" onclick="batchDay(1)">▸</button>
+    </div>
+    <div class="chips" style="margin-bottom:16px">
+      <button class="chip" onclick="batchSetDay(addDays(todayUTC(), -1))">Yesterday</button>
+      <button class="chip" onclick="batchSetDay(todayUTC())">Today</button>
+    </div>
+    <div class="small muted" style="margin-bottom:6px">Meal</div>
+    <div class="chips" id="batch-meals" style="margin-bottom:20px">${meals.map(([k, l]) =>
+      `<button class="chip${k === '' ? ' on' : ''}" data-m="${k}" onclick="batchMeal('${k}')">${l}</button>`).join('')}</div>
+    <button class="btn fill" style="width:100%" onclick="foodBatch('${action}')">${action === 'move' ? 'Move' : 'Copy'}</button>`);
+}
+function batchDay(d) { const i = document.getElementById('batch-date'); i.value = addDays(i.value || foodDate, d); }
+function batchSetDay(k) { document.getElementById('batch-date').value = k; }
+function batchMeal(k) {
+  _batchMeal = k;
+  document.querySelectorAll('#batch-meals .chip').forEach(c => c.classList.toggle('on', c.dataset.m === k));
+}
+async function foodBatch(action) {
+  const n = foodSel.size;
+  if (!n) return;
+  const body = { action, ids: [...foodSel] };
+  if (action === 'delete') {
+    if (!confirm(`Delete ${n} ${n === 1 ? 'item' : 'items'}?`)) return;
+  } else {
+    body.date = document.getElementById('batch-date').value;
+    if (!body.date) return;
+    if (_batchMeal) body.meal = _batchMeal;
+    if (action === 'move' && body.date === foodDate && !_batchMeal) { closeSheet(); return; }
+  }
+  try {
+    await postJSON('/api/calories/batch', body);
+    if (action !== 'delete') closeSheet();
+    foodSel.clear();
+    await loadFood();
+  } catch (e) { alert('Could not ' + action + ': ' + e.message); }
+}
+async function foodFavSelected() {
+  const picked = foodEntries.filter(e => foodSel.has(e.id));
+  try {
+    for (const e of picked) {
+      const f = { ...e, id: 'fav_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6) };
+      delete f.meal;
+      await postJSON('/api/favourites/add', { entry: f });
+      X.favourite_foods = [...(X.favourite_foods || []).filter(x => !(x.name === f.name && (x.unit || 'serving') === (f.unit || 'serving') && (x.qty ?? 1) === (f.qty ?? 1))), f];
+    }
+    alert(`Added ${picked.length} to favourites`);
+  } catch (e) { alert('Could not add: ' + e.message); }
+}
+
+// ── favourites in the Log food sheet ──
+function _favQty(f) {
+  const q = f.qty ?? 1, u = f.unit || 'serving';
+  return u === 'g' || u === 'ml' ? Math.round(q) + u : u === 'serving' ? '×' + fmtNum(q) : fmtNum(q) + ' ' + u;
+}
+function renderFavourites() {
+  const favs = X.favourite_foods || [];
+  if (!favs.length) return '';
+  const m = _guessMeal();
+  return `<div style="margin:6px 0 12px">
+    <div class="row" style="align-items:center;gap:8px;margin-bottom:4px">
+      <span class="small muted" style="flex:1">FAVOURITES</span>
+      <select class="inp" id="fav-meal" style="padding:4px 8px;font-size:12px">
+        ${[['breakfast','Breakfast'],['lunch','Lunch'],['dinner','Dinner'],['snack','Snacks']].map(([k,l]) => `<option value="${k}"${k===m?' selected':''}>${l}</option>`).join('')}
+      </select>
+    </div>
+    ${favs.map(f => `<div class="fav-row" onclick="logFavourite('${esc(f.id)}')">
+      <span class="grow">${esc(f.name)} <span class="small muted">${esc(_favQty(f))}</span></span>
+      <span class="small muted">${Math.round((f.kcal || 0) * (f.qty ?? 1))} kcal</span>
+      <button class="btn small" onclick="event.stopPropagation();removeFavourite('${esc(f.id)}')">×</button></div>`).join('')}
+  </div>`;
+}
+async function logFavourite(id) {
+  const f = (X.favourite_foods || []).find(x => x.id === id);
+  if (!f) return;
+  const entry = { ...f, id: String(Date.now()), date: foodDate, meal: document.getElementById('fav-meal')?.value || _guessMeal() };
+  foodEntries.push(entry); renderFood(); closeFoodModal();
+  try { await postJSON('/api/calories/add', entry); } catch (e) { console.error(e); await loadFood(); }
+}
+async function removeFavourite(id) {
+  if (!confirm('Remove from favourites?')) return;
+  X.favourite_foods = (X.favourite_foods || []).filter(x => x.id !== id);
+  foodTab('search');
+  try { await postJSON('/api/favourites/delete', { id }); } catch (e) { console.error(e); }
 }
 
 async function deleteFood(id) {
@@ -3799,7 +4071,7 @@ function foodTab(tab) {
   document.getElementById('ftab-barcode').classList.toggle('active', tab === 'barcode');
   if (tab === 'search') {
     document.getElementById('food-tab-body').innerHTML =
-      `<input class="food-search-input" id="food-search-input" type="text" placeholder="Search food…" autocomplete="off"><div id="food-search-results"></div><div id="food-selected-panel"></div>`;
+      `<input class="food-search-input" id="food-search-input" type="text" placeholder="Search food…" autocomplete="off"><div id="food-favs">${renderFavourites()}</div><div id="food-search-results"></div><div id="food-selected-panel"></div>`;
     document.getElementById('food-search-input').addEventListener('input', onFoodSearch);
     renderFoodSearchResults(COMMON_FOODS.slice(0, 12));
   } else {
@@ -3878,6 +4150,7 @@ function onFoodSearch() {
   const q = raw.toLowerCase();
   clearTimeout(_offTimer);
   _offHits = [];
+  const fv = document.getElementById('food-favs'); if (fv) fv.style.display = q ? 'none' : '';
   if (!q) { renderFoodSearchResults(COMMON_FOODS.slice(0, 12)); return; }
   const local = COMMON_FOODS.filter(f => f.name.toLowerCase().includes(q));
   renderFoodSearchResults(local, 'Searching Open Food Facts…');

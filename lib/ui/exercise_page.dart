@@ -14,6 +14,7 @@ import 'rota_editor.dart';
 import '../core/suggest.dart';
 import '../core/weight.dart';
 import 'charts.dart';
+import 'exercises_page.dart';
 import 'theme.dart';
 
 /// Health: calories log + gym tracker.
@@ -295,7 +296,7 @@ class _RotaCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 7),
       decoration: const BoxDecoration(border: Border(top: BorderSide(color: Palette.line))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(it.name, style: const TextStyle(fontSize: 14)),
+        _HowToName(state: state, name: it.name),
         const SizedBox(height: 2),
         Row(children: [
           Text(it.ex.scheme, style: const TextStyle(fontSize: 12, color: Palette.muted)),
@@ -327,7 +328,7 @@ class _RotaCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 7),
       decoration: const BoxDecoration(border: Border(top: BorderSide(color: Palette.line))),
       child: Row(children: [
-        Expanded(flex: 5, child: Text(it.name, style: const TextStyle(fontSize: 14))),
+        Expanded(flex: 5, child: Align(alignment: Alignment.centerLeft, child: _HowToName(state: state, name: it.name))),
         SizedBox(width: 96, child: Text(e.scheme, style: const TextStyle(fontSize: 13, color: Palette.muted))),
         if (gym) ...[
           SizedBox(
@@ -3651,4 +3652,40 @@ Future<void> _customWater(BuildContext context, AppState state, String date, int
   } else {
     await state.removeWater(date, -result);
   }
+}
+
+/// Exercise name that opens its pictures and steps when clicked.
+class _HowToName extends StatefulWidget {
+  const _HowToName({required this.state, required this.name});
+  final AppState state;
+  final String name;
+  @override
+  State<_HowToName> createState() => _HowToNameState();
+}
+
+class _HowToNameState extends State<_HowToName> {
+  bool _hover = false;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: () => showExerciseHowTo(context, widget.state, widget.name),
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(text: widget.name),
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: Icon(Icons.info_outline, size: 13,
+                      color: _hover ? Palette.accent : Palette.muted.withValues(alpha: 0.6)),
+                ),
+              ),
+            ]),
+            style: TextStyle(fontSize: 14, color: _hover ? Palette.bright : Palette.text),
+          ),
+        ),
+      );
 }

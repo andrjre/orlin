@@ -19,7 +19,7 @@ if [ -z "$(ls -A "$LOCAL" 2>/dev/null)" ]; then
 fi
 
 rsync -az --update --delete \
-  --exclude='*.tmp' \
+  --exclude='*.tmp' --exclude='cache/exercises/' \
   "$LOCAL/" \
   "$PI_USER@$PI_HOST:$PI_PATH/" \
   2>>/tmp/orlin-sync.log

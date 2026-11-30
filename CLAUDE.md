@@ -178,11 +178,20 @@ Known loose ends:
   search.openfoodfacts.org (fast, indexes brands; brand words like "waitrose" become a brands: filter,
   UK products first). Nutrition is fetched from the product API only for the item picked: that API
   answers 429 to bursts. The old /cgi/search.pl and brand-filtered searches mostly return 503.
-- Favourite foods (Mac only): `data/favourite_foods.json`, FoodEntry templates with quantity. Right-click
+- Favourite foods: `data/favourite_foods.json`, FoodEntry templates with quantity. Right-click
   a logged food, a Recent row or a search result to add; they list at the top of each meal's add box.
-- Food log Manage mode (Mac only): "Manage" next to the date shows select circles on each food, a
+- Food log Manage mode: "Manage" next to the date shows select circles on each food, a
   Select all bar, and per-meal select (tap the meal header). Move / Copy pick a day and a meal ("Keep
   meal" keeps each item's own); Delete asks first. AppState `moveFoodEntries`, `copyFoodEntries`,
   `deleteFoodEntries` resync the Calories habit for every day touched.
 - Calorie targets: "Targets" (next to Manage, by the date) opens a Daily targets dialog. Empty protein
   or fat means auto (2 g/kg, 25% of kcal); carbs are what's left. Saved in health_settings.json.
+- Phone food tab (30 Nov): Targets sheet (`/api/health_settings/set`), Manage mode (`/api/calories/batch`
+  move|copy|delete), favourites in the Log food sheet and "Favourite" in Manage (`/api/favourites/add|delete`).
+- Exercise library (Exercises tab, `core/exercise_lib.dart`, `ui/exercises_page.dart`): pictures and steps from
+  free-exercise-db (github.com/yuhonas/free-exercise-db, Unlicense), downloaded on first use to
+  `data/cache/exercises/` (excluded from the Pi sync). `exerciseRefs` maps every rota exercise name to library
+  ids, a checked Darebee slug, or hand-written steps. Darebee content is CC BY-NC-ND and forbids use inside apps,
+  so the app only links to darebee.com. Rota exercise names in the Health tab (and on the phone) open the how-to.
+  The app writes `data/cache/exercise_refs.json` for the phone, which loads pictures straight from GitHub.
+  New rota exercises need an entry in `exerciseRefs`.

@@ -7,6 +7,7 @@ import 'core/liyals_files.dart';
 import 'core/store.dart';
 import 'ui/calendar_page.dart';
 import 'ui/exercise_page.dart';
+import 'ui/exercises_page.dart';
 import 'ui/finances_page.dart';
 import 'ui/flashcards_page.dart';
 import 'ui/habits_page.dart';
@@ -226,6 +227,7 @@ class _ShellState extends State<Shell> {
     (Icons.check_circle_outline, 'Today'),
     (Icons.grid_view_rounded, 'Habits'),
     (Icons.fitness_center, 'Health'),
+    (Icons.sports_gymnastics, 'Exercises'),
     (Icons.notes_outlined, 'Notes'),
     (Icons.style_outlined, 'Cards'),
     (Icons.calendar_today_outlined, 'Calendar'),
@@ -284,6 +286,7 @@ class _ShellState extends State<Shell> {
         TodayPage(state: s),
         HabitsPage(state: s),
         ExercisePage(state: s),
+        ExercisesPage(state: s),
         NotesPage(
           key: _notesPageKey,
           state: s,
