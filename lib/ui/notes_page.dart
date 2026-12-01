@@ -5000,7 +5000,7 @@ List<double> _tableMinWidths(NoteTable t) {
       () {
         var m = 17.0; // checkbox
         for (final w in t.header[c].split(space)) { m = math.max(m, measure(w, head)); }
-        if (t.header[c].isEmpty) m = math.max(m, measure('Column ${c + 1}', body));
+        if (t.header.every((h) => h.isEmpty)) m = math.max(m, measure('Column ${c + 1}', body));
         if (t.isTickColumn(c)) {
           m = math.max(m, measure('${t.rows.length}/${t.rows.length}', const TextStyle(fontSize: 11)));
         }
@@ -5437,7 +5437,8 @@ class _TableEditorState extends State<_TableEditor> {
               spellCheckConfiguration: const SpellCheckConfiguration.disabled(),
               style: r < 0 ? _cellStyle.copyWith(fontWeight: FontWeight.w600) : _cellStyle,
               decoration: InputDecoration.collapsed(
-                hintText: r < 0 ? 'Column ${c + 1}' : '',
+                // Hints only on a brand-new table; once any header has text, blanks stay blank.
+                hintText: r < 0 && _t.header.every((h) => h.isEmpty) ? 'Column ${c + 1}' : '',
                 hintStyle: _cellStyle.copyWith(color: Palette.muted.withValues(alpha: 0.6)),
               ),
               onChanged: (v) => _setCell(r, c, v),
