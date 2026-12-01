@@ -2,7 +2,8 @@
 /// stay visible on the day they were ticked, then drop out of Today.
 class Task {
   Task({required this.id, required this.title, required this.created,
-        this.doneOn, this.deadline, this.deadlineEventId, List<String>? tags})
+        this.doneOn, this.deadline, this.deadlineEventId, List<String>? tags,
+        this.eventUid, this.eventTitle, this.eventStart})
       : tags = tags ?? [];
 
   final String id;
@@ -23,6 +24,13 @@ class Task {
   /// User-defined tag labels (e.g. "coursework", "internships").
   List<String> tags;
 
+  /// Calendar event this task is for (an exam, a meeting, a deadline), by uid.
+  /// Title and start are kept as a snapshot so the link still reads right if
+  /// the event drops out of the feed, and so the phone can show it.
+  String? eventUid;
+  String? eventTitle;
+  DateTime? eventStart;
+
   bool get done => doneOn != null;
 
   bool get isOverdue {
@@ -42,6 +50,9 @@ class Task {
         if (deadline != null) 'deadline': deadline!.toIso8601String(),
         if (deadlineEventId != null) 'deadlineEventId': deadlineEventId,
         if (tags.isNotEmpty) 'tags': tags,
+        if (eventUid != null) 'event': eventUid,
+        if (eventTitle != null) 'eventTitle': eventTitle,
+        if (eventStart != null) 'eventStart': eventStart!.toIso8601String(),
       };
 
   factory Task.fromJson(Map<String, dynamic> j) => Task(
@@ -52,6 +63,9 @@ class Task {
         deadline: j['deadline'] != null ? DateTime.parse(j['deadline'] as String) : null,
         deadlineEventId: j['deadlineEventId'] as String?,
         tags: (j['tags'] as List?)?.cast<String>() ?? [],
+        eventUid: j['event'] as String?,
+        eventTitle: j['eventTitle'] as String?,
+        eventStart: j['eventStart'] != null ? DateTime.tryParse(j['eventStart'] as String) : null,
       );
 }
 

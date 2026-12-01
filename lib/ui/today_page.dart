@@ -14,6 +14,7 @@ import '../core/rota.dart';
 import '../core/suggest.dart';
 import '../core/tasks.dart';
 import 'habits_page.dart' show showEditHabitDialog;
+import 'event_links.dart';
 import 'theme.dart';
 
 const _gold = Palette.bright;
@@ -1022,6 +1023,16 @@ class _TaskTile extends StatelessWidget {
                 onPressed: () => _showTagsDialog(context),
               ),
               IconButton(
+                tooltip: t.eventUid != null ? 'Change linked event' : 'Link to a calendar event',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.event_outlined, size: 15,
+                    color: t.eventUid != null ? Palette.accent.withValues(alpha: 0.8) : Palette.muted.withValues(alpha: 0.4)),
+                onPressed: () async {
+                  final e = await pickEvent(context, state, current: t.eventUid);
+                  if (e != null) await state.linkTaskToEvent(t, e);
+                },
+              ),
+              IconButton(
                 tooltip: t.deadline != null ? 'Change deadline' : 'Set deadline',
                 visualDensity: VisualDensity.compact,
                 icon: Icon(Icons.schedule, size: 16,
@@ -1057,7 +1068,14 @@ class _TaskTile extends StatelessWidget {
                 ],
               ),
             ),
-          if (t.deadline != null && !t.done)
+          if (t.eventUid != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 36, bottom: 4, right: 8),
+              child: Align(alignment: Alignment.centerLeft, child: TaskEventChip(state: state, task: t)),
+            ),
+          // A task due by its linked event shows that on the event chip instead.
+          if (t.deadline != null && !t.done &&
+              !(t.eventUid != null && t.deadlineEventId == null && t.deadline == t.eventStart))
             Padding(
               padding: const EdgeInsets.only(left: 36, bottom: 4),
               child: GestureDetector(
@@ -2392,6 +2410,27 @@ class _FocusPanel extends StatelessWidget {
       else if (daysUntil <= 3) { label = '${d.title} due in $daysUntil days';   prio =  7; tier = 2; }
       else continue;
       items.add(_FocusData(icon: Icons.flag, text: label, priority: prio, tier: tier));
+    }
+
+    // Events with tasks still to do (exams, meetings) in the next week.
+    final seenEvents = <String>{};
+    for (final t in s.tasks.where((t) => t.eventUid != null)) {
+      if (!seenEvents.add(t.eventUid!)) continue;
+      final e = s.eventForTask(t);
+      if (e == null) continue;
+      final st = e.start.toLocal();
+      final daysUntil = DateTime(st.year, st.month, st.day).difference(today).inDays;
+      if (daysUntil < 0 || daysUntil > 7) continue;
+      final linked = s.tasksForEvent(e.uid);
+      final open = linked.where((x) => !x.done).length;
+      if (open == 0) continue;
+      final when = daysUntil == 0 ? 'today' : daysUntil == 1 ? 'tomorrow' : 'in $daysUntil days';
+      items.add(_FocusData(
+        icon: Icons.event_note_outlined,
+        text: '${e.title} $when · ${linked.length - open} of ${linked.length} tasks done',
+        priority: daysUntil <= 1 ? 14 : daysUntil <= 3 ? 9 : 4,
+        tier: daysUntil <= 1 ? 3 : daysUntil <= 3 ? 2 : 1,
+      ));
     }
 
     items.sort((a, b) {

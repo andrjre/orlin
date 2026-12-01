@@ -352,6 +352,8 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
 }
 .task-add-btn:active { border-color: var(--accent); color: var(--accent); }
 #tasks-list { display: flex; flex-direction: column; gap: 8px; }
+.task-ev { font-size: 11.5px; color: var(--accent); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.task-ev.soon { color: var(--warn, #C9B48F); }
 .task-row {
   display: flex; align-items: center; gap: 12px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
@@ -2876,8 +2878,21 @@ function renderTasks() {
          ontouchend="ctxTouchEnd()" ontouchmove="ctxTouchEnd()"
          role="button" aria-label="${esc(t.title)}">
       <div class="task-check"><div class="task-check-mark"></div></div>
-      <div class="task-title">${esc(t.title)}</div>
+      <div style="flex:1;min-width:0"><div class="task-title">${esc(t.title)}</div>${taskEventLine(t)}</div>
     </div>`).join('');
+}
+// The calendar event a task is for (linked in the Mac app), with a countdown.
+function taskEventLine(t) {
+  if (!t.event || !t.eventStart) return '';
+  const d = new Date(t.eventStart);
+  const a = new Date(); a.setHours(0, 0, 0, 0);
+  const b = new Date(d); b.setHours(0, 0, 0, 0);
+  const n = Math.round((b - a) / 864e5);
+  const rel = n === 0 ? 'today' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n > 0 ? `in ${n} days` : `${-n} days ago`;
+  const day = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const due = t.deadline && t.deadline === t.eventStart && !t.deadlineEventId;
+  const soon = !t.doneOn && n <= 1;
+  return `<div class="task-ev${soon ? ' soon' : ''}">${due ? 'Due by' : 'For'} ${esc(t.eventTitle || 'event')} · ${esc(day)} · ${rel}</div>`;
 }
 
 // ── notes ─────────────────────────────────────────────────────────────────────

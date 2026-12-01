@@ -604,6 +604,7 @@ class AppState extends ChangeNotifier {
       await _syncStudyHabit();
       await _syncWorkoutHabit(todayKey, clear: false);
       await _loadCalendarCache();
+      await _refreshTaskEventSnapshots();
       await refreshLiyals();
       _watchLiyals();
       _startCalendarTimer();
@@ -890,6 +891,73 @@ class AppState extends ChangeNotifier {
     final t = title.trim();
     if (t.isEmpty) return;
     tasks.add(Task(id: 't${DateTime.now().microsecondsSinceEpoch}', title: t, created: todayKey));
+    await store.saveTasks(tasks);
+    notifyListeners();
+  }
+
+  // ------------------------------------------------- tasks <-> calendar events
+
+  /// Links [t] to calendar event [e] (null unlinks).
+  Future<void> linkTaskToEvent(Task t, CalendarEvent? e) async {
+    t.eventUid = e?.uid;
+    t.eventTitle = e?.title;
+    t.eventStart = e?.start;
+    await store.saveTasks(tasks);
+    notifyListeners();
+  }
+
+  /// Adds a task for event [e]. With [dueByEvent] the task's deadline is the
+  /// event's start (no separate deadline event, the event itself is the date).
+  Future<Task?> addTaskForEvent(CalendarEvent e, String title, {bool dueByEvent = false}) async {
+    final tt = title.trim();
+    if (tt.isEmpty) return null;
+    final t = Task(id: 't${DateTime.now().microsecondsSinceEpoch}', title: tt, created: todayKey,
+        eventUid: e.uid, eventTitle: e.title, eventStart: e.start,
+        deadline: dueByEvent ? e.start : null);
+    tasks.add(t);
+    await store.saveTasks(tasks);
+    notifyListeners();
+    return t;
+  }
+
+  /// Tasks that belong to event [uid]: linked to it, or whose own deadline it is.
+  List<Task> tasksForEvent(String uid) {
+    final local = localIdOf(uid);
+    return tasks.where((t) => t.eventUid == uid || (t.deadlineEventId != null && t.deadlineEventId == local)).toList();
+  }
+
+  /// The live event a task is linked to, or one rebuilt from its snapshot when
+  /// the event is no longer in any calendar.
+  CalendarEvent? eventForTask(Task t) {
+    if (t.eventUid == null) return null;
+    final live = allEvents.where((e) => e.uid == t.eventUid).firstOrNull;
+    if (live != null) return live;
+    if (t.eventStart == null) return null;
+    return CalendarEvent(uid: t.eventUid!, title: t.eventTitle ?? 'Event', start: t.eventStart!);
+  }
+
+  /// Keeps each linked task's snapshot (title, start) in step with its event.
+  Future<void> _refreshTaskEventSnapshots() async {
+    var changed = false;
+    final byUid = {for (final e in allEvents) e.uid: e};
+    for (final t in tasks) {
+      final e = t.eventUid == null ? null : byUid[t.eventUid];
+      if (e == null) continue;
+      if (t.eventTitle != e.title || t.eventStart != e.start) {
+        t.eventTitle = e.title;
+        t.eventStart = e.start;
+        if (t.deadline != null && t.deadlineEventId == null) t.deadline = e.start;
+        changed = true;
+      }
+    }
+    if (changed) await store.saveTasks(tasks);
+  }
+
+  /// A deadline made in the calendar also becomes a task, tied to that event.
+  Future<void> addDeadlineWithTask(LocalEvent deadlineEvent) async {
+    await createLocalEvent(deadlineEvent);
+    tasks.add(Task(id: 't${DateTime.now().microsecondsSinceEpoch}', title: deadlineEvent.title,
+        created: todayKey, deadline: deadlineEvent.start, deadlineEventId: deadlineEvent.id));
     await store.saveTasks(tasks);
     notifyListeners();
   }
@@ -1949,6 +2017,7 @@ class AppState extends ChangeNotifier {
       localEvents.add(e);
     }
     await store.saveLocalEvents(localEvents);
+    await _refreshTaskEventSnapshots();
     notifyListeners();
   }
 
@@ -1975,6 +2044,12 @@ class AppState extends ChangeNotifier {
   Future<void> deleteLocalEvent(String id) async {
     localEvents.removeWhere((e) => e.id == id);
     await store.saveLocalEvents(localEvents);
+    // Tasks keep their date but lose the link to the deleted event.
+    var changed = false;
+    for (final t in tasks) {
+      if (t.deadlineEventId == id) { t.deadlineEventId = null; changed = true; }
+    }
+    if (changed) await store.saveTasks(tasks);
     notifyListeners();
   }
 
@@ -2000,6 +2075,7 @@ class AppState extends ChangeNotifier {
     );
     calendarEvents = [for (final r in results) ...r];
     calendarLastFetch = DateTime.now();
+    await _refreshTaskEventSnapshots();
     // Surface first error, if any (others are silently cached).
     calendarError = null;
     notifyListeners();

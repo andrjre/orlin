@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../core/calendar.dart';
 import '../core/local_event.dart';
+import 'event_links.dart';
 import 'theme.dart';
 
 // Named presets — Wisteria/Cobalt/Sage/Pumpkin match the user's Google Calendar
@@ -205,6 +206,7 @@ class _CalendarPageState extends State<CalendarPage> {
     var date = initial ?? DateTime.now();
     TimeOfDay? time;
     Color pickedColor = const Color(0xFFE25C5C);
+    var alsoTask = true;
 
     await showDialog<void>(
       context: context,
@@ -221,7 +223,7 @@ class _CalendarPageState extends State<CalendarPage> {
                   controller: titleCtrl,
                   autofocus: true,
                   decoration: const InputDecoration(labelText: 'Title', isDense: true),
-                  onSubmitted: (_) => _saveDeadline(ctx, titleCtrl, date, time, pickedColor),
+                  onSubmitted: (_) => _saveDeadline(ctx, titleCtrl, date, time, pickedColor, alsoTask),
                 ),
                 const SizedBox(height: 14),
                 Row(children: [
@@ -262,6 +264,15 @@ class _CalendarPageState extends State<CalendarPage> {
                 ]),
                 const SizedBox(height: 10),
                 _ColorRow(selected: pickedColor, onSelect: (c) => setS(() => pickedColor = c)),
+                const SizedBox(height: 6),
+                CheckboxListTile(
+                  value: alsoTask,
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('Add it to my tasks too', style: TextStyle(fontSize: 13)),
+                  onChanged: (v) => setS(() => alsoTask = v ?? true),
+                ),
               ],
             ),
           ),
@@ -269,7 +280,7 @@ class _CalendarPageState extends State<CalendarPage> {
             TextButton(onPressed: () => Navigator.pop(ctx),
                 child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
             OutlinedButton(
-              onPressed: () => _saveDeadline(ctx, titleCtrl, date, time, pickedColor),
+              onPressed: () => _saveDeadline(ctx, titleCtrl, date, time, pickedColor, alsoTask),
               child: const Text('Add'),
             ),
           ],
@@ -279,19 +290,25 @@ class _CalendarPageState extends State<CalendarPage> {
     titleCtrl.dispose();
   }
 
-  void _saveDeadline(BuildContext ctx, TextEditingController titleCtrl, DateTime date, TimeOfDay? time, Color color) {
+  void _saveDeadline(BuildContext ctx, TextEditingController titleCtrl, DateTime date, TimeOfDay? time, Color color,
+      [bool alsoTask = false]) {
     final title = titleCtrl.text.trim();
     if (title.isEmpty) return;
     final start = time != null
         ? DateTime(date.year, date.month, date.day, time.hour, time.minute)
         : DateTime(date.year, date.month, date.day);
-    widget.state.createLocalEvent(LocalEvent(
+    final ev = LocalEvent(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       title: title,
       start: start,
       color: color.toARGB32(),
       isDeadline: true,
-    ));
+    );
+    if (alsoTask) {
+      widget.state.addDeadlineWithTask(ev);
+    } else {
+      widget.state.createLocalEvent(ev);
+    }
     Navigator.pop(ctx);
   }
 
@@ -413,7 +430,7 @@ class _CalendarPageState extends State<CalendarPage> {
       barrierColor: Colors.black26,
       builder: (ctx) => Dialog(
         alignment: Alignment.center,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 240, vertical: 120),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 240, vertical: 80),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -453,6 +470,10 @@ class _CalendarPageState extends State<CalendarPage> {
                     _InfoRow(Icons.repeat, localEv!.rule.describe(localEv.start.toLocal())),
                   if (event.location != null && event.location!.isNotEmpty)
                     _InfoRow(Icons.place_outlined, event.location!),
+                  const SizedBox(height: 14),
+                  const Divider(height: 1, color: Palette.line),
+                  const SizedBox(height: 12),
+                  EventTasks(state: widget.state, event: event),
                   if (isLocal) ...[
                     const SizedBox(height: 14),
                     Row(children: [
@@ -651,6 +672,7 @@ class _CalendarPageState extends State<CalendarPage> {
                                 l.end = l.start.add(len);
                                 widget.state.updateLocalEvent(l);
                               },
+                              openTasks: (uid) => widget.state.tasksForEvent(uid).where((t) => !t.done).length,
                               localEventColor: (uid) {
                                 final l = widget.state.localEvents.firstWhere(
                                   (x) => x.id == localIdOf(uid), orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
@@ -807,7 +829,10 @@ class _DayColumn extends StatefulWidget {
     this.onEventTap,
     this.onMoveLocal,
     this.localEventColor,
+    this.openTasks,
   });
+  /// Open linked tasks for an event uid (shown as a small count on the block).
+  final int Function(String uid)? openTasks;
   final DateTime day;
   final List<CalendarEvent> events;
   final double hourH;
@@ -992,6 +1017,7 @@ class _DayColumnState extends State<_DayColumn> {
                             height: le.height.clamp(16.0, double.infinity),
                             child: _EventBlock(
                               event: le.event,
+                              openTasks: widget.openTasks?.call(le.event.uid) ?? 0,
                               color: widget.localEventColor?.call(le.event.uid) ??
                                   widget.colorMap[le.event.calendarId] ?? Palette.accent,
                             ),
@@ -1002,6 +1028,7 @@ class _DayColumnState extends State<_DayColumn> {
                         opacity: 0.3,
                         child: _EventBlock(
                           event: le.event,
+                          openTasks: widget.openTasks?.call(le.event.uid) ?? 0,
                           color: widget.localEventColor?.call(le.event.uid) ??
                               widget.colorMap[le.event.calendarId] ?? Palette.accent,
                         ),
@@ -1010,6 +1037,7 @@ class _DayColumnState extends State<_DayColumn> {
                         cursor: SystemMouseCursors.grab,
                         child: _EventBlock(
                           event: le.event,
+                          openTasks: widget.openTasks?.call(le.event.uid) ?? 0,
                           color: widget.localEventColor?.call(le.event.uid) ??
                               widget.colorMap[le.event.calendarId] ?? Palette.accent,
                         ),
@@ -1017,6 +1045,7 @@ class _DayColumnState extends State<_DayColumn> {
                     )
                   : _EventBlock(
                       event: le.event,
+                      openTasks: widget.openTasks?.call(le.event.uid) ?? 0,
                       color: widget.colorMap[le.event.calendarId] ?? Palette.accent,
                     ),
             ),
@@ -1369,9 +1398,10 @@ class _ColorRow extends StatelessWidget {
 // ── event block ───────────────────────────────────────────────────────────────
 
 class _EventBlock extends StatelessWidget {
-  const _EventBlock({required this.event, required this.color});
+  const _EventBlock({required this.event, required this.color, this.openTasks = 0});
   final CalendarEvent event;
   final Color color;
+  final int openTasks;
 
   static String _time(DateTime d) =>
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -1385,6 +1415,7 @@ class _EventBlock extends StatelessWidget {
       tip.write('\n${event.location}');
     if (event.end != null)
       tip.write('\n${_time(start)} – ${_time(event.end!.toLocal())}');
+    if (openTasks > 0) tip.write('\n$openTasks open task${openTasks == 1 ? '' : 's'}');
 
     final timeStr = event.end != null
         ? '${_time(start)}–${_time(event.end!.toLocal())}'
@@ -1413,6 +1444,11 @@ class _EventBlock extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 text: TextSpan(
                   children: [
+                    if (openTasks > 0)
+                      TextSpan(
+                        text: '☐$openTasks ',
+                        style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: color),
+                      ),
                     TextSpan(
                       text: event.title,
                       style: TextStyle(

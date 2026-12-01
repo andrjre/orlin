@@ -4,6 +4,7 @@ import 'package:orlin/core/gym.dart';
 import 'package:orlin/core/local_event.dart';
 import 'package:orlin/core/notes.dart';
 import 'package:orlin/core/rota.dart';
+import 'package:orlin/core/tasks.dart';
 import 'package:orlin/core/tracker.dart';
 
 List<String> days(LocalEvent e, DateTime a, DateTime b) =>
@@ -156,5 +157,15 @@ void main() {
     expect(unwrapPasted(list), list);
     const shortLines = 'Hello\nThis is fine.\nAnother line.';
     expect(unwrapPasted(shortLines), shortLines);
+  });
+
+  test('a task keeps its event link through save and load', () {
+    final t = Task(id: 't1', title: 'Revise trees', created: '2026-12-01',
+        eventUid: 'abc@google.com', eventTitle: 'Algorithms exam', eventStart: DateTime.utc(2026, 12, 9, 9));
+    final back = Task.fromJson(t.toJson());
+    expect(back.eventUid, 'abc@google.com');
+    expect(back.eventTitle, 'Algorithms exam');
+    expect(back.eventStart, DateTime.utc(2026, 12, 9, 9));
+    expect(Task.fromJson({'id': 'x', 'title': 'y', 'created': '2026-12-01'}).eventUid, isNull);
   });
 }

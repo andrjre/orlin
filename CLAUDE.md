@@ -204,3 +204,10 @@ Known loose ends:
   ticks; macOS throttles background timers and counted ticks lost minutes. A timer running when the app
   closes comes back running with the gap counted, unless the gap is over 3 hours (then paused, with
   `studyTimerNotice`). Click the time on the Today card to correct it (`setStudyTimerMinutes`).
+- Tasks <-> calendar events (1 Dec): `Task.eventUid` (+ `eventTitle`/`eventStart` snapshot, refreshed when
+  calendars load) links a task to any event, Google or local. `tasksForEvent(uid)` also counts the task whose
+  own deadline event it is. UI: event button and chip on task rows (`ui/event_links.dart`), a Tasks section in
+  every event popup (add, tick, link existing; "Due by this" sets deadline = event start without a second
+  deadline event), task counts on calendar blocks, Focus line for events within 7 days with open tasks.
+  New deadlines from the calendar also create their task (`addDeadlineWithTask`). Phone shows the event line
+  under each linked task (read-only).
