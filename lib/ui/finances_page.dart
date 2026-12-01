@@ -592,7 +592,6 @@ class _SummaryPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasAny = (cexEst != null && cexEst! > 0) || paychecksTotal > 0 || liyals > 0;
-    // Always show if no data yet — we still want the Add listing button
     final received = paychecksTotal + liyals;
     final showCexPending = cexEst != null && cexEst! > 0 && paychecksTotal == 0;
 
@@ -600,17 +599,6 @@ class _SummaryPanel extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           const Expanded(child: SectionTitle('Monthly summary')),
-          TextButton.icon(
-            onPressed: () => showAddListingDialog(context, state),
-            icon: const Icon(Icons.add, size: 14),
-            label: const Text('Add listing', style: TextStyle(fontSize: 12)),
-            style: TextButton.styleFrom(
-              foregroundColor: Palette.accent,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              minimumSize: const Size(0, 28),
-            ),
-          ),
-          const SizedBox(width: 4),
           TextButton(
             onPressed: onViewReselling,
             style: TextButton.styleFrom(
