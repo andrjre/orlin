@@ -1476,9 +1476,11 @@ class AppState extends ChangeNotifier {
     if (!await dir.exists()) return false;
     final byId = {for (final n in notes) n.id: n};
     var changed = false;
+    final onDisk = <String>{};
     await for (final e in dir.list()) {
       if (e is! File || !e.path.endsWith('.md')) continue;
       final id = e.uri.pathSegments.last.replaceAll('.md', '');
+      onDisk.add(id);
       final Note fresh;
       try {
         fresh = Note.fromFile(id, await e.readAsString());
@@ -1491,6 +1493,12 @@ class AppState extends ChangeNotifier {
       if (i >= 0) notes[i] = fresh; else notes.add(fresh);
       changed = true;
     }
+    // A note deleted outside the app (from the phone) leaves the list too.
+    // Only notes older than a minute, so one being created right now is safe.
+    final cutoff = DateTime.now().toUtc().subtract(const Duration(minutes: 1));
+    final before = notes.length;
+    notes.removeWhere((n) => !onDisk.contains(n.id) && n.modified.isBefore(cutoff));
+    if (notes.length != before) changed = true;
     if (changed) {
       notes.sort((a, b) => b.modified.compareTo(a.modified));
       notesRev++;

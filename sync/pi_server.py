@@ -737,10 +737,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._err(400, 'id required')
                 return
             try:
-                tasks = _load_tasks()
-                tasks = [t for t in tasks if t.get('id') != task_id]
-                _save_tasks(tasks)
-                _sync_file_to_mac('tasks.json')
+                gone = []
+                def fn(tasks):
+                    gone.extend(t.get('deadlineEventId') for t in tasks
+                                if t.get('id') == task_id and t.get('deadlineEventId'))
+                    return [t for t in tasks if t.get('id') != task_id]
+                _update_json('tasks.json', [], fn)
+                if gone:
+                    _update_json('events.json', [], lambda evs: [e for e in evs if e.get('id') not in gone])
                 self._json({'ok': True})
             except Exception as e:
                 self._err(500, str(e))
@@ -1072,6 +1076,125 @@ class Handler(BaseHTTPRequestHandler):
                     return st
                 _update_json('settings.json', {}, fn)
                 self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/task/edit':
+            # Rename a task and/or set or clear its deadline. A deadline gets a
+            # red "⚑" calendar event (id td_<task id>), like the Mac app.
+            tid = body.get('id') or ''
+            title = (body.get('title') or '').strip()
+            has_dl = 'deadline' in body
+            dl = body.get('deadline') or None
+            if not tid:
+                self._err(400, 'id required'); return
+            if dl and not _re.match(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}', dl):
+                self._err(400, 'bad deadline'); return
+            try:
+                info = {}
+                def fn(tasks):
+                    for t in tasks:
+                        if t.get('id') == tid:
+                            if title: t['title'] = title
+                            if has_dl:
+                                if dl:
+                                    t['deadline'] = dl
+                                    t.setdefault('deadlineEventId', 'td_' + tid)
+                                else:
+                                    t.pop('deadline', None)
+                                info['old_ev'] = t.pop('deadlineEventId', None) if not dl else None
+                            info['task'] = t
+                            return tasks
+                    raise ValueError('task not found')
+                _update_json('tasks.json', [], fn)
+                t = info['task']
+                if has_dl or (title and t.get('deadlineEventId')):
+                    evid = t.get('deadlineEventId') or info.get('old_ev')
+                    def efn(evs):
+                        evs = [e for e in evs if e.get('id') != evid]
+                        if t.get('deadline') and t.get('deadlineEventId'):
+                            evs.append({'id': evid, 'title': t['title'], 'start': t['deadline'],
+                                        'color': 4293024860, 'isDeadline': True})
+                        return evs
+                    if evid: _update_json('events.json', [], efn)
+                self._json({'ok': True, 'task': t})
+            except ValueError as e:
+                self._err(404, str(e))
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/event/edit':
+            # Orlin's own events: edit, delete, skip one day of a repeat, or
+            # tick a day of a repeat done.
+            eid = body.get('id') or ''
+            if not eid:
+                self._err(400, 'id required'); return
+            try:
+                def fn(evs):
+                    if body.get('delete'):
+                        return [e for e in evs if e.get('id') != eid]
+                    for e in evs:
+                        if e.get('id') != eid: continue
+                        for k in ('title', 'start', 'end', 'note'):
+                            if k in body:
+                                v = (body.get(k) or '').strip() if isinstance(body.get(k), str) else body.get(k)
+                                if v: e[k] = v
+                                elif k in ('end', 'note'): e.pop(k, None)
+                        for k, field in (('skip', 'skipDates'), ('done', 'doneDates')):
+                            d = body.get(k)
+                            if d and _re.match(r'^\d{4}-\d{2}-\d{2}$', d):
+                                s = set(e.get(field) or [])
+                                if k == 'done' and d in s: s.discard(d)
+                                else: s.add(d)
+                                if s: e[field] = sorted(s)
+                                else: e.pop(field, None)
+                        return evs
+                    raise ValueError('event not found')
+                _update_json('events.json', [], fn)
+                if body.get('delete'):
+                    def tfn(tasks):
+                        for t in tasks:
+                            if t.get('deadlineEventId') == eid: t.pop('deadlineEventId', None)
+                        return tasks
+                    _update_json('tasks.json', [], tfn)
+                self._json({'ok': True})
+            except ValueError as e:
+                self._err(404, str(e))
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/note/delete':
+            # Deleted on the Mac first: otherwise the Mac's next sync would
+            # bring the note straight back. Refused while the Mac is away.
+            nid = body.get('id') or ''
+            if not _re.match(r'^[\w.-]+$', nid):
+                self._err(400, 'id required'); return
+            try:
+                if MAC_HOST:
+                    r = subprocess.run(['ssh', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes',
+                                        f'{MAC_USER}@{MAC_HOST}', f'rm -f "{MAC_DATA}/notes/{nid}.md"'],
+                                       timeout=12, capture_output=True)
+                    if r.returncode != 0:
+                        self._err(503, 'The Mac is not reachable, so the note was not deleted. Try again when it is awake.'); return
+                (DATA_DIR / 'notes' / f'{nid}.md').unlink(missing_ok=True)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/settings/list':
+            # Add or remove one value in a settings list (pinned notes,
+            # archived habits). Archiving unpins, unarchiving pins, as on the Mac.
+            key = body.get('key'); val = body.get('value'); on = bool(body.get('on'))
+            if key not in ('pinnedNotes', 'archived') or not isinstance(val, str) or not val:
+                self._err(400, 'key and value required'); return
+            try:
+                def fn(st):
+                    lst = [x for x in (st.get(key) or []) if x != val]
+                    if on: lst.append(val)
+                    st[key] = lst
+                    if key == 'archived':
+                        pin = [x for x in (st.get('pinned') or []) if x != val]
+                        if not on: pin.append(val)
+                        st['pinned'] = pin
+                    return st
+                st = _update_json('settings.json', {}, fn)
+                self._json({'ok': True, 'settings': st})
             except Exception as e:
                 self._err(500, str(e))
         else:

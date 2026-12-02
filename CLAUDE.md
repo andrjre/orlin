@@ -172,8 +172,9 @@ Known loose ends:
   log takes a photo (`<input capture>`) and reads it with ZXing (`web/zxing.min.js`, MIT, served at
   /zxing.min.js). Deploy that file with index.html.
 - Web can add/edit/suspend/delete flashcards (`/api/flashcards/edit|delete|suspend`) and add photos to
-  notes (`/api/note/image`, saved to notes/images and pushed to the Mac). Deleting notes from the web is
-  not supported (the Mac app would keep the note in memory and write it back).
+  notes (`/api/note/image`, saved to notes/images and pushed to the Mac). Deleting a note from the web
+  (`/api/note/delete`) removes it on the Mac first over ssh and is refused while the Mac is away; the Mac's
+  notes watcher drops notes whose file is gone (only ones not modified in the last minute).
 - Food search (Mac `searchFood` in core/calories.dart, web `searchOFF` in index.html): names come from
   search.openfoodfacts.org (fast, indexes brands; brand words like "waitrose" become a brands: filter,
   UK products first). Nutrition is fetched from the product API only for the item picked: that API
@@ -252,3 +253,11 @@ Known loose ends:
 - Backups (2 Dec): `sync/backup.sh`, daily 21:00 via ~/Library/LaunchAgents/com.andrjre.orlin.backup.plist
   (copy in sync/). Dated snapshots of data/ (no cache) in ~/Documents/orlin-backups/ and on the Pi in
   ~/orlin-backups/, hard-linked between days, last 30 kept. Log: /tmp/orlin-backup.log.
+- Phone additions (2 Dec): long-press a task -> Edit task / deadline sheet (rename, date + optional time, Remove
+  deadline; `/api/task/edit` keeps the red td_<id> deadline event in events.json in step, like `setTaskDeadline`);
+  own deadlines show "Due ..." under the task. Orlin's own events now show their repeats on the phone
+  (`occursOn` ported from LocalEvent), with their real colours; tapping any event opens it: Orlin events can be
+  edited, deleted, and for repeats marked done or skipped for that day (`/api/event/edit`); a task's deadline
+  event opens the task sheet; Google events show read-only details. Notes: Pin / Delete in the reader, pinned
+  notes listed first (`/api/settings/list` key pinnedNotes). Habit sheet: Archive / Unarchive (same endpoint,
+  key archived; also updates `pinned` like the Mac). Food: tap a logged food's name to change its amount.

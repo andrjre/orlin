@@ -882,7 +882,7 @@ body.modal-open { overflow: hidden; }
 </head>
 <body>
 
-<div id="ctx-menu"><div class="ctx-item" id="ctx-delete" onclick="ctxDeleteTask()">Delete task</div></div>
+<div id="ctx-menu"><div class="ctx-item" style="color:var(--text)" onclick="ctxEditTask()">Edit task / deadline</div><div class="ctx-item" id="ctx-delete" onclick="ctxDeleteTask()">Delete task</div></div>
 
 <!-- New event modal -->
 <div id="modal-overlay" onclick="if(event.target===this)closeModal()">
@@ -1771,7 +1771,7 @@ function renderDay() {
     const top = (x.s - startH) * PX, height = Math.max(26, (x.en - x.s) * PX - 2);
     const w = 100 / x.lanes;
     const end = x.e.end ? fmtTime(x.e.end) : '';
-    grid += `<div class="dv-ev" style="top:${top}px;height:${height}px;left:calc(${x.lane * w}% + 1px);width:calc(${w}% - 3px);border-left-color:${eventColor(x.e)}">
+    grid += `<div class="dv-ev" onclick="openEvent(${esc(JSON.stringify(x.e.uid))})" style=""top:${top}px;height:${height}px;left:calc(${x.lane * w}% + 1px);width:calc(${w}% - 3px);border-left-color:${eventColor(x.e)}">
       <div class="dv-t">${fmtTime(x.e.start)}${end ? '–' + end : ''}</div><div class="dv-n">${esc(x.e.title)}</div>
       ${x.e.calendarName && height > 60 ? `<div class="dv-c">${esc(x.e.calendarName)}</div>` : ''}</div>`;
   }
@@ -1780,7 +1780,7 @@ function renderDay() {
     if (h >= startH && h <= endH) grid += `<div class="dv-now" style="top:${(h - startH) * PX}px"></div>`;
   }
   document.getElementById('cal-container').innerHTML = `
-    ${allDay.length ? `<div class="dv-allday">${allDay.map(e => `<div class="cal-chip big" style="border-left-color:${eventColor(e)}"><span class="chip-title">${esc(e.title)}</span></div>`).join('')}</div>` : ''}
+    ${allDay.length ? `<div class="dv-allday">${allDay.map(e => `<div class="cal-chip big" onclick="openEvent(${esc(JSON.stringify(e.uid))})" style=""border-left-color:${eventColor(e)}"><span class="chip-title">${esc(e.title)}</span></div>`).join('')}</div>` : ''}
     ${!evs.length ? '<div class="small muted" style="margin:4px 0 10px">Nothing scheduled.</div>' : ''}
     <div class="dv-grid" style="height:${(endH - startH) * PX}px">${grid}</div>`;
   if (dayOffset === 0) {
@@ -2031,6 +2031,9 @@ function renderHabitSheet() {
     ${kind !== 'check' && !h.quit ? weeklyTotalsCard(h) : ''}
     ${memos.length ? `<div class="card"><div class="card-head"><span class="card-title">Notes</span></div>
       <table class="tbl">${memos.map(([k, e]) => `<tr><td class="muted" style="width:70px;white-space:nowrap">${prettyKey(k)}</td><td style="white-space:pre-wrap">${esc(e.m)}</td></tr>`).join('')}</table></div>` : ''}
+    <div style="display:flex;gap:8px;margin:4px 0 20px">
+      <button class="btn" onclick="archiveHabitWeb(${esc(JSON.stringify(h.name))}, ${!((X.settings || {}).archived || []).includes(h.name)})">${((X.settings || {}).archived || []).includes(h.name) ? 'Unarchive habit' : 'Archive habit'}</button>
+    </div>
   `);
   const heat = document.querySelector('#sheet .heat');
   if (heat) heat.scrollLeft = heat.scrollWidth;
@@ -3063,6 +3066,16 @@ function renderTasks() {
 }
 // The calendar event a task is for (linked in the Mac app), with a countdown.
 function taskEventLine(t) {
+  if ((!t.event || !t.eventStart) && t.deadline && !t.doneOn) {
+    const d = new Date(t.deadline);
+    const a = new Date(); a.setHours(0, 0, 0, 0);
+    const b = new Date(d); b.setHours(0, 0, 0, 0);
+    const n = Math.round((b - a) / 864e5);
+    const rel = n === 0 ? 'today' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n > 0 ? `in ${n} days` : `${-n} days late`;
+    const day = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    const tm = d.getHours() || d.getMinutes() ? ' ' + fmtTime(d) : '';
+    return `<div class="task-ev${n <= 1 ? ' soon' : ''}">⚑ Due ${esc(day)}${tm} · ${rel}</div>`;
+  }
   if (!t.event || !t.eventStart) return '';
   const d = new Date(t.eventStart);
   const a = new Date(); a.setHours(0, 0, 0, 0);
@@ -3132,9 +3145,11 @@ function drawNotesList() {
       ${n.preview ? `<div class="note-prev">${esc(n.preview)}</div>` : ''}
     </div>`;
   if (q) { el.innerHTML = items.map(row).join(''); return; }
-  // Group by folder; notes without one first.
+  const pins = new Set(settings.pinnedNotes || []);
+  const pinnedHtml = items.filter(n => pins.has(n.id)).map(row).join('');
+  // Group by folder; notes without one first. Pinned notes sit on top instead.
   const groups = new Map();
-  for (const n of items) {
+  for (const n of items.filter(n => !pins.has(n.id))) {
     const f = n.folder || '';
     if (!groups.has(f)) groups.set(f, []);
     groups.get(f).push(n);
@@ -3149,6 +3164,7 @@ function drawNotesList() {
       </div>
       <div class="nf-items">${list.map(row).join('')}</div>`;
   }).join('');
+  if (pinnedHtml) el.innerHTML = `<div class="small muted" style="margin:2px 0 4px">Pinned</div>${pinnedHtml}<div style="height:10px"></div>` + el.innerHTML;
 }
 
 function toggleNoteFolder(head, f) {
@@ -3222,7 +3238,10 @@ function drawNote() {
   const inner = document.getElementById('nv-inner');
   crumb.textContent = n.folder || '';
   if (!noteEditing) {
-    actions.innerHTML = `<button class="nv-btn primary" onclick="editNote()">Edit</button>`;
+    const pinned = (settings.pinnedNotes || []).includes(n.id);
+    actions.innerHTML = `<button class="nv-btn" onclick="deleteNoteWeb()">Delete</button>
+      <button class="nv-btn" onclick="toggleNotePinWeb()">${pinned ? 'Unpin' : 'Pin'}</button>
+      <button class="nv-btn primary" onclick="editNote()">Edit</button>`;
     inner.innerHTML = `<div class="nv-title">${esc(n.title || 'Untitled')}</div>
       <div class="md" id="nv-md">${renderMd(n.body)}</div>`;
     return;
@@ -3544,7 +3563,7 @@ function renderWeek() {
     html += `<div class="week-col-body${isTod?' today':''}" onclick="openCalDay('${key}')">`;
     for (const ev of dayEvs) {
       const color = eventColor(ev);
-      html += `<div class="cal-chip" style="border-left-color:${color}">
+      html += `<div class="cal-chip" onclick="event.stopPropagation();openEvent(${esc(JSON.stringify(ev.uid))})" style="border-left-color:${color}">
         ${!ev.allDay ? `<span class="chip-time">${fmtTime(ev.start)}</span>` : ''}
         <span class="chip-title">${esc(ev.title)}</span>
       </div>`;
@@ -3581,7 +3600,7 @@ function renderMonth() {
       html += `<div class="month-cell${!inMonth?' other':''}${isTod?' today':''}" onclick="openCalDay('${key}')">
         <div class="month-day-num">${cell.getDate()}</div>`;
       for (const ev of dayEvs.slice(0, 4))
-        html += `<div class="month-ev" style="border-left-color:${eventColor(ev)}">${esc(ev.title)}</div>`;
+        html += `<div class="month-ev" onclick="event.stopPropagation();openEvent(${esc(JSON.stringify(ev.uid))})" style=""border-left-color:${eventColor(ev)}">${esc(ev.title)}</div>`;
       if (dayEvs.length > 4) html += `<div class="month-more">+${dayEvs.length - 4}</div>`;
       html += '</div>';
       cur.setDate(cur.getDate()+1);
@@ -3667,11 +3686,8 @@ async function loadData() {
     tasks    = all.tasks    || [];
 
     events = [];
-    for (const e of (all.events || [])) {
-      events.push({ uid: e.id, title: e.title, start: new Date(e.start),
-        end: e.end ? new Date(e.end) : null, allDay: false, calendarName: 'Orlin',
-        color: e.color || null });
-    }
+    localEvents = all.events || [];
+    for (const e of localEvents) events.push(...localOccurrences(e));
     if (settings.calendars && settings.calendars.length) {
       for (const feed of settings.calendars) {
         const txt = all.ical && all.ical[feed.id];
@@ -3688,6 +3704,213 @@ async function loadData() {
   renderNotes();
   loadFood();
   loadExtra();
+}
+
+// ── Orlin's own events: repeats, colours, edit / delete (2 Dec) ─────────────
+let localEvents = [];
+function argbHex(c) {
+  if (typeof c !== 'number') return c || null;
+  return '#' + (c & 0xffffff).toString(16).padStart(6, '0');
+}
+// Same rule as LocalEvent.occursOn in lib/core/local_event.dart.
+function occursOn(e, d) {
+  const s = new Date(e.start);
+  const first = new Date(s.getFullYear(), s.getMonth(), s.getDate());
+  if (d < first) return false;
+  if ((e.skipDates || []).includes(dateKey(d))) return false;
+  const gap = Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(first.getFullYear(), first.getMonth(), first.getDate())) / 864e5);
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  const sameMD = d.getDate() === first.getDate() || (first.getDate() > d.getDate() && lastDay === d.getDate());
+  const wd = x => (x.getDay() + 6) % 7 + 1;   // 1 = Monday … 7 = Sunday
+  const n = Math.max(1, e.every || 1);
+  switch (e.repeat) {
+    case 'custom': {
+      const u = e.unit || 'week';
+      if (u === 'day') return gap % n === 0;
+      if (u === 'week') {
+        const ws = (e.weekdays && e.weekdays.length) ? e.weekdays : [wd(first)];
+        return ws.includes(wd(d)) && Math.floor((gap + wd(first) - 1) / 7) % n === 0;
+      }
+      return ((d.getFullYear() - first.getFullYear()) * 12 + d.getMonth() - first.getMonth()) % n === 0 && sameMD;
+    }
+    case 'daily': return true;
+    case 'weekdays': return wd(d) <= 5;
+    case 'weekly': return wd(d) === wd(first);
+    case 'monthly': return sameMD;
+    default: return gap === 0;
+  }
+}
+function localOccurrences(e) {
+  const s = new Date(e.start);
+  const hasTime = s.getHours() || s.getMinutes();
+  const allDay = !!e.isDeadline && !hasTime;
+  const dur = e.end ? new Date(e.end) - s : (e.isDeadline && hasTime ? 30 * 6e4 : null);
+  const mk = (start, day) => ({
+    uid: day ? `${e.id}@${day}` : e.id, id: e.id, day: day || dateKey(start), local: true,
+    title: (e.isDeadline ? '⚑ ' : '') + e.title,
+    start: allDay ? new Date(Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())) : start,
+    end: dur == null || allDay ? null : new Date(start.getTime() + dur),
+    allDay, calendarName: 'Orlin', color: argbHex(e.color), note: e.note || '',
+  });
+  if (!e.repeat || e.repeat === 'none') return [mk(s, null)];
+  const out = [];
+  const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - 120);
+  for (let i = 0; i < 520; i++, d.setDate(d.getDate() + 1)) {
+    if (!occursOn(e, d)) continue;
+    out.push(mk(new Date(d.getFullYear(), d.getMonth(), d.getDate(), s.getHours(), s.getMinutes()), dateKey(d)));
+  }
+  return out;
+}
+const _isoLocal = (date, time) => `${date}T${time || '00:00'}:00.000`;
+const _hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+function openEvent(uid) {
+  const ev = events.find(e => e.uid === uid);
+  if (!ev) return;
+  const day = ev.day || eventDay(ev);
+  const when = ev.allDay ? prettyKey(day) : `${prettyKey(day)} · ${fmtTime(ev.start)}${ev.end ? '–' + fmtTime(ev.end) : ''}`;
+  if (!ev.local) {
+    openSheet(ev.title, `<div class="card"><div>${esc(when)}</div>
+      <div class="small muted" style="margin-top:6px">${esc(ev.calendarName || '')}</div></div>
+      <div class="small muted">Google Calendar events are read-only here.</div>`);
+    return;
+  }
+  const raw = localEvents.find(e => e.id === ev.id) || {};
+  const task = tasks.find(t => t.deadlineEventId === ev.id);
+  if (task) { openTaskSheet(task.id); return; }
+  const repeats = raw.repeat && raw.repeat !== 'none';
+  const s = new Date(raw.start);
+  const done = (raw.doneDates || []).includes(day);
+  openSheet('Event', `
+    <label class="small muted">Title</label>
+    <input class="inp" id="ev-title" value="${esc(raw.title || '')}" style="width:100%;margin:4px 0 12px">
+    <div style="display:flex;gap:8px">
+      <div style="flex:1.4;min-width:0"><label class="small muted">${repeats ? 'First day' : 'Day'}</label>
+        <input class="inp" id="ev-date" type="date" value="${dateKey(s)}" style="width:100%;margin:4px 0 12px"></div>
+      <div style="flex:1;min-width:0"><label class="small muted">Start</label>
+        <input class="inp" id="ev-start" type="time" value="${_hm(s)}" style="width:100%;margin:4px 0 12px"></div>
+      <div style="flex:1;min-width:0"><label class="small muted">End</label>
+        <input class="inp" id="ev-end" type="time" value="${raw.end ? _hm(new Date(raw.end)) : ''}" style="width:100%;margin:4px 0 12px"></div>
+    </div>
+    <label class="small muted">Note</label>
+    <textarea class="inp" id="ev-note" rows="3" style="width:100%;margin:4px 0 14px">${esc(raw.note || '')}</textarea>
+    <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveEventWeb(${esc(JSON.stringify(ev.id))})">Save</button>
+    ${repeats ? `<div class="small muted" style="margin:6px 0">Repeats. This one: ${esc(prettyKey(day))}</div>
+      <div style="display:flex;gap:8px;margin-bottom:10px">
+        <button class="btn" style="flex:1" onclick="eventDayAction(${esc(JSON.stringify(ev.id))}, 'done', '${day}')">${done ? 'Mark not done' : 'Mark done'}</button>
+        <button class="btn" style="flex:1" onclick="eventDayAction(${esc(JSON.stringify(ev.id))}, 'skip', '${day}')">Skip this day</button>
+      </div>` : ''}
+    <button class="btn" style="width:100%;color:var(--warn)" onclick="deleteEventWeb(${esc(JSON.stringify(ev.id))}, ${repeats})">${repeats ? 'Delete every occurrence' : 'Delete event'}</button>`);
+}
+async function saveEventWeb(id) {
+  const v = k => document.getElementById(k).value.trim();
+  const title = v('ev-title'), date = v('ev-date'), st = v('ev-start'), en = v('ev-end');
+  if (!title || !date) { alert('Title and day are needed.'); return; }
+  const body = { id, title, start: _isoLocal(date, st), note: v('ev-note') };
+  body.end = en ? (en > (st || '00:00') ? _isoLocal(date, en) : _isoLocal(addDays(date, 1), en)) : '';
+  try { await postJSON('/api/event/edit', body); closeSheet(); await loadData(); }
+  catch (e) { alert('Could not save: ' + e.message); }
+}
+async function eventDayAction(id, kind, day) {
+  try { await postJSON('/api/event/edit', { id, [kind]: day }); closeSheet(); await loadData(); }
+  catch (e) { alert('Could not save: ' + e.message); }
+}
+async function deleteEventWeb(id, repeats) {
+  if (!confirm(repeats ? 'Delete every occurrence of this event?' : 'Delete this event?')) return;
+  try { await postJSON('/api/event/edit', { id, delete: true }); closeSheet(); await loadData(); }
+  catch (e) { alert('Could not delete: ' + e.message); }
+}
+
+// ── task edit: rename, deadline ─────────────────────────────────────────────
+function ctxEditTask() {
+  const id = _ctxTaskId;
+  document.getElementById('ctx-menu').classList.remove('open');
+  _ctxTaskId = null;
+  if (id != null) openTaskSheet(id);
+}
+function openTaskSheet(id) {
+  const t = tasks.find(x => x.id === id);
+  if (!t) return;
+  const d = t.deadline ? new Date(t.deadline) : null;
+  const tm = d && (d.getHours() || d.getMinutes()) ? _hm(d) : '';
+  openSheet('Edit task', `
+    <label class="small muted">Task</label>
+    <input class="inp" id="tk-title" value="${esc(t.title)}" style="width:100%;margin:4px 0 12px">
+    <div style="display:flex;gap:8px">
+      <div style="flex:1.4;min-width:0"><label class="small muted">Deadline</label>
+        <input class="inp" id="tk-date" type="date" value="${d ? dateKey(d) : ''}" style="width:100%;margin:4px 0 12px"></div>
+      <div style="flex:1;min-width:0"><label class="small muted">Time (optional)</label>
+        <input class="inp" id="tk-time" type="time" value="${tm}" style="width:100%;margin:4px 0 12px"></div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">
+      ${[['Today', 0], ['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7]].map(([l, n]) =>
+        `<button class="chip" onclick="document.getElementById('tk-date').value=addDays(dateKey(new Date()),${n})">${l}</button>`).join('')}
+    </div>
+    <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveTaskSheet(${esc(JSON.stringify(id))}, false)">Save</button>
+    ${t.deadline ? `<button class="btn" style="width:100%;margin-bottom:10px" onclick="saveTaskSheet(${esc(JSON.stringify(id))}, true)">Remove deadline</button>` : ''}
+    <button class="btn" style="width:100%;color:var(--warn)" onclick="if(confirm('Delete this task?')){closeSheet();deleteTask(${esc(JSON.stringify(id))})}">Delete task</button>`);
+}
+async function saveTaskSheet(id, removeDeadline) {
+  const t = tasks.find(x => x.id === id);
+  const title = document.getElementById('tk-title').value.trim();
+  const date = document.getElementById('tk-date').value, time = document.getElementById('tk-time').value;
+  const body = { id };
+  if (title && title !== t.title) body.title = title;
+  if (removeDeadline || (!date && t.deadline)) body.deadline = null;
+  else if (date) {
+    const dl = _isoLocal(date, time);
+    if (dl !== (t.deadline || '').slice(0, 23)) body.deadline = dl;
+  }
+  try { await postJSON('/api/task/edit', body); closeSheet(); await loadData(); }
+  catch (e) { alert('Could not save: ' + e.message); }
+}
+
+// ── notes: pin, delete ──────────────────────────────────────────────────────
+async function toggleNotePinWeb() {
+  const id = noteCur && noteCur.id;
+  if (!id) return;
+  const on = !(settings.pinnedNotes || []).includes(id);
+  try {
+    const r = await postJSON('/api/settings/list', { key: 'pinnedNotes', value: id, on });
+    settings = r.settings; X.settings = r.settings;
+    drawNote(); drawNotesList();
+  } catch (e) { alert('Could not save: ' + e.message); }
+}
+async function deleteNoteWeb() {
+  const n = noteCur;
+  if (!n || !n.id || !confirm(`Delete "${n.title || 'Untitled'}"? This can't be undone here (the nightly backup keeps a copy).`)) return;
+  try {
+    await postJSON('/api/note/delete', { id: n.id });
+    notesIndex = notesIndex.filter(x => x.id !== n.id);
+    noteEditing = false;
+    closeNote();
+    drawNotesList();
+  } catch (e) { alert(e.message); }
+}
+
+// ── habits: archive ─────────────────────────────────────────────────────────
+async function archiveHabitWeb(name, on) {
+  try {
+    const r = await postJSON('/api/settings/list', { key: 'archived', value: name, on });
+    settings = r.settings; X.settings = r.settings;
+    renderHabitSheet(); renderHabitStats(); renderHabits();
+  } catch (e) { alert('Could not save: ' + e.message); }
+}
+
+// ── food: change the amount of a logged food ────────────────────────────────
+async function editFoodQty(id) {
+  const e = foodEntries.find(x => x.id === id);
+  if (!e) return;
+  const unit = e.unit || 'serving';
+  const v = prompt(`Amount of ${e.name} (${unit}${unit === 'g' || unit === 'ml' ? '' : 's'})`, fmtNum(e.qty ?? 1));
+  if (v == null) return;
+  const q = parseFloat(v.replace(',', '.'));
+  if (!(q > 0)) { alert('Enter a number above 0.'); return; }
+  const upd = { ...e, qty: q };
+  foodEntries = foodEntries.map(x => x.id === id ? upd : x);
+  renderFood();
+  try { await postJSON('/api/calories/add', upd); }
+  catch (err) { alert('Could not save: ' + err.message); await loadFood(); }
 }
 
 // ── actions ───────────────────────────────────────────────────────────────────
@@ -4067,7 +4290,7 @@ function renderFood() {
       const on = foodSel.has(e.id);
       html += foodManaging
         ? `<div class="food-entry" onclick="foodToggleSel('${esc(e.id)}')" style="cursor:pointer"><span class="food-sel${on ? ' on' : ''}">${on ? '✓' : ''}</span><span class="food-entry-name">${esc(e.name)}</span><span class="food-entry-kcal">${Math.round((e.kcal || 0) * (e.qty ?? 1))} kcal</span></div>`
-        : `<div class="food-entry"><span class="food-entry-name">${esc(e.name)}</span><span class="food-entry-kcal">${Math.round((e.kcal || 0) * (e.qty ?? 1))} kcal</span><button class="food-entry-del" onclick="deleteFood('${esc(e.id)}')">×</button></div>`;
+        : `<div class="food-entry"><span class="food-entry-name" onclick="editFoodQty('${esc(e.id)}')" style="cursor:pointer">${esc(e.name)}${e.qty != null && e.unit ? ` <span class="muted" style="font-size:12px">${fmtNum(e.qty)}${e.unit === 'g' || e.unit === 'ml' ? '' : ' '}${esc(e.unit)}</span>` : ''}</span><span class="food-entry-kcal">${Math.round((e.kcal || 0) * (e.qty ?? 1))} kcal</span><button class="food-entry-del" onclick="deleteFood('${esc(e.id)}')">×</button></div>`;
     }
     html += '</div>';
   }
