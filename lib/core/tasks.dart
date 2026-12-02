@@ -33,6 +33,10 @@ class Task {
 
   bool get done => doneOn != null;
 
+  /// Relist reminders for Vinted items (core/relist.dart) are tasks titled
+  /// "Relist <item>: ..."; Today shows them on their own tab.
+  bool get isRelist => title.startsWith('Relist ');
+
   bool get isOverdue {
     if (deadline == null || done) return false;
     return deadline!.isBefore(DateTime.now());

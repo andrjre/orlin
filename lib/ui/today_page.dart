@@ -39,6 +39,7 @@ class _TodayPageState extends State<TodayPage> {
   final _taskCtl = TextEditingController();
   final _taskFocus = FocusNode();
   String? _activeTag; // tag filter for tasks
+  bool _relists = false; // Today task list: Tasks or Relists tab
 
   @override
   void initState() {
@@ -255,8 +256,22 @@ class _TodayPageState extends State<TodayPage> {
                   ),
                 ),
               const SizedBox(height: 32),
-              const SectionTitle('Tasks'),
-              TextField(
+              () {
+                final open = s.todayTasks.where((t) => !t.done);
+                final nTasks = open.where((t) => !t.isRelist).length;
+                final nRelists = open.where((t) => t.isRelist).length;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(children: [
+                    _ListTab(label: 'Tasks', count: nTasks, selected: !_relists,
+                        onTap: () => setState(() => _relists = false)),
+                    const SizedBox(width: 18),
+                    _ListTab(label: 'Relists', count: nRelists, selected: _relists,
+                        onTap: () => setState(() => _relists = true)),
+                  ]),
+                );
+              }(),
+              if (!_relists) TextField(
                 controller: _taskCtl,
                 focusNode: _taskFocus,
                 decoration: InputDecoration(
@@ -276,7 +291,7 @@ class _TodayPageState extends State<TodayPage> {
                 },
               ),
               // Tag filter chips
-              if (s.settings.taskTags.isNotEmpty) ...[
+              if (!_relists && s.settings.taskTags.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
@@ -313,20 +328,27 @@ class _TodayPageState extends State<TodayPage> {
               ],
               const SizedBox(height: 12),
               () {
-                final allTasks = s.todayTasks;
+                final allTasks = s.todayTasks.where((t) => t.isRelist == _relists).toList();
                 final undone = allTasks.where((t) => !t.done).toList();
                 final done   = allTasks.where((t) =>  t.done).toList();
-                final filtered = _activeTag == null
+                final filtered = _activeTag == null || _relists
                     ? undone
                     : undone.where((t) => t.tags.contains(_activeTag)).toList();
-                final canDrag = _activeTag == null && filtered.length > 1;
+                final canDrag = (_activeTag == null || _relists) && filtered.length > 1;
+                if (filtered.isEmpty && done.isEmpty) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(_relists ? 'Nothing to relist.' : 'No tasks.',
+                        style: const TextStyle(fontSize: 13, color: Palette.muted)),
+                  );
+                }
                 return Column(children: [
                   if (filtered.isNotEmpty)
                     ReorderableListView(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       buildDefaultDragHandles: false,
-                      onReorder: canDrag ? (o, n) => s.reorderTasks(o, n) : (_, __) {},
+                      onReorder: canDrag ? (o, n) => s.reorderTasksIn(filtered, o, n) : (_, __) {},
                       children: [
                         for (var i = 0; i < filtered.length; i++)
                           Padding(
@@ -392,6 +414,45 @@ class _TodayPageState extends State<TodayPage> {
     );
     });
   }
+}
+
+// ------------------------------------------------------------------ list tabs
+
+/// "TASKS 3" heading that doubles as a tab.
+class _ListTab extends StatelessWidget {
+  const _ListTab({required this.label, required this.count, required this.selected, required this.onTap});
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(label.toUpperCase(),
+                style: TextStyle(
+                    fontSize: 12,
+                    letterSpacing: 2.5,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? Palette.text : Palette.muted)),
+            const SizedBox(width: 7),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: selected ? Palette.accent.withValues(alpha: 0.18) : Palette.panel,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: selected ? Palette.accent.withValues(alpha: 0.5) : Palette.line),
+              ),
+              child: Text('$count',
+                  style: TextStyle(
+                      fontSize: 11, fontWeight: FontWeight.w600, color: selected ? Palette.accent : Palette.muted)),
+            ),
+          ]),
+        ),
+      );
 }
 
 // ------------------------------------------------------------------ nav arrow

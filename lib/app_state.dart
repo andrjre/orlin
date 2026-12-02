@@ -872,6 +872,22 @@ class AppState extends ChangeNotifier {
     return store.saveTaskOrder(_taskOrder);
   }
 
+  /// Reorders within [group] (a subset of today's open tasks, e.g. one tab)
+  /// while every other task keeps its place.
+  Future<void> reorderTasksIn(List<Task> group, int oldIndex, int newIndex) {
+    if (newIndex > oldIndex) newIndex--;
+    final undone = todayTasks.where((t) => !t.done).toList();
+    final slots = [for (var i = 0; i < undone.length; i++) if (group.contains(undone[i])) i];
+    final moved = [...group];
+    moved.insert(newIndex, moved.removeAt(oldIndex));
+    for (var k = 0; k < slots.length && k < moved.length; k++) {
+      undone[slots[k]] = moved[k];
+    }
+    _taskOrder = undone.map((t) => t.id).toList();
+    notifyListeners();
+    return store.saveTaskOrder(_taskOrder);
+  }
+
   Future<void> editTask(Task t, String newTitle) async {
     final s = newTitle.trim();
     if (s.isEmpty || s == t.title) return;
