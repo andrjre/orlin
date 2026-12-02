@@ -17,6 +17,7 @@ import 'charts.dart';
 import '../core/exercise_catalog.dart';
 import 'exercise_art.dart';
 import 'theme.dart';
+import 'workout_mode.dart';
 
 /// Health: calories log + gym tracker.
 class ExercisePage extends StatefulWidget {
@@ -230,11 +231,22 @@ class _RotaCard extends StatelessWidget {
         if (session != null)
           Builder(builder: (context) {
             final items = rotaItems(session, state.gym);
-            return FilledButton.icon(
-              onPressed: () => _log(context, session, items),
-              icon: const Icon(Icons.add, size: 18),
-              label: Text(narrow ? 'Log' : 'Log session'),
-            );
+            return Row(mainAxisSize: MainAxisSize.min, children: [
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final finished = await showWorkoutMode(context, session, items);
+                  if (finished && context.mounted) await _log(context, session, items);
+                },
+                icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                label: Text(narrow ? 'Start' : 'Start workout'),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                onPressed: () => _log(context, session, items),
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(narrow ? 'Log' : 'Log session'),
+              ),
+            ]);
           }),
       ]),
       const SizedBox(height: 12),

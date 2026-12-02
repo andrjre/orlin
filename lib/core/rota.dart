@@ -165,7 +165,7 @@ const _coreB = RotaBlock('Core', [
 
 // ── the rota ─────────────────────────────────────────────────────────────────
 
-// Home versions: zero equipment, just floor space (plus a towel, a chair or
+// Home versions: zero equipment, just floor space (plus a chair, a sturdy table or
 // the sofa edge). Each one mirrors its gym workout block for block, so a home
 // day still hits the same muscles.
 
@@ -193,7 +193,7 @@ const _lowerAHome = RotaSession('Lower A', false, [
   RotaBlock('Legs', [
     RotaExercise('Slow squats (3s down)', scheme: '3 x 20'), // leg press
     RotaExercise('Wall sit', scheme: '3 x 45s'), // leg extension
-    RotaExercise('Towel slide leg curl', scheme: '3 x 10'), // leg curl
+    RotaExercise('Single-leg glute bridge', scheme: '3 x 12 each leg'), // leg curl
     RotaExercise('Single-leg calf raise', scheme: '3 x 15 each'), // calf raise
   ]),
   RotaBlock('Core', [
@@ -242,7 +242,7 @@ const _myUpperHome = RotaSession('Upper A', false, [
     RotaExercise('Prone Y-raises', scheme: '3 x 12'), // rear delt
   ]),
   RotaBlock('Arms', [
-    RotaExercise('Towel curl (pull against your foot)', scheme: '3 x 10 each arm'), // bicep curl
+    RotaExercise('Under-table row, palms up', scheme: '3 x 8-12'), // bicep curl
     RotaExercise('Chair dips', scheme: '3 x 8-15'), // seated dip
     RotaExercise('Diamond push-ups', scheme: '3 x 8-15'), // triceps extension
   ]),

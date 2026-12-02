@@ -219,3 +219,9 @@ Known loose ends:
   Cmd+L / Cmd+Shift+E / Cmd+R (Cmd+E stays inline code) and ribbon buttons. Preview and phone render it; the
   phone editor keeps it via `data-align`.
 - Today tasks: Tasks / Relists tabs (relists = tasks titled "Relist …"), counts beside each.
+- Workout mode (2 Dec): "Start workout" on the rota card (Mac `ui/workout_mode.dart`, phone `startWorkout()` in
+  index.html). One exercise per screen: one big drawing alternating start/finish every 1.5 s (click to hold),
+  steps, set circles (tick starts a 90 s rest timer), Previous/Next (Mac: arrows, Space ticks a set, Esc ends;
+  phone: swipe). Finish opens the prefilled Log session / Log workout. Progress isn't saved if you leave.
+- Towel exercises removed (Andre: "stupid"): leg curl at home is now Single-leg glute bridge, the Upper A home
+  biceps slot is the Under-table row.

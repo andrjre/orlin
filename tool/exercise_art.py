@@ -156,9 +156,6 @@ class F:
     def strap(self, a, b):
         self.line(a, b, EDGE, 1.1)
 
-    def towel(self, a, b):
-        self.line(a, b, WEIGHT, 2.2)
-
     def arrow(self, a, b):
         """Small motion arrow from a to b."""
         self.line(a, b, WEIGHT, 1.4)
@@ -576,14 +573,18 @@ def _(f, t):
     if t: f.arrow((100, y - 8), (93, y - 20))
 
 
-@art('towel-leg-curl')
+@art('glute-bridge-single')
 def _(f, t):
     f.floor(); f.mat()
-    hip = (60, FLOOR - 14)
-    sh = (38, FLOOR - 4)
-    foot = (93, FLOOR - 2.5) if t == 0 else (74, FLOOR - 2.5)
-    f.towel((foot[0] - 3, FLOOR - 0.3), (foot[0] + 5, FLOOR - 0.3))
-    f.fig(hip, sh, (sh[0] + 20, FLOOR - 2.2), foot, elbow=-1, knee=-1, toe=-60, head=185)
+    sh = (34, FLOOR - 4)
+    foot = (78, FLOOR - 2.2)
+    hip = (56, FLOOR - 3.8) if t == 0 else pol(sh, -21, TORSO)
+    # planted leg behind (far); raised leg straight, in line with its thigh
+    k, _ = ik(hip, foot, TH, SH, -1)
+    a = angle(hip, k) - (10 if t == 0 else 0)
+    up = pol(hip, a, TH + SH - 0.1)
+    f.fig(hip, sh, (sh[0] + UA + FA - 1, FLOOR - 2.4), up, foot2=foot, elbow=1, knee=-1, knee2=-1,
+          toe=a - 80, toe2=0, head=185)
 
 
 # ── standing arms ──
@@ -840,17 +841,6 @@ def _(f, t):
     f.fig(hip, sh, hands, ankle, elbow=1 if t == 0 else -1, knee=1, toe=95, head=angle(hip, sh), face=-1)
 
 
-@art('towel-curl')
-def _(f, t):
-    f.floor(); f.chair(34, seat=56, w=18, back='left')
-    hip = (46, 53)
-    sh = pol(hip, -88, TORSO)
-    foot = (68, FLOOR - 2.2)
-    hand = (64, 64) if t == 0 else (54, 34)
-    r = f.fig(hip, sh, hand, foot, elbow=-1, knee=-1)
-    f.towel((foot[0] + 2, FLOOR - 0.5), hand)
-
-
 @art('table-row')
 def _(f, t):
     f.floor()
@@ -1033,10 +1023,10 @@ ex('side-leg-raise', 'Side-lying leg raise', 'Legs', 'home', 'side-leg-raise', [
     'Lie on your side with your legs straight and stacked, head on your lower arm.',
     'Lift your top leg as high as you can without rolling back, toes forward.',
     'Pause, lower slowly, then switch sides.'], 'side-leg-raises')
-ex('towel-leg-curl', 'Towel slide leg curl', 'Legs', 'home', 'towel-leg-curl', [
-    'Lie on your back on a smooth floor with your heels on a towel.',
-    'Lift your hips into a bridge.',
-    'Slide your heels away until your legs are almost straight, then pull them back in.'])
+ex('glute-bridge-single', 'Single-leg glute bridge', 'Legs', 'home', 'glute-bridge-single', [
+    'Lie on your back, one foot flat on the floor close to your bum, the other leg straight.',
+    'Push through the heel of the planted foot and lift your hips until your body is straight from shoulders to knee.',
+    'Keep the raised leg in line with your thigh, pause and squeeze, then lower slowly.'], 'single-leg-bridges')
 ex('bicep-curl', 'Bicep curl', 'Arms', 'gym', 'curl', [
     'Stand holding dumbbells at your sides, palms forward.',
     'Curl the weights up to your shoulders, keeping your elbows by your sides.',
@@ -1137,10 +1127,6 @@ ex('bodyweight-triceps', 'Bodyweight tricep extension', 'Arms', 'home', 'bodywei
     'Hands on the edge of a chair or table, body straight like a push-up.',
     'Bend only your elbows to lower your forehead towards your hands.',
     'Straighten your arms to push back up.'], 'tricep-extensions')
-ex('towel-curl', 'Towel curl', 'Arms', 'home', 'towel-curl', [
-    'Sit on a chair and loop a towel under one foot, an end in each hand, palms up.',
-    'Curl your hands up while pushing down with your foot to make it hard.',
-    'Lower slowly, still resisting with your foot.'])
 ex('table-row', 'Under-table row, palms up', 'Arms', 'home', 'table-row', [
     'Lie under a sturdy table and hold its edge with your palms facing you, hands shoulder-width apart.',
     'Keep your body straight from heels to head and pull your chest up to the table, elbows close to your sides.',
@@ -1187,8 +1173,8 @@ ROTA = {
     'Slow crunches': 'crunch', 'Slow squats (3s down)': 'squat', 'Smith squat': 'smith-squat',
     'Standing dumbbell calf raise': 'calf-raise', 'Superman hold': 'superman',
     'Suspension trainer knee tuck': 'suspension-knee-tuck', 'Suspension trainer row': 'suspension-row',
-    'Towel curl (pull against your foot)': 'towel-curl', 'Under-table row, palms up': 'table-row',
-    'Towel slide leg curl': 'towel-leg-curl', 'Triceps extension': 'triceps-machine',
+    'Under-table row, palms up': 'table-row',
+    'Single-leg glute bridge': 'glute-bridge-single', 'Triceps extension': 'triceps-machine',
     'Wall sit': 'wall-sit', 'Wide push-ups, slow (3s down)': 'push-ups-wide',
 }
 
