@@ -211,3 +211,11 @@ Known loose ends:
   deadline event), task counts on calendar blocks, Focus line for events within 7 days with open tasks.
   New deadlines from the calendar also create their task (`addDeadlineWithTask`). Phone shows the event line
   under each linked task (read-only).
+- Notes find (2 Dec): Cmd+F opens a find bar over the note (Enter / Shift+Enter, Esc). Matches are drawn by
+  `_MdController.finds` (offsets map 1:1 because hidden markers keep their characters).
+- Line alignment: a line is stored as `<center>…</center>` or `<right>…</right>`. The editor gives each run of
+  same-aligned lines its own `_EdText(text, align)` block (text without tags), so Enter keeps the alignment.
+  Never add empty text blocks around aligned lines: blocks join with '\n', so they would add blank lines.
+  Cmd+L / Cmd+Shift+E / Cmd+R (Cmd+E stays inline code) and ribbon buttons. Preview and phone render it; the
+  phone editor keeps it via `data-align`.
+- Today tasks: Tasks / Relists tabs (relists = tasks titled "Relist …"), counts beside each.

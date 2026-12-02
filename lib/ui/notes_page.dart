@@ -57,6 +57,97 @@ class _NotesPageState extends State<NotesPage> {
   final _bodyEditorKey = GlobalKey<_NoteBodyEditorState>();
   final _activeFormats = ValueNotifier<Set<String>>({});
 
+  // ── Cmd+F find in the open note ──
+  bool _findOpen = false;
+  final _findCtrl = TextEditingController();
+  late final FocusNode _findFocus = FocusNode(onKeyEvent: _findKey);
+  List<(int, int, int)> _matches = const [];
+  int _matchIdx = -1;
+
+  void _openFind() {
+    if (_selected == null) return;
+    if (_preview) setState(() => _preview = false);
+    final ac = _activeCtrl;
+    final sel = ac.selection;
+    if (sel.isValid && !sel.isCollapsed && !ac.text.substring(sel.start, sel.end).contains('\n')) {
+      _findCtrl.text = ac.text.substring(sel.start, sel.end);
+    }
+    setState(() => _findOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _findFocus.requestFocus();
+      _findCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _findCtrl.text.length);
+      _runFind();
+    });
+  }
+
+  void _closeFind() {
+    if (!_findOpen) return;
+    _bodyEditorKey.currentState?.clearFinds();
+    setState(() { _findOpen = false; _matches = const []; _matchIdx = -1; });
+  }
+
+  void _runFind({bool keepPlace = false}) {
+    final ed = _bodyEditorKey.currentState;
+    if (ed == null) return;
+    final m = ed.findMatches(_findCtrl.text);
+    var idx = m.isEmpty ? -1 : (keepPlace ? _matchIdx.clamp(0, m.length - 1) : 0);
+    setState(() { _matches = m; _matchIdx = idx; });
+    ed.showFinds(m, idx);
+  }
+
+  void _stepFind(int d) {
+    if (_matches.isEmpty) { _runFind(); return; }
+    _matchIdx = (_matchIdx + d) % _matches.length;
+    if (_matchIdx < 0) _matchIdx += _matches.length;
+    setState(() {});
+    _bodyEditorKey.currentState?.showFinds(_matches, _matchIdx);
+  }
+
+  KeyEventResult _findKey(FocusNode n, KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
+    if (e.logicalKey == LogicalKeyboardKey.escape) { _closeFind(); _bodyFocus.requestFocus(); return KeyEventResult.handled; }
+    if (e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      _stepFind(HardwareKeyboard.instance.isShiftPressed ? -1 : 1);
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.keyF && HardwareKeyboard.instance.isMetaPressed) {
+      _findCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _findCtrl.text.length);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Widget _findBar() => Container(
+        padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Palette.line))),
+        child: Row(children: [
+          const Icon(Icons.search, size: 16, color: Palette.muted),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 260,
+            child: TextField(
+              controller: _findCtrl,
+              focusNode: _findFocus,
+              style: const TextStyle(fontSize: 13),
+              decoration: const InputDecoration(isDense: true, border: InputBorder.none, hintText: 'Find in note'),
+              onChanged: (_) => _runFind(),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(_findCtrl.text.isEmpty ? '' : _matches.isEmpty ? 'No matches' : '${_matchIdx + 1} of ${_matches.length}',
+              style: TextStyle(fontSize: 12, color: _matches.isEmpty && _findCtrl.text.isNotEmpty ? Palette.warn : Palette.muted)),
+          const Spacer(),
+          IconButton(tooltip: 'Previous (Shift+Enter)', visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.keyboard_arrow_up, size: 18), color: Palette.muted,
+              onPressed: _matches.isEmpty ? null : () => _stepFind(-1)),
+          IconButton(tooltip: 'Next (Enter)', visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.keyboard_arrow_down, size: 18), color: Palette.muted,
+              onPressed: _matches.isEmpty ? null : () => _stepFind(1)),
+          IconButton(tooltip: 'Close (Esc)', visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.close, size: 16), color: Palette.muted, onPressed: _closeFind),
+        ]),
+      );
+
   // ── tabs ──────────────────────────────────────────────────────────────────
   final _openTabs = <_TabEntry>[];
   int _activeTabIndex = -1;
@@ -136,7 +227,13 @@ class _NotesPageState extends State<NotesPage> {
     final gcs = lineStart + contentStart;
 
     _detectFormats(lineContent, gcs, sel, active);
+    active.add('align-${_bodyEditorKey.currentState?.currentAlign ?? 'left'}');
     _activeFormats.value = active;
+  }
+
+  void _setAlign(String align) {
+    _bodyEditorKey.currentState?.setAlign(align);
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _updateActiveFormats(); });
   }
   String _search = '';
   final _expandedFolders = <String>{};
@@ -163,6 +260,11 @@ class _NotesPageState extends State<NotesPage> {
     final meta = HardwareKeyboard.instance.isMetaPressed;
     final shift = HardwareKeyboard.instance.isShiftPressed;
 
+    if (key == LogicalKeyboardKey.keyF && meta && !shift) {
+      _openFind();
+      return KeyEventResult.handled;
+    }
+
     // Cmd+V: async check for image in clipboard, fall back to text paste
     if (key == LogicalKeyboardKey.keyV && meta && !shift) {
       _smartPaste();
@@ -179,7 +281,7 @@ class _NotesPageState extends State<NotesPage> {
       // Cmd+Shift+S: strikethrough
       if (key == LogicalKeyboardKey.keyS && shift) { _wrapSel('~~', '~~'); return KeyEventResult.handled; }
       // Cmd+E: inline code
-      if (key == LogicalKeyboardKey.keyE) { _wrapSelCode(); return KeyEventResult.handled; }
+      if (key == LogicalKeyboardKey.keyE && !shift) { _wrapSelCode(); return KeyEventResult.handled; }
       // Cmd+1/2/3: heading level
       if (key == LogicalKeyboardKey.digit1) { _setHeading(1); return KeyEventResult.handled; }
       if (key == LogicalKeyboardKey.digit2) { _setHeading(2); return KeyEventResult.handled; }
@@ -188,6 +290,10 @@ class _NotesPageState extends State<NotesPage> {
       if (key == LogicalKeyboardKey.keyF && shift) { _newFlashcard(); return KeyEventResult.handled; }
       // Cmd+Shift+L: flag this spot
       if (key == LogicalKeyboardKey.keyL && shift) { _addFlag(); return KeyEventResult.handled; }
+      // Line alignment, like Word (Cmd+E is already inline code, so centre is Cmd+Shift+E)
+      if (key == LogicalKeyboardKey.keyL && !shift) { _setAlign('left'); return KeyEventResult.handled; }
+      if (key == LogicalKeyboardKey.keyE && shift) { _setAlign('center'); return KeyEventResult.handled; }
+      if (key == LogicalKeyboardKey.keyR && !shift) { _setAlign('right'); return KeyEventResult.handled; }
       // Cmd+K: add selection to keyword inbox
       if (key == LogicalKeyboardKey.keyK) { _addKeyword(); return KeyEventResult.handled; }
       // Cmd+Enter: follow [[note link]] at cursor
@@ -593,6 +699,8 @@ end try''']);
     _bodyFocus.dispose();
     _activeFormats.dispose();
     _searchCtrl.dispose();
+    _findCtrl.dispose();
+    _findFocus.dispose();
     for (final t in _openTabs) { t.saveTimer?.cancel(); }
     super.dispose();
   }
@@ -662,6 +770,7 @@ end try''']);
   }
 
   void _select(Note n) {
+    _closeFind();
     // If the note is already open in a tab, switch to it.
     final existingIdx = _openTabs.indexWhere((t) => t.noteId == n.id);
     if (existingIdx >= 0) {
@@ -1616,7 +1725,7 @@ end try''';
         final start = (idx - 60).clamp(0, body.length);
         final end   = (idx + q.length + 60).clamp(0, body.length);
         final raw   = body.substring(start, end).replaceAll('\n', ' ')
-            .replaceAll(RegExp(r'\*\*|~~|</?u>|</?kw>|`'), '')
+            .replaceAll(RegExp(r'\*\*|~~|</?u>|</?kw>|</?(center|right)>|`'), '')
             .replaceAll('*', '');
         return '…${raw.trim()}…';
       }
@@ -1663,7 +1772,7 @@ end try''';
   }
 
   Widget _buildShell({required Widget content}) {
-    final editor = _selected == null
+    final Widget editorBody = _selected == null
         ? const Center(
             child: Text('Select a note to edit',
                 style: TextStyle(color: Palette.muted, fontSize: 13)))
@@ -1764,8 +1873,10 @@ end try''';
                     onChecklist: _toggleChecklist,
                     onCard:      _newFlashcard,
                     onFlag:      _addFlag,
+                    onAlign:     _setAlign,
                   ),
                 ),
+              if (_findOpen && !_preview) _findBar(),
               Expanded(
                 child: _preview
                     ? SingleChildScrollView(
@@ -1822,6 +1933,11 @@ end try''';
             ],
           );
 
+    // Cmd+F anywhere in the note view (title, list), not just in the text.
+    final editor = CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openFind},
+      child: editorBody,
+    );
     if (_fullscreen) return editor;
 
     return Row(
@@ -2085,7 +2201,9 @@ class _NoteRibbon extends StatelessWidget {
     required this.onQuote, required this.onCode, required this.onImage,
     required this.onPaste, required this.onTable, required this.onChecklist,
     required this.onCard, required this.onFlag, required this.active,
+    required this.onAlign,
   });
+  final void Function(String) onAlign;
   final VoidCallback onBold, onItalic, onUnderline, onStrike;
   final void Function(int) onH;
   final VoidCallback onBullet, onQuote, onCode, onImage, onPaste, onTable, onChecklist, onCard, onFlag;
@@ -2114,6 +2232,13 @@ class _NoteRibbon extends StatelessWidget {
         _RBtn(icon: Icons.checklist,            tip: 'Checklist',         onTap: onChecklist),
         _RBtn(icon: Icons.format_quote,         tip: 'Blockquote',        onTap: onQuote),
         _RBtn(icon: Icons.code,                 tip: 'Code (⌘E)',          onTap: onCode,    active: active.contains('code')),
+        _divider(),
+        _RBtn(icon: Icons.format_align_left,   tip: 'Align left (⌘L)',     onTap: () => onAlign('left'),
+            active: active.contains('align-left')),
+        _RBtn(icon: Icons.format_align_center, tip: 'Centre (⌘⇧E)',        onTap: () => onAlign('center'),
+            active: active.contains('align-center')),
+        _RBtn(icon: Icons.format_align_right,  tip: 'Align right (⌘R)',    onTap: () => onAlign('right'),
+            active: active.contains('align-right')),
         _divider(),
         _RBtn(icon: Icons.image_outlined,       tip: 'Insert image from file',              onTap: onImage),
         _RBtn(icon: Icons.content_paste,        tip: 'Paste image from clipboard (⌘V)',     onTap: onPaste),
@@ -2521,6 +2646,7 @@ class _NoteRow extends StatelessWidget {
                       const SizedBox(height: 1),
                       WordText(
                         note.body.trim().split('\n').first
+                            .replaceAll(RegExp(r'</?(center|right)>'), '')
                             .replaceAll(RegExp(r'^#+\s*'), '')
                             .replaceAll(RegExp(r'\*\*|~~|</?u>|</?kw>|`'), '')
                             .replaceAll('*', ''),
@@ -3203,6 +3329,128 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     }
   }
 
+  // ── line alignment ──
+  _EdText _txtBlock(int ci) => _blocks.whereType<_EdText>().elementAt(ci);
+
+  int _focusedIndex() {
+    for (var i = 0; i < _foci.length; i++) {
+      if (_foci[i].hasFocus) return i;
+    }
+    final last = _lastFocusedCtrl;
+    return last == null ? -1 : _ctrls.indexOf(last);
+  }
+
+  /// The alignment of the line the cursor is on.
+  String get currentAlign {
+    final ci = _focusedIndex();
+    return ci < 0 ? 'left' : _txtBlock(ci).align;
+  }
+
+  /// Aligns the line(s) under the cursor / selection: 'left', 'center' or 'right'.
+  void setAlign(String align) {
+    final ci = _focusedIndex();
+    if (ci < 0) return;
+    final c = _ctrls[ci];
+    final text = c.text;
+    var sel = c.selection;
+    if (!sel.isValid) sel = const TextSelection.collapsed(offset: 0);
+    // First body line of this block.
+    var line0 = 0, k = 0;
+    for (final b in _blocks) {
+      if (b is _EdText) {
+        if (k == ci) break;
+        k++;
+      }
+      line0 += '\n'.allMatches(_edBlocksToBody([b])).length + 1;
+    }
+    final a = sel.start.clamp(0, text.length), z = sel.end.clamp(0, text.length);
+    final l1 = '\n'.allMatches(text.substring(0, a)).length;
+    final l2 = '\n'.allMatches(text.substring(0, z)).length;
+    final ext = sel.extentOffset.clamp(0, text.length);
+    final extLine = '\n'.allMatches(text.substring(0, ext)).length;
+    final col = ext - (ext == 0 ? 0 : text.lastIndexOf('\n', ext - 1) + 1);
+    final lines = _edBlocksToBody(_blocks).split('\n');
+    for (var i = line0 + l1; i <= line0 + l2 && i < lines.length; i++) {
+      lines[i] = _setLineAlign(lines[i], align);
+    }
+    _setBody(lines.join('\n'), reparse: true);
+    _focusBodyLine(line0 + extLine, col);
+  }
+
+  /// After a rebuild: puts the cursor on body line [line], column [col].
+  void _focusBodyLine(int line, int col) {
+    var l = 0, ci = 0;
+    for (final b in _blocks) {
+      final n = '\n'.allMatches(_edBlocksToBody([b])).length + 1;
+      if (b is _EdText) {
+        if (line < l + n) {
+          final lines = b.text.split('\n');
+          var off = 0;
+          for (var i = 0; i < line - l; i++) { off += lines[i].length + 1; }
+          off += col.clamp(0, lines[line - l].length);
+          final idx = ci;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (idx >= _ctrls.length) return;
+            _foci[idx].requestFocus();
+            _ctrls[idx].selection = TextSelection.collapsed(offset: off);
+          });
+          return;
+        }
+        ci++;
+      }
+      l += n;
+    }
+  }
+
+  // ── Cmd+F ──
+  /// Every case-insensitive match of [q] across the text blocks: (block, start, end).
+  List<(int, int, int)> findMatches(String q) {
+    final out = <(int, int, int)>[];
+    if (q.isEmpty) return out;
+    final needle = q.toLowerCase();
+    for (var ci = 0; ci < _ctrls.length; ci++) {
+      final hay = _ctrls[ci].text.toLowerCase();
+      var i = hay.indexOf(needle);
+      while (i >= 0) {
+        out.add((ci, i, i + needle.length));
+        i = hay.indexOf(needle, i + needle.length);
+      }
+    }
+    return out;
+  }
+
+  /// Highlights [matches] and scrolls match [current] into view.
+  void showFinds(List<(int, int, int)> matches, int current) {
+    for (var ci = 0; ci < _ctrls.length; ci++) {
+      _ctrls[ci].setFinds([
+        for (var k = 0; k < matches.length; k++)
+          if (matches[k].$1 == ci) (matches[k].$2, matches[k].$3, k == current),
+      ]);
+    }
+    if (current < 0 || current >= matches.length) return;
+    final (ci, start, _) = matches[current];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ro = _textKeys[ci].currentContext?.findRenderObject();
+      RenderEditable? ed;
+      void visit(RenderObject o) {
+        if (ed != null) return;
+        if (o is RenderEditable) { ed = o; return; }
+        o.visitChildren(visit);
+      }
+      if (ro != null) visit(ro);
+      final e = ed;
+      if (e == null) return;
+      final r = e.getLocalRectForCaret(TextPosition(offset: start));
+      e.showOnScreen(rect: r.inflate(80), duration: const Duration(milliseconds: 180));
+    });
+  }
+
+  void clearFinds() {
+    for (final c in _ctrls) {
+      c.setFinds(const []);
+    }
+  }
+
   void _rebuild(String body) {
     _lastText = body;
     _rebuildBlocks(_parseEdBlocks(body));
@@ -3456,7 +3704,7 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     var idx = 0;
     _blocks = [
       for (final b in _blocks)
-        if (b is _EdText) (idx++ == ci ? _EdText(v) : b) else b,
+        if (b is _EdText) (idx++ == ci ? _EdText(v, b.align) : b) else b,
     ];
     final newBody = _edBlocksToBody(_blocks);
     _lastText = newBody;
@@ -3719,6 +3967,11 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
         focusNode:  _foci[ci],
         maxLines: null,
         minLines: 1,
+        textAlign: switch (_txtBlock(ci).align) {
+          'center' => TextAlign.center,
+          'right' => TextAlign.right,
+          _ => TextAlign.start,
+        },
         spellCheckConfiguration: const SpellCheckConfiguration.disabled(),
         style: const TextStyle(fontSize: 13, height: 1.6, color: Palette.text),
         decoration: const InputDecoration(
@@ -4120,7 +4373,22 @@ class _ResizableImageState extends State<_ResizableImage> {
 }
 
 sealed class _EdBlock { const _EdBlock(); }
-class _EdText  extends _EdBlock { final String text; const _EdText(this.text); }
+/// Text lines. [align] is 'left', 'center' or 'right': aligned lines are
+/// stored as <center>…</center> / <right>…</right>, one wrapper per line, and
+/// [text] holds them without the wrappers.
+class _EdText  extends _EdBlock {
+  final String text; final String align;
+  const _EdText(this.text, [this.align = 'left']);
+}
+
+final _alignRe = RegExp(r'^<(center|right)>(.*)</(center|right)>$');
+
+/// Removes any alignment wrapper from [line], then applies [align].
+String _setLineAlign(String line, String align) {
+  final m = _alignRe.firstMatch(line);
+  final inner = m != null && m.group(1) == m.group(3) ? m.group(2)! : line;
+  return align == 'left' ? inner : '<$align>$inner</$align>';
+}
 class _EdImage extends _EdBlock {
   final String tag; final String fname;
   const _EdImage({required this.tag, required this.fname});
@@ -4164,11 +4432,24 @@ List<_EdBlock> _parseEdBlocks(String body) {
       final path = line.substring(pi + 2, line.length - 1);
       final fname = path.contains('/') ? path.substring(path.lastIndexOf('/') + 1) : path;
       blocks.add(_EdImage(tag: line, fname: fname));
+    } else if (_alignRe.firstMatch(line) case final m? when m.group(1) == m.group(3)) {
+      final align = m.group(1)!;
+      if (blocks.isNotEmpty && buf.isEmpty && blocks.last is _EdText && (blocks.last as _EdText).align == align) {
+        final prev = blocks.removeLast() as _EdText;
+        blocks.add(_EdText('${prev.text}\n${m.group(2)}', align));
+      } else {
+        if (buf.isNotEmpty) { blocks.add(_EdText(buf.join('\n'))); buf.clear(); }
+        blocks.add(_EdText(m.group(2)!, align));
+      }
     } else {
       buf.add(line);
     }
   }
-  blocks.add(_EdText(buf.join('\n')));
+  // Ending on an aligned line needs no empty block after it.
+  if (buf.isNotEmpty || blocks.isEmpty || (blocks.last is! _EdText) ||
+      (blocks.last as _EdText).align == 'left') {
+    blocks.add(_EdText(buf.join('\n')));
+  }
   return blocks;
 }
 
@@ -4291,7 +4572,9 @@ List<(int, int, int, int)> _allSpans(String s, int base) {
 
 String _edBlocksToBody(List<_EdBlock> blocks) =>
     blocks.map((b) => switch (b) {
-          _EdText t  => t.text,
+          _EdText t  => t.align == 'left'
+              ? t.text
+              : t.text.split('\n').map((l) => '<${t.align}>$l</${t.align}>').join('\n'),
           _EdImage i => i.tag,
           _EdTable t => t.raw,
         }).join('\n');
@@ -4321,8 +4604,54 @@ class _MdController extends TextEditingController {
     notifyListeners();
   }
 
+  /// Cmd+F matches in this block: (start, end, isCurrent).
+  List<(int, int, bool)> finds = const [];
+  void setFinds(List<(int, int, bool)> f) {
+    if (f.isEmpty && finds.isEmpty) return;
+    finds = f;
+    notifyListeners();
+  }
+
+  static final _findBg = Palette.warn.withValues(alpha: 0.28);
+  static final _findCurBg = Palette.warn.withValues(alpha: 0.75);
+
+  // Adds a background to the found ranges. Hidden markdown markers still take
+  // their characters, so offsets in the span tree match offsets in the text.
+  TextSpan _withFinds(TextSpan root) {
+    var off = 0;
+    InlineSpan walk(InlineSpan sp) {
+      if (sp is! TextSpan) { off += 1; return sp; }
+      final out = <InlineSpan>[];
+      final t = sp.text;
+      if (t != null && t.isNotEmpty) {
+        final a = off, b = off + t.length;
+        var pos = a;
+        for (final (fs, fe, cur) in finds) {
+          final s0 = fs < a ? a : fs, e0 = fe > b ? b : fe;
+          if (s0 >= e0 || s0 < pos) continue;
+          if (s0 > pos) out.add(TextSpan(text: t.substring(pos - a, s0 - a)));
+          out.add(TextSpan(text: t.substring(s0 - a, e0 - a),
+              style: TextStyle(backgroundColor: cur ? _findCurBg : _findBg)));
+          pos = e0;
+        }
+        if (pos < b) out.add(TextSpan(text: t.substring(pos - a)));
+        off = b;
+      }
+      for (final c in sp.children ?? const <InlineSpan>[]) {
+        out.add(walk(c));
+      }
+      return TextSpan(style: sp.style, recognizer: sp.recognizer, mouseCursor: sp.mouseCursor, children: out);
+    }
+    return walk(root) as TextSpan;
+  }
+
   @override
   TextSpan buildTextSpan({required BuildContext context, TextStyle? style, required bool withComposing}) {
+    final root = _buildSpan(style);
+    return finds.isEmpty ? root : _withFinds(root);
+  }
+
+  TextSpan _buildSpan(TextStyle? style) {
     var base = (style ?? const TextStyle()).copyWith(color: _text, fontSize: 13, height: 1.6);
     if (highlightAll) base = base.copyWith(backgroundColor: Palette.accent.withValues(alpha: 0.35));
     final spans = <InlineSpan>[];
@@ -4653,6 +4982,26 @@ class _MarkdownViewState extends State<_MarkdownView> {
     final widgets = <Widget>[];
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
+      final am = _alignRe.firstMatch(line);
+      if (am != null && am.group(1) == am.group(3)) {
+        // <center>…</center> / <right>…</right>: render the inner line, aligned.
+        final right = am.group(1) == 'right';
+        widgets.add(SizedBox(
+          width: double.infinity,
+          child: DefaultTextStyle.merge(
+            textAlign: right ? TextAlign.right : TextAlign.center,
+            child: Align(
+              alignment: right ? Alignment.centerRight : Alignment.center,
+              child: Column(
+                crossAxisAlignment: right ? CrossAxisAlignment.end : CrossAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: _renderText(am.group(2)!),
+              ),
+            ),
+          ),
+        ));
+        continue;
+      }
       if (NoteTable.startsAt(lines, i)) {
         final n = NoteTable.lengthAt(lines, i);
         widgets.add(_tablePreview(NoteTable.parse(lines.sublist(i, i + n).join('\n'))));

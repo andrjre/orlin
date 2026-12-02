@@ -352,6 +352,8 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
 }
 .task-add-btn:active { border-color: var(--accent); color: var(--accent); }
 #tasks-list { display: flex; flex-direction: column; gap: 8px; }
+.al-center { text-align: center; }
+.al-right { text-align: right; }
 .task-ev { font-size: 11.5px; color: var(--accent); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .task-ev.soon { color: var(--warn, #C9B48F); }
 .task-row {
@@ -1195,6 +1197,8 @@ function _indentPx(ws) { return ws.replace(/\t/g, '  ').length * 10; }
 
 // One line -> block html, falling back to plain text if it wouldn't round-trip.
 function _lineBlock(line) {
+  const al = line.match(/^<(center|right)>(.*)<\/(center|right)>$/);
+  if (al && al[1] === al[3]) return _lineBlock(al[2]).replace('class="', `data-align="${al[1]}" class="al-${al[1]} `);
   const textBlock = (t, pre, text, extra = '') => {
     const html = _rInline(text);
     const probe = document.createElement('div');
@@ -1255,7 +1259,9 @@ function serRich(root) {
   const walkBlock = (el) => {
     const t = el.dataset.t || 'p';
     if (t === 'raw') { lines.push(el.dataset.raw); return; }
-    if (t === 'lit') { lines.push(el.textContent.replace(/ /g, ' ')); return; }
+    const al = el.dataset.align;
+    const wrapAl = x => al === 'center' || al === 'right' ? `<${al}>${x}</${al}>` : x;
+    if (t === 'lit') { lines.push(wrapAl(el.textContent.replace(/ /g, ' '))); return; }
     const pre = el.dataset.pre || '';
     // Split on nested blocks and <br>s the browser may have put inside.
     let cur = [], first = true;
@@ -1263,7 +1269,7 @@ function serRich(root) {
     const push = () => {
       let text = _serInline(cur);
       if (first && t === 'p' && !text && el.dataset.ws) text = el.dataset.ws;
-      lines.push((first ? pre : '') + text);
+      lines.push(wrapAl((first ? pre : '') + text));
       first = false; cur = [];
     };
     kids.forEach((k, idx) => {
@@ -3242,6 +3248,10 @@ function renderMd(body) {
       out.push(`<pre>${esc(code.join('\n'))}</pre>`); code = null; continue;
     }
     if (code !== null) { code.push(line); continue; }
+
+    // <center>…</center> / <right>…</right> (alignment set in the Mac app)
+    const al = line.match(/^<(center|right)>(.*)<\/(center|right)>$/);
+    if (al && al[1] === al[3]) { out.push(`<div style="text-align:${al[1]}">${renderMd(al[2])}</div>`); continue; }
 
     // table
     if (_isRow(line) && i + 1 < lines.length && _isSep(lines[i + 1])) {
