@@ -41,13 +41,48 @@ ThemeData buildTheme() {
     secondary: Palette.accent,
     surface: Palette.panel,
     onSurface: Palette.text,
+    // Borders of fields, outlined buttons and segmented buttons: a quiet line,
+    // not Material's bright grey.
+    outline: Color(0xFF2E343B),
+    outlineVariant: Palette.line,
+    surfaceContainerHigh: Palette.panelHi,
   );
+  const fieldRadius = BorderRadius.all(Radius.circular(8));
   return ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
     colorScheme: scheme,
     scaffoldBackgroundColor: Palette.bg,
     dividerColor: Palette.line,
+    // Text fields: a rounded box with a quiet border (accent when focused).
+    inputDecorationTheme: const InputDecorationTheme(
+      isDense: true,
+      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      border: OutlineInputBorder(borderRadius: fieldRadius),
+      hintStyle: TextStyle(color: Palette.muted),
+      labelStyle: TextStyle(color: Palette.muted),
+      suffixStyle: TextStyle(color: Palette.muted, fontSize: 12),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: Palette.panelHi,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Palette.line),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: Palette.text,
+        side: const BorderSide(color: Color(0xFF2E343B)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    ),
     // Pop-up messages ("Saved 44 min to Study"): a small dark panel floating at
     // the bottom, not Material's default near-white full-width bar.
     snackBarTheme: SnackBarThemeData(

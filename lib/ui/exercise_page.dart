@@ -147,15 +147,21 @@ class _RotaCard extends StatelessWidget {
 
   static const _dim = TextStyle(fontSize: 12, color: Palette.muted);
 
-  Future<void> _log(BuildContext context, RotaSession session, List<RotaItem> items) async {
+  /// [done]: sets ticked in workout mode per item. Then only exercises with at
+  /// least one ticked set are listed, with that many sets.
+  Future<void> _log(BuildContext context, RotaSession session, List<RotaItem> items, [List<int>? done]) async {
     final logged = await showDialog<GymSession>(
       context: context,
       builder: (_) => LogSessionDialog(
         state: state,
         plan: GymPlan(null, null, '', const []),
         title: session.label,
+        fromWorkout: done != null,
         prefill: [
-          for (final i in items) (i.name, i.target, i.ex.setsReps.$1, i.ex.setsReps.$2),
+          for (var k = 0; k < items.length; k++)
+            if (done == null || done[k] > 0)
+              (items[k].name, items[k].target, done?[k] ?? items[k].ex.setsReps.$1,
+                  items[k].ex.setsReps.$2, items[k].ex.seconds),
         ],
       ),
     );
@@ -243,8 +249,8 @@ class _RotaCard extends StatelessWidget {
             return Row(mainAxisSize: MainAxisSize.min, children: [
               OutlinedButton.icon(
                 onPressed: () async {
-                  final finished = await showWorkoutMode(context, session, items);
-                  if (finished && context.mounted) await _log(context, session, items);
+                  final done = await showWorkoutMode(context, session, items);
+                  if (done != null && context.mounted) await _log(context, session, items, done);
                 },
                 icon: const Icon(Icons.play_arrow_rounded, size: 18),
                 label: Text(narrow ? 'Start' : 'Start workout'),
@@ -539,22 +545,27 @@ class _SessionTile extends StatelessWidget {
 }
 
 class _Row {
-  _Row({String name = '', double? weight, int sets = 3, int? reps = 10})
-    : name = TextEditingController(text: name),
+  _Row({String name = '', double? weight, int sets = 3, int? reps = 10, int? seconds})
+    : timed = seconds != null,
+      name = TextEditingController(text: name),
       weight = TextEditingController(text: weight == null ? '' : fmtNum(weight)),
       sets = TextEditingController(text: '$sets'),
-      reps = TextEditingController(text: reps == null ? '' : '$reps');
+      amount = TextEditingController(text: seconds != null ? '$seconds' : reps == null ? '' : '$reps');
 
-  final TextEditingController name, weight, sets, reps;
+  /// Measured in seconds per set (a hold like a wall sit) instead of reps.
+  bool timed;
+  final TextEditingController name, weight, sets, amount;
 
   ExerciseLog? toLog() {
     final n = name.text.trim();
     if (n.isEmpty) return null;
+    final v = int.tryParse(amount.text.trim());
     return ExerciseLog(
       name: n,
       weight: double.tryParse(weight.text.trim()),
       sets: int.tryParse(sets.text.trim()),
-      reps: int.tryParse(reps.text.trim()),
+      reps: timed ? null : v,
+      seconds: timed ? v : null,
     );
   }
 
@@ -562,21 +573,23 @@ class _Row {
     name.dispose();
     weight.dispose();
     sets.dispose();
-    reps.dispose();
+    amount.dispose();
   }
 }
 
-/// Log a gym session. Opens prefilled with the next-session targets, so most
-/// days it is: adjust what differed, remove what you skipped, save.
+/// Log a gym session. Opens prefilled with the next-session targets (or, after
+/// workout mode, with what was ticked), so most days it is: adjust, save.
 class LogSessionDialog extends StatefulWidget {
-  const LogSessionDialog({super.key, required this.state, required this.plan, this.title, this.prefill});
+  const LogSessionDialog({super.key, required this.state, required this.plan, this.title, this.prefill,
+      this.fromWorkout = false});
 
   final AppState state;
   final GymPlan plan;
 
-  /// Overrides the plan: session title and rows (name, weight, sets, reps).
+  /// Overrides the plan: session title and rows (name, weight, sets, reps, seconds).
   final String? title;
-  final List<(String, double?, int, int?)>? prefill;
+  final List<(String, double?, int, int?, int?)>? prefill;
+  final bool fromWorkout;
 
   @override
   State<LogSessionDialog> createState() => _LogSessionDialogState();
@@ -587,10 +600,12 @@ class _LogSessionDialogState extends State<LogSessionDialog> {
   late final title = TextEditingController(text: widget.title ?? widget.plan.title);
   late final rows = <_Row>[
     if (widget.prefill != null)
-      for (final (n, w, sets, reps) in widget.prefill!) _Row(name: n, weight: w, sets: sets, reps: reps)
+      for (final (n, w, sets, reps, secs) in widget.prefill!) _Row(name: n, weight: w, sets: sets, reps: reps, seconds: secs)
     else
       for (final t in widget.plan.targets) _Row(name: t.name, weight: t.weight),
   ];
+
+  static const _head = TextStyle(fontSize: 11, color: Palette.muted, letterSpacing: 0.6, fontWeight: FontWeight.w600);
 
   @override
   void dispose() {
@@ -603,97 +618,150 @@ class _LogSessionDialogState extends State<LogSessionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: Palette.panelHi,
-      title: const Text('Log session'),
-      content: SizedBox(
-        width: 600,
-        child: SingleChildScrollView(
+    return Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(26, 24, 26, 18),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                children: [
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.calendar_today, size: 16),
-                    label: Text(prettyDate(date)),
-                    onPressed: () async {
-                      final d = await showDatePicker(
-                        context: context,
-                        initialDate: date,
-                        firstDate: DateTime(2024),
-                        lastDate: DateTime.now().add(const Duration(days: 1)),
-                      );
-                      if (d != null) setState(() => date = dayOnly(d));
-                    },
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: title,
-                      decoration: const InputDecoration(hintText: 'Title (e.g. Upper)', isDense: true),
-                    ),
-                  ),
-                ],
+              Row(children: [
+                const Text('Log session', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                const Spacer(),
+                TextButton.icon(
+                  icon: const Icon(Icons.calendar_today_outlined, size: 15),
+                  label: Text(prettyDate(date)),
+                  onPressed: () async {
+                    final d = await showDatePicker(
+                      context: context,
+                      initialDate: date,
+                      firstDate: DateTime(2024),
+                      lastDate: DateTime.now().add(const Duration(days: 1)),
+                    );
+                    if (d != null) setState(() => date = dayOnly(d));
+                  },
+                ),
+              ]),
+              const SizedBox(height: 14),
+              TextField(
+                controller: title,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                decoration: const InputDecoration(hintText: 'Title (e.g. Upper)'),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                rows.isEmpty
+                    ? 'Nothing ticked in the workout. Add what you did below.'
+                    : widget.fromWorkout
+                        ? 'What you ticked in the workout. Change anything that went differently.'
+                        : 'Filled in with today\'s targets. Change anything that went differently.',
+                style: const TextStyle(fontSize: 12, color: Palette.muted),
+              ),
+              const SizedBox(height: 16),
+              if (rows.isNotEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 6, left: 2),
+                  child: Row(children: [
+                    Expanded(flex: 5, child: Text('EXERCISE', style: _head)),
+                    SizedBox(width: 8),
+                    Expanded(flex: 2, child: Text('WEIGHT', style: _head)),
+                    SizedBox(width: 8),
+                    Expanded(flex: 1, child: Text('SETS', style: _head)),
+                    SizedBox(width: 8),
+                    Expanded(flex: 2, child: Text('EACH SET', style: _head)),
+                    SizedBox(width: 36),
+                  ]),
+                ),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(children: [for (final r in rows) _rowEditor(r)]),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() => rows.add(_Row())),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add exercise'),
+                ),
               ),
               const SizedBox(height: 8),
-              if (rows.isNotEmpty)
-                const Text(
-                  'Filled in with today\'s targets. Change anything that went differently.',
-                  style: TextStyle(fontSize: 12, color: Palette.muted),
-                ),
-              const SizedBox(height: 12),
-              for (final r in rows) _rowEditor(r),
-              TextButton.icon(
-                onPressed: () => setState(() => rows.add(_Row())),
-                icon: const Icon(Icons.add),
-                label: const Text('Add exercise'),
-              ),
+              Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+                const SizedBox(width: 8),
+                FilledButton(onPressed: _save, child: const Text('Save')),
+              ]),
             ],
           ),
         ),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: _save, child: const Text('Save')),
-      ],
     );
   }
 
   Widget _rowEditor(_Row r) {
     final digits = [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))];
-    InputDecoration dec(String l) => InputDecoration(labelText: l, isDense: true);
+    final ints = [FilteringTextInputFormatter.digitsOnly];
+    // Tapping the unit switches the row between reps and seconds.
+    final unit = Tooltip(
+      message: r.timed ? 'Measured in time. Click for reps.' : 'Measured in reps. Click for time.',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: () => setState(() => r.timed = !r.timed),
+        child: Container(
+          margin: const EdgeInsets.only(right: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Palette.accent.withValues(alpha: 0.35)),
+          ),
+          child: Text(r.timed ? 'sec' : 'reps',
+              style: const TextStyle(fontSize: 11, color: Palette.accent, fontWeight: FontWeight.w600)),
+        ),
+      ),
+    );
     return Padding(
       key: ObjectKey(r),
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         children: [
-          Expanded(
-            flex: 4,
-            child: TextField(controller: r.name, decoration: dec('Exercise')),
-          ),
+          Expanded(flex: 5, child: TextField(controller: r.name, decoration: const InputDecoration(hintText: 'Exercise'))),
           const SizedBox(width: 8),
           Expanded(
             flex: 2,
-            child: TextField(controller: r.weight, decoration: dec('lbs'), inputFormatters: digits),
+            child: TextField(
+              controller: r.weight,
+              inputFormatters: digits,
+              decoration: const InputDecoration(hintText: 'body', suffixText: 'lbs'),
+            ),
           ),
           const SizedBox(width: 8),
-          Expanded(
-            child: TextField(controller: r.sets, decoration: dec('Sets'), inputFormatters: digits),
-          ),
+          Expanded(flex: 1, child: TextField(controller: r.sets, inputFormatters: ints, textAlign: TextAlign.center)),
           const SizedBox(width: 8),
           Expanded(
-            child: TextField(controller: r.reps, decoration: dec('Reps'), inputFormatters: digits),
+            flex: 2,
+            child: TextField(
+              controller: r.amount,
+              inputFormatters: ints,
+              decoration: InputDecoration(
+                suffixIcon: unit,
+                suffixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+              ),
+            ),
           ),
-          IconButton(
-            tooltip: 'Remove',
-            icon: const Icon(Icons.close, size: 18),
-            onPressed: () {
-              setState(() => rows.remove(r));
-              // Dispose after the frame so the removed TextFields detach first.
-              WidgetsBinding.instance.addPostFrameCallback((_) => r.dispose());
-            },
+          SizedBox(
+            width: 36,
+            child: IconButton(
+              tooltip: 'Remove',
+              icon: const Icon(Icons.close, size: 16),
+              color: Palette.muted,
+              onPressed: () {
+                setState(() => rows.remove(r));
+                // Dispose after the frame so the removed TextFields detach first.
+                WidgetsBinding.instance.addPostFrameCallback((_) => r.dispose());
+              },
+            ),
           ),
         ],
       ),

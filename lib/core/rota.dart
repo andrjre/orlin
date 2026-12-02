@@ -68,6 +68,12 @@ class RotaExercise {
     final s = RegExp(r'^(\d+) x').firstMatch(scheme);
     return (s != null ? int.parse(s.group(1)!) : 3, null);
   }
+
+  /// Seconds per set for a hold measured in time ("3 x 45s", "30s"), else null.
+  int? get seconds {
+    final m = RegExp(r'(\d+)\s*s(?:ec(?:ond)?s?)?\b').firstMatch(scheme);
+    return m == null ? null : int.parse(m.group(1)!);
+  }
 }
 
 class RotaBlock {

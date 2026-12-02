@@ -2640,19 +2640,25 @@ function closeWorkout(fromPop, finished) {
   if (!WM) return;
   if (!fromPop && !finished && WM.sets.some(x => x > 0) && !confirm('End the workout without logging it?')) return;
   clearInterval(WM.timer);
+  const ticked = WM.sets.slice();
   WM = null;
   document.getElementById('wm').classList.remove('open');
   document.body.classList.remove('modal-open');
   if (!fromPop) history.back();
-  if (finished) setTimeout(openLogWorkout, fromPop ? 0 : 120);
+  if (finished) setTimeout(() => openLogWorkout(ticked), fromPop ? 0 : 120);
 }
 window.addEventListener('popstate', () => { if (WM) closeWorkout(true); });
-function openLogWorkout() {
+// done: sets ticked in workout mode per item; then only ticked exercises, with that many sets.
+function openLogWorkout(done) {
   const s = sessionToday();
-  logRows = s ? rotaItems(s).map(i => {
+  done = Array.isArray(done) ? done : null;
+  logRows = s ? rotaItems(s).map((i, k) => {
     const [sets, reps] = setsReps(i.ex.scheme);
-    return { name: i.name, weight: i.target != null ? fmtNum(i.target) : '', sets: String(sets), reps: reps == null ? '' : String(reps) };
-  }) : [];
+    const secs = /(\d+)\s*s\b/.exec(i.ex.scheme || '');
+    if (done && !(done[k] > 0)) return null;
+    return { name: i.name, weight: i.target != null ? fmtNum(i.target) : '', sets: String(done ? done[k] : sets),
+      reps: secs ? secs[1] : reps == null ? '' : String(reps), timed: !!secs };
+  }).filter(Boolean) : [];
   if (!logRows.length) logRows.push({ name: '', weight: '', sets: '3', reps: '10' });
   openSheet('Log workout', '', `<button class="nv-btn primary" onclick="saveWorkout()">Save</button>`);
   setSheet(`
@@ -2661,7 +2667,7 @@ function openLogWorkout() {
       <input id="lw-title" class="inp grow" placeholder="Title (e.g. Upper A)" value="${esc(s ? sessLabel(s) : '')}">
     </div>
     <div class="small muted" style="margin-bottom:10px">Filled in with today's targets. Change anything that went differently, remove what you skipped.</div>
-    <div class="log-head"><span>Exercise</span><span>lbs</span><span>Sets</span><span>Reps</span><span></span></div>
+    <div class="log-head"><span>Exercise</span><span>lbs</span><span>Sets</span><span>Each set</span><span></span></div>
     <div id="lw-rows"></div>
     <button class="btn" onclick="logRows.push({name:'',weight:'',sets:'3',reps:'10'});drawLogRows()">+ Add exercise</button>
     <textarea id="lw-note" class="inp" style="width:100%;margin-top:12px;min-height:60px" placeholder="Note (optional)"></textarea>
@@ -2673,7 +2679,7 @@ function drawLogRows() {
     <input class="inp" value="${esc(r.name)}" placeholder="Exercise" oninput="logRows[${i}].name=this.value">
     <input class="inp" value="${esc(r.weight)}" inputmode="decimal" oninput="logRows[${i}].weight=this.value">
     <input class="inp" value="${esc(r.sets)}" inputmode="numeric" oninput="logRows[${i}].sets=this.value">
-    <input class="inp" value="${esc(r.reps)}" inputmode="numeric" oninput="logRows[${i}].reps=this.value">
+    <span style="display:flex;gap:4px;align-items:center"><input class="inp" style="min-width:0;flex:1" value="${esc(r.reps)}" inputmode="numeric" oninput="logRows[${i}].reps=this.value"><button class="chip" style="padding:2px 6px;font-size:11px" onclick="logRows[${i}].timed=!logRows[${i}].timed;drawLogRows()">${r.timed ? 'sec' : 'reps'}</button></span>
     <button class="x" onclick="logRows.splice(${i},1);drawLogRows()">×</button></div>`).join('');
 }
 async function saveWorkout() {
@@ -2686,7 +2692,7 @@ async function saveWorkout() {
     if (!isNaN(w)) e.weight = w;
     e.unit = 'lbs';
     if (!isNaN(s)) e.sets = s;
-    if (!isNaN(p)) e.reps = p;
+    if (!isNaN(p)) { if (r.timed) e.seconds = p; else e.reps = p; }
     exercises.push(e);
   }
   if (!exercises.length) { closeSheet(); return; }

@@ -15,16 +15,17 @@ import 'theme.dart';
 const _artBg = Color(0xFF15181C);
 const _restSecs = 90;
 
-/// Opens workout mode. Returns true when the user pressed Finish.
-Future<bool> showWorkoutMode(BuildContext context, RotaSession session, List<RotaItem> items) async {
-  final r = await Navigator.of(context).push<bool>(PageRouteBuilder(
+/// Opens workout mode. On Finish (or "Log it") returns the sets ticked for
+/// each item, in order; null when left without logging.
+Future<List<int>?> showWorkoutMode(BuildContext context, RotaSession session, List<RotaItem> items) async {
+  final r = await Navigator.of(context).push<List<int>>(PageRouteBuilder(
     opaque: true,
     transitionDuration: const Duration(milliseconds: 180),
     reverseTransitionDuration: const Duration(milliseconds: 140),
     pageBuilder: (_, __, ___) => WorkoutMode(session: session, items: items),
     transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
   ));
-  return r ?? false;
+  return r;
 }
 
 class WorkoutMode extends StatefulWidget {
@@ -78,7 +79,7 @@ class _WorkoutModeState extends State<WorkoutMode> {
     final n = _i + d;
     if (n < 0) return;
     if (n >= widget.items.length) {
-      Navigator.pop(context, true);
+      Navigator.pop(context, List<int>.of(_setsDone));
       return;
     }
     setState(() {
@@ -107,7 +108,7 @@ class _WorkoutModeState extends State<WorkoutMode> {
   Future<void> _end() async {
     final done = _setsDone.any((s) => s > 0);
     if (!done) {
-      Navigator.pop(context, false);
+      Navigator.pop(context);
       return;
     }
     final r = await showDialog<String>(
@@ -123,7 +124,7 @@ class _WorkoutModeState extends State<WorkoutMode> {
       ),
     );
     if (!mounted || r == null) return;
-    Navigator.pop(context, r == 'log');
+    Navigator.pop(context, r == 'log' ? List<int>.of(_setsDone) : null);
   }
 
   KeyEventResult _key(FocusNode _, KeyEvent e) {
