@@ -314,6 +314,12 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
   white-space: nowrap; overflow: hidden; text-overflow: clip; }
 .mo-more { font-size: 9.5px; color: var(--muted); padding-left: 3px; }
 
+.goal-row { padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.goal-row:first-of-type { border-top: none; }
+.goal-bar { height: 5px; border-radius: 3px; background: var(--line); margin: 6px 0 4px; overflow: hidden; }
+.goal-bar i { display: block; height: 100%; background: var(--accent); }
+.task-tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 0 6px; margin-left: 4px; vertical-align: 1px; }
+.nf-more { margin-left: 6px; background: none; border: none; color: var(--muted); font-size: 16px; padding: 0 6px; cursor: pointer; }
 .photo-btn { position: relative; overflow: hidden; display: inline-block; }
 .photo-btn input { position: absolute; inset: 0; opacity: 0; font-size: 0; cursor: pointer; }
 
@@ -960,9 +966,30 @@ body.modal-open { overflow: hidden; }
         <input class="modal-input" id="ev-start" type="time" value="09:00">
       </div>
     </div>
-    <div class="modal-field">
+    <label class="row" style="gap:8px;margin:0 0 12px;font-size:14px"><input type="checkbox" id="ev-deadline" onchange="evFormKind()"> Deadline</label>
+    <div class="modal-field" id="ev-end-wrap">
       <label class="modal-label" for="ev-end">End (optional)</label>
       <input class="modal-input" id="ev-end" type="time">
+    </div>
+    <label class="row" id="ev-task-wrap" style="gap:8px;margin:0 0 12px;font-size:14px;display:none"><input type="checkbox" id="ev-addtask" checked> Add it to my tasks too</label>
+    <div class="modal-field">
+      <label class="modal-label" for="ev-repeat">Repeat</label>
+      <select class="modal-input" id="ev-repeat" onchange="evFormKind()">
+        <option value="">Does not repeat</option><option value="daily">Every day</option>
+        <option value="weekdays">Every weekday (Mon–Fri)</option><option value="weekly">Every week</option>
+        <option value="monthly">Every month</option><option value="custom">Custom…</option>
+      </select>
+    </div>
+    <div id="ev-custom" style="display:none">
+      <div class="modal-row">
+        <div class="modal-field"><label class="modal-label">Every</label><input class="modal-input" id="ev-every" type="number" min="1" value="1"></div>
+        <div class="modal-field"><label class="modal-label">&nbsp;</label><select class="modal-input" id="ev-unit" onchange="evFormKind()"><option value="day">days</option><option value="week" selected>weeks</option><option value="month">months</option></select></div>
+      </div>
+      <div class="chips" id="ev-wdays" style="margin-bottom:12px"></div>
+    </div>
+    <div class="modal-field">
+      <label class="modal-label" for="ev-note">Note (optional)</label>
+      <input class="modal-input" id="ev-note" type="text" autocomplete="off">
     </div>
     <div class="modal-field">
       <label class="modal-label">Colour</label>
@@ -1105,6 +1132,7 @@ body.modal-open { overflow: hidden; }
     <div class="section-title">Notes</div>
     <div class="notes-bar">
       <input class="notes-search" type="search" placeholder="Search notes" oninput="onNotesSearch(this.value)">
+      <button class="notes-new" onclick="newFolderWeb()">+ Folder</button>
       <button class="notes-new" onclick="newNote()">+ New</button>
     </div>
     <div id="notes-list"><div style="color:var(--muted);font-size:13px">Loading…</div></div>
@@ -1783,7 +1811,7 @@ async function deleteCard(id) {
 function dropFromStudy(id) {
   for (let i = study.queue.length - 1; i >= study.idx; i--) if (study.queue[i].id === id) study.queue.splice(i, 1);
 }
-const studyRight = () => `<button class="nv-btn" onclick="if(study&&study.idx<study.queue.length)openCardEditor(study.queue[study.idx].id,'','study')">Edit</button>`;
+const studyRight = () => `<button class="nv-btn" onclick="buryStudyCard()" title="Hide until tomorrow">Bury</button><button class="nv-btn" onclick="if(study&&study.idx<study.queue.length)openCardEditor(study.queue[study.idx].id,'','study')">Edit</button>`;
 
 // ══ Calendar: Google-style time grid (day / week) and month (2 Dec) ══════════
 let dayOffset = 0;
@@ -1958,7 +1986,7 @@ let todayKcal = 0;
 
 async function loadExtra() {
   try {
-    const d = await fetchJSON('/api/data?f=habits,gym,weight,water,paychecks,flashcards,flashcard_decks,review_log,reselling,rota,settings,habit_order,health_settings,favourite_foods');
+    const d = await fetchJSON('/api/data?f=habits,gym,weight,water,paychecks,flashcards,flashcard_decks,review_log,reselling,rota,settings,habit_order,health_settings,favourite_foods,goals');
     try {
       const food = await fetchJSON('/api/calories?date=' + todayUTC());
       todayKcal = (Array.isArray(food) ? food : []).reduce((s, e) => s + (e.kcal || 0) * (e.qty ?? 1), 0);
@@ -2126,6 +2154,7 @@ function renderHabitStats() {
     </div>`;
   };
   let html = `<div class="section-title">Active · ${active.length}</div>` + active.map(row).join('');
+  html += `<div style="height:10px"></div>` + goalsCard();
   if (archived.length) {
     html += `<div class="nf-head${habitsShowArchived ? ' open' : ''}" style="margin-top:14px" onclick="habitsShowArchived=!habitsShowArchived;renderHabitStats()">
       <span class="nf-arrow">›</span> Archived · ${archived.length}</div>`;
@@ -2187,6 +2216,7 @@ function renderHabitSheet() {
     ${memos.length ? `<div class="card"><div class="card-head"><span class="card-title">Notes</span></div>
       <table class="tbl">${memos.map(([k, e]) => `<tr><td class="muted" style="width:70px;white-space:nowrap">${prettyKey(k)}</td><td style="white-space:pre-wrap">${esc(e.m)}</td></tr>`).join('')}</table></div>` : ''}
     <div style="display:flex;gap:8px;margin:4px 0 20px">
+      <button class="btn" onclick="openHabitEdit(${esc(JSON.stringify(h.name))})">Edit habit</button>
       <button class="btn" onclick="archiveHabitWeb(${esc(JSON.stringify(h.name))}, ${!((X.settings || {}).archived || []).includes(h.name)})">${((X.settings || {}).archived || []).includes(h.name) ? 'Unarchive habit' : 'Archive habit'}</button>
     </div>
   `);
@@ -2796,6 +2826,7 @@ function renderCards() {
     const n = deckDue(d);
     return `<div class="deck-row"><div class="grow"><div style="font-size:15px">${esc(label)}</div>
       <div class="small muted">${n.reviews} review${n.reviews === 1 ? '' : 's'} · ${n.newLeft} new · ${n.total} cards</div></div>
+      ${d ? `<button class="btn" onclick="openDeck(${esc(JSON.stringify(d))})" aria-label="Deck settings">⋯</button>` : ''}
       <button class="btn" ${n.total ? '' : 'disabled'} onclick="openBrowse(${esc(JSON.stringify(d))})">Cards</button>
       <button class="btn ${n.due ? 'fill' : ''}" ${n.total ? '' : 'disabled'} onclick="startStudy(${esc(JSON.stringify(d))}, ${n.due ? 'false' : 'true'})">${n.due ? 'Study ' + n.due : 'More'}</button></div>`;
   };
@@ -2806,7 +2837,8 @@ function renderCards() {
       <div class="stat"><b>${st.streak}d</b><span>Streak</span></div>
       <div class="stat"><b>${st.retention == null ? '–' : st.retention + '%'}</b><span>Retention 30d</span></div>
     </div></div>
-    <button class="btn primary" style="width:100%;margin-bottom:10px" onclick="openCardEditor(null, '', 'cards')">+ New card</button>
+    <div style="display:flex;gap:8px;margin-bottom:10px"><button class="btn primary" style="flex:1" onclick="openCardEditor(null, '', 'cards')">+ New card</button>
+      <button class="btn" onclick="newDeckWeb()">+ New deck</button></div>
     <div class="card">${deckRow('', 'All decks')}${decks.map(d => deckRow(d, d.split('::').pop())).join('')}</div>`;
 }
 function startStudy(deck, extra) {
@@ -2916,14 +2948,14 @@ function renderMoney() {
         <tr><td><b>Total received</b></td><td class="num"><b>${gbp(payTotal + liyals)}</b></td></tr>
         ${cexEst && payTotal === 0 ? `<tr><td class="muted">CeX shifts pending (est.)</td><td class="num muted">${gbp(cexEst)}</td></tr>` : ''}
       </table></div>
-    <div class="card"><div class="card-head"><span class="card-title">CeX shifts</span><span class="small muted">${rate ? gbp(rate) + '/hr' : 'no hourly rate set'}</span></div>
+    <div class="card"><div class="card-head"><span class="card-title">CeX shifts</span><button class="btn small" onclick="setCexRate()">${rate ? gbp(rate) + '/hr' : 'Set hourly rate'}</button></div>
       ${shifts.length ? `<table class="tbl">${shifts.map(e => `<tr><td>${dayLbl(e.start)}</td><td class="muted">${fmtTime(e.start)}–${fmtTime(e.end)}</td>
         <td class="num">${fmtH(hours(e))}</td>${rate ? `<td class="num">${gbp(hours(e) * rate)}</td>` : ''}</tr>`).join('')}
         <tr><td><b>Total</b></td><td></td><td class="num"><b>${fmtH(totalH)}</b></td>${rate ? `<td class="num"><b>${gbp(cexEst)}</b></td>` : ''}</tr></table>`
         : '<div class="small muted">No shifts this month. Shifts are calendar events with "Shift" in the title.</div>'}</div>
     <div class="card"><div class="card-head"><span class="card-title">Paychecks</span></div>
-      ${pays.length ? `<table class="tbl">${pays.map(p => `<tr><td style="white-space:nowrap">${prettyKey(p.date)}</td><td class="muted">${esc(p.notes || '')}</td>
-        <td class="num">${gbp(p.amount)}</td><td class="num"><button class="btn small" onclick="deletePaycheck(${esc(JSON.stringify(p.id))})">×</button></td></tr>`).join('')}</table>`
+      ${pays.length ? `<table class="tbl">${pays.map(p => `<tr onclick="openPaycheck(${esc(JSON.stringify(p.id))})" style="cursor:pointer"><td style="white-space:nowrap">${prettyKey(p.date)}</td><td class="muted">${esc(p.notes || '')}</td>
+        <td class="num">${gbp(p.amount)}</td><td class="num"><button class="btn small" onclick="event.stopPropagation();deletePaycheck(${esc(JSON.stringify(p.id))})">×</button></td></tr>`).join('')}</table>`
         : '<div class="small muted">No paychecks logged this month.</div>'}
       <div class="row" style="margin-top:10px;flex-wrap:wrap">
         <input id="pc-date" class="inp" type="date" value="${todayLocal()}">
@@ -2943,9 +2975,9 @@ function shiftMoney(d) {
   renderMoney();
 }
 async function addPaycheck() {
-  const date = document.getElementById('pc-date').value;
-  const amount = parseFloat(document.getElementById('pc-amount').value);
-  const notes = document.getElementById('pc-notes').value;
+  const date = document.getElementById('pe-date').value;
+  const amount = parseFloat(document.getElementById('pe-amount').value);
+  const notes = document.getElementById('pe-notes').value;
   if (!date || isNaN(amount)) return;
   try { const r = await postJSON('/api/paycheck/add', { date, amount, notes }); X.paychecks = [...(X.paychecks || []), r.paycheck]; renderMoney(); }
   catch (e) { alert('Could not save: ' + e.message); }
@@ -3202,13 +3234,14 @@ function renderHabits() {
 // ── render tasks ──────────────────────────────────────────────────────────────
 function renderTasks() {
   const today = todayUTC();
-  const visible = tasks.filter(t => !t.doneOn || t.doneOn === today);
+  if (taskTagFilter && !allTaskTags().includes(taskTagFilter)) taskTagFilter = '';
+  const visible = tasks.filter(t => (!t.doneOn || t.doneOn === today) && (!taskTagFilter || (t.tags || []).includes(taskTagFilter)));
   const el = document.getElementById('tasks-list');
   if (!visible.length) {
     el.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:4px 0">No tasks for today.</div>';
     return;
   }
-  el.innerHTML = visible.map(t => `
+  el.innerHTML = taskTagBar() + visible.map(t => `
     <div class="task-row${t.doneOn?' done':''}"
          onclick="tickTask(${esc(JSON.stringify(t.id))})"
          oncontextmenu="openCtxMenu(event,${esc(JSON.stringify(t.id))})"
@@ -3216,7 +3249,7 @@ function renderTasks() {
          ontouchend="ctxTouchEnd()" ontouchmove="ctxTouchEnd()"
          role="button" aria-label="${esc(t.title)}">
       <div class="task-check"><div class="task-check-mark"></div></div>
-      <div style="flex:1;min-width:0"><div class="task-title">${esc(t.title)}</div>${taskEventLine(t)}</div>
+      <div style="flex:1;min-width:0"><div class="task-title">${esc(t.title)}${(t.tags || []).map(g => ` <span class="task-tag">${esc(g)}</span>`).join('')}</div>${taskEventLine(t)}</div>
     </div>`).join('');
 }
 // The calendar event a task is for (linked in the Mac app), with a countdown.
@@ -3309,13 +3342,17 @@ function drawNotesList() {
     if (!groups.has(f)) groups.set(f, []);
     groups.get(f).push(n);
   }
+  // Empty folders made on the Mac or here; a folder that only holds subfolders is left out (the list is flat).
+  for (const f of (settings.extraFolders || [])) {
+    if (!groups.has(f) && ![...groups.keys(), ...(settings.extraFolders || [])].some(g => g.startsWith(f + '/'))) groups.set(f, []);
+  }
   const folders = [...groups.keys()].sort((a, b) => a === '' ? -1 : b === '' ? 1 : a.localeCompare(b));
   el.innerHTML = folders.map(f => {
     const list = groups.get(f);
     if (f === '') return list.map(row).join('');
     const open = notesOpenFolders.has(f);
     return `<div class="nf-head${open ? ' open' : ''}" onclick="toggleNoteFolder(this, ${esc(JSON.stringify(f))})">
-        <span class="nf-arrow">›</span><span>${esc(f)}</span><span class="nf-count">${list.length}</span>
+        <span class="nf-arrow">›</span><span>${esc(f)}</span><span class="nf-count">${list.length}</span><button class="nf-more" onclick="openFolder(event, ${esc(JSON.stringify(f))})" aria-label="Folder options">⋯</button>
       </div>
       <div class="nf-items">${list.map(row).join('')}</div>`;
   }).join('');
@@ -3394,7 +3431,8 @@ function drawNote() {
   crumb.textContent = n.folder || '';
   if (!noteEditing) {
     const pinned = (settings.pinnedNotes || []).includes(n.id);
-    actions.innerHTML = `<button class="nv-btn" onclick="deleteNoteWeb()">Delete</button>
+    actions.innerHTML = `<button class="nv-btn" onclick="openNoteKeywords()">Keywords</button>
+      <button class="nv-btn" onclick="deleteNoteWeb()">Delete</button>
       <button class="nv-btn" onclick="toggleNotePinWeb()">${pinned ? 'Unpin' : 'Pin'}</button>
       <button class="nv-btn primary" onclick="editNote()">Edit</button>`;
     inner.innerHTML = `<div class="nv-title">${esc(n.title || 'Untitled')}</div>
@@ -3714,6 +3752,14 @@ function showAddEvent() {
   document.getElementById('ev-date').value = todayLocal();
   document.getElementById('ev-start').value = '09:00';
   document.getElementById('ev-end').value = '';
+  document.getElementById('ev-note').value = '';
+  document.getElementById('ev-repeat').value = '';
+  document.getElementById('ev-deadline').checked = false;
+  document.getElementById('ev-addtask').checked = true;
+  document.getElementById('ev-every').value = 1;
+  document.getElementById('ev-wdays').innerHTML = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((n, i) =>
+    `<button type="button" class="chip" data-d="${i + 1}" onclick="this.classList.toggle('on')">${n}</button>`).join('');
+  evFormKind();
   selectedEventColor = CAL_PALETTE[0];
   document.querySelectorAll('.color-swatch').forEach((s, i) => s.classList.toggle('sel', i === 0));
   document.getElementById('modal-overlay').classList.add('open');
@@ -3730,14 +3776,23 @@ async function submitAddEvent() {
   const date  = document.getElementById('ev-date').value;
   const start = document.getElementById('ev-start').value;
   const end   = document.getElementById('ev-end').value;
-  if (!title || !date || !start) return;
-  const startIso = `${date}T${start}:00`;
-  const endIso   = end ? `${date}T${end}:00` : '';
+  const deadline = document.getElementById('ev-deadline').checked;
+  if (!title || !date || (!start && !deadline)) return;
+  const startIso = `${date}T${start || '00:00'}:00.000`;
+  const endIso   = end && !deadline ? (end > start ? `${date}T${end}:00.000` : `${addDays(date, 1)}T${end}:00.000`) : '';
+  const repeat = document.getElementById('ev-repeat').value;
+  const extra = { note: document.getElementById('ev-note').value, repeat };
+  if (repeat === 'custom') {
+    extra.every = +document.getElementById('ev-every').value || 1;
+    extra.unit = document.getElementById('ev-unit').value;
+    extra.weekdays = [...document.querySelectorAll('#ev-wdays .chip.on')].map(b => +b.dataset.d);
+  }
+  if (deadline) { extra.isDeadline = true; extra.addTask = document.getElementById('ev-addtask').checked; }
   closeModal();
   try {
     const r = await fetch('/api/event/add', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, start: startIso, ...(endIso ? { end: endIso } : {}), color: selectedEventColor }),
+      body: JSON.stringify({ title, start: startIso, ...(endIso ? { end: endIso } : {}), color: deadline ? '#E25C5C' : selectedEventColor, ...extra }),
     });
     const data = await r.json();
     if (!data.ok) throw new Error(data.error);
@@ -3918,6 +3973,7 @@ function openTaskSheet(id) {
   openSheet('Edit task', `
     <label class="small muted">Task</label>
     <input class="inp" id="tk-title" value="${esc(t.title)}" style="width:100%;margin:4px 0 12px">
+    ${taskTagsField(t)}
     <div style="display:flex;gap:8px">
       <div style="flex:1.4;min-width:0"><label class="small muted">Deadline</label>
         <input class="inp" id="tk-date" type="date" value="${d ? dateKey(d) : ''}" style="width:100%;margin:4px 0 12px"></div>
@@ -3943,7 +3999,12 @@ async function saveTaskSheet(id, removeDeadline) {
     const dl = _isoLocal(date, time);
     if (dl !== (t.deadline || '').slice(0, 23)) body.deadline = dl;
   }
-  try { await postJSON('/api/task/edit', body); closeSheet(); await loadData(); }
+  const tags = readTaskTags();
+  try {
+    if (Object.keys(body).length > 1) await postJSON('/api/task/edit', body);
+    if (JSON.stringify(tags.slice().sort()) !== JSON.stringify((t.tags || []).slice().sort())) await postJSON('/api/task/tags', { id, tags });
+    closeSheet(); await loadData();
+  }
   catch (e) { alert('Could not save: ' + e.message); }
 }
 
@@ -3993,6 +4054,273 @@ async function editFoodQty(id) {
   renderFood();
   try { await postJSON('/api/calories/add', upd); }
   catch (err) { alert('Could not save: ' + err.message); await loadFood(); }
+}
+
+// ══ Desktop features on the phone (2 Dec) ════════════════════════════════════
+const _inp = (id, label, value = '', type = 'text', extra = '') => `<label class="small muted">${label}</label>
+  <input class="inp" id="${id}" type="${type}" value="${esc(String(value ?? ''))}" ${extra} style="width:100%;margin:4px 0 12px">`;
+const _val = id => (document.getElementById(id)?.value ?? '').trim();
+async function _post(url, body, after) {
+  try { const r = await postJSON(url, body); if (after) await after(r); return r; }
+  catch (e) { alert(e.message); return null; }
+}
+async function _reloadAll() { await Promise.all([loadData(), loadExtra()]); }
+
+// ── habits: edit, delete ────────────────────────────────────────────────────
+function openHabitEdit(name) {
+  const h = (X.habits || []).find(x => x.name === name);
+  if (!h) return;
+  const kind = habitKind(h);
+  openSheet('Edit habit', `
+    ${_inp('he-name', 'Name', h.name.trim())}
+    ${_inp('he-emoji', 'Emoji', h.emoji || '')}
+    <div style="display:flex;gap:8px">
+      <div style="flex:1;min-width:0">${_inp('he-goal', h.quit ? 'Limit per day' : 'Daily goal', h.goal ?? '', 'number', 'inputmode="decimal"')}</div>
+      <div style="flex:1;min-width:0">${_inp('he-unit', 'Unit (e.g. min, pages)', h.unit || '')}</div>
+    </div>
+    <div class="small muted" style="margin:-4px 0 14px">${kind === 'check' ? 'Leave the goal empty for a simple tick habit.' : 'A new goal or unit applies from today; earlier days keep theirs.'}</div>
+    <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveHabitEdit(${esc(JSON.stringify(name))})">Save</button>
+    <button class="btn" style="width:100%;color:var(--warn)" onclick="deleteHabitWeb(${esc(JSON.stringify(name))})">Delete habit</button>`);
+}
+async function saveHabitEdit(name) {
+  const newName = _val('he-name');
+  if (!newName) { alert('The habit needs a name.'); return; }
+  const r = await _post('/api/habit/edit', { name, newName, emoji: _val('he-emoji'), goal: _val('he-goal'), unit: _val('he-unit'), today: todayUTC() });
+  if (!r) return;
+  await _reloadAll();
+  closeSheet();
+  openHabit(newName);
+}
+async function deleteHabitWeb(name) {
+  if (!confirm(`Delete "${name.trim()}" and all its history? Archive keeps the history instead.`)) return;
+  if (await _post('/api/habit/delete', { name })) { closeSheet(); await _reloadAll(); }
+}
+
+// ── goals (Habits tab) ──────────────────────────────────────────────────────
+function goalsCard() {
+  const gs = X.goals || [];
+  const open = gs.filter(g => !g.done), done = gs.filter(g => g.done);
+  const row = g => {
+    const pct = g.target > 0 ? Math.min(1, (g.current || 0) / g.target) : 0;
+    let due = '';
+    if (g.dueDate) {
+      const n = daysBetween(todayLocal(), g.dueDate.slice(0, 10));
+      due = n < 0 ? `${-n}d overdue` : n === 0 ? 'due today' : `${n}d left`;
+    }
+    return `<div class="goal-row" onclick="openGoal(${esc(JSON.stringify(g.id))})">
+      <div class="row"><span class="grow" style="font-size:14px${g.done ? ';text-decoration:line-through;color:var(--muted)' : ''}">${esc(g.title)}</span><span class="small muted">${due}</span></div>
+      ${g.target ? `<div class="goal-bar"><i style="width:${pct * 100}%"></i></div>
+        <div class="small muted">${fmtNum(g.current || 0)} / ${fmtNum(g.target)} ${esc(g.metric || '')}</div>` : ''}</div>`;
+  };
+  return `<div class="card"><div class="card-head"><span class="card-title">Goals</span>
+      <button class="btn small" onclick="openGoal(null)">+ New goal</button></div>
+    ${open.length ? open.map(row).join('') : '<div class="small muted">No goals yet.</div>'}
+    ${done.length ? `<div class="small muted" style="margin-top:10px">Completed · ${done.length}</div>${done.map(row).join('')}` : ''}</div>`;
+}
+function openGoal(id) {
+  const g = (X.goals || []).find(x => x.id === id) || {};
+  openSheet(id ? 'Edit goal' : 'New goal', `
+    ${_inp('gl-title', 'Goal', g.title || '')}
+    <div style="display:flex;gap:8px">
+      <div style="flex:1;min-width:0">${_inp('gl-current', 'Done so far', g.current ?? 0, 'number', 'inputmode="decimal"')}</div>
+      <div style="flex:1;min-width:0">${_inp('gl-target', 'Target (optional)', g.target ?? '', 'number', 'inputmode="decimal"')}</div>
+      <div style="flex:1;min-width:0">${_inp('gl-metric', 'Unit', g.metric || '', 'text', 'placeholder="books"')}</div>
+    </div>
+    ${_inp('gl-due', 'Due date (optional)', g.dueDate ? g.dueDate.slice(0, 10) : '', 'date')}
+    <label class="row" style="gap:8px;margin-bottom:14px"><input type="checkbox" id="gl-done" ${g.done ? 'checked' : ''}> Completed</label>
+    <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveGoal(${esc(JSON.stringify(id || ''))})">Save</button>
+    ${id ? `<button class="btn" style="width:100%;color:var(--warn)" onclick="deleteGoal(${esc(JSON.stringify(id))})">Delete goal</button>` : ''}`);
+}
+async function saveGoal(id) {
+  const old = (X.goals || []).find(x => x.id === id) || {};
+  const title = _val('gl-title');
+  if (!title) { alert('The goal needs a name.'); return; }
+  const g = { id: id || String(Date.now()), title, current: parseFloat(_val('gl-current')) || 0,
+    createdAt: old.createdAt || new Date().toISOString() };
+  const t = parseFloat(_val('gl-target')); if (t > 0) g.target = t;
+  if (_val('gl-metric')) g.metric = _val('gl-metric');
+  if (_val('gl-due')) g.dueDate = _val('gl-due') + 'T00:00:00.000';
+  if (document.getElementById('gl-done').checked) g.done = true;
+  if (await _post('/api/goals/save', { item: g })) {
+    X.goals = [...(X.goals || []).filter(x => x.id !== g.id), g];
+    closeSheet(); renderHabitStats();
+  }
+}
+async function deleteGoal(id) {
+  if (!confirm('Delete this goal?')) return;
+  if (await _post('/api/goals/delete', { id })) { X.goals = (X.goals || []).filter(x => x.id !== id); closeSheet(); renderHabitStats(); }
+}
+
+// ── task tags ───────────────────────────────────────────────────────────────
+let taskTagFilter = '';
+function allTaskTags() { return [...new Set([...(settings.taskTags || []), ...tasks.flatMap(t => t.tags || [])])].sort(); }
+function taskTagsField(t) {
+  const on = new Set(t.tags || []);
+  return `<label class="small muted">Tags</label>
+    <div class="chips" id="tk-tags" style="margin:4px 0 6px">${allTaskTags().map(g =>
+      `<button class="chip${on.has(g) ? ' on' : ''}" data-tag="${esc(g)}" onclick="this.classList.toggle('on')">${esc(g)}</button>`).join('')}</div>
+    <input class="inp" id="tk-newtag" placeholder="New tag" style="width:100%;margin:0 0 12px">`;
+}
+function readTaskTags() {
+  const tags = [...document.querySelectorAll('#tk-tags .chip.on')].map(b => b.dataset.tag);
+  const extra = _val('tk-newtag');
+  if (extra) tags.push(...extra.split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
+  return [...new Set(tags)];
+}
+function taskTagBar() {
+  const tags = allTaskTags().filter(g => tasks.some(t => (t.tags || []).includes(g)));
+  if (!tags.length) return '';
+  return `<div class="chips" style="margin-bottom:8px">${['', ...tags].map(g =>
+    `<button class="chip${taskTagFilter === g ? ' on' : ''}" onclick="taskTagFilter=${esc(JSON.stringify(g))};renderTasks()">${g ? esc(g) : 'All'}</button>`).join('')}</div>`;
+}
+
+// ── money: edit paycheck, CeX rate ──────────────────────────────────────────
+function openPaycheck(id) {
+  const p = (X.paychecks || []).find(x => x.id === id);
+  if (!p) return;
+  openSheet('Paycheck', `
+    ${_inp('pe-date', 'Date', p.date, 'date')}
+    ${_inp('pe-amount', 'Amount (£)', p.amount, 'number', 'inputmode="decimal"')}
+    ${_inp('pe-notes', 'Notes', p.notes || '')}
+    <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="savePaycheck(${esc(JSON.stringify(id))})">Save</button>
+    <button class="btn" style="width:100%;color:var(--warn)" onclick="closeSheet();deletePaycheck(${esc(JSON.stringify(id))})">Delete</button>`);
+}
+async function savePaycheck(id) {
+  const amount = parseFloat(_val('pe-amount'));
+  if (!_val('pe-date') || !(amount >= 0)) { alert('Date and amount are needed.'); return; }
+  const item = { id, date: _val('pe-date'), amount };
+  if (_val('pe-notes')) item.notes = _val('pe-notes');
+  if (await _post('/api/paycheck/edit', { item })) {
+    X.paychecks = (X.paychecks || []).map(p => p.id === id ? item : p);
+    closeSheet(); renderMoney();
+  }
+}
+async function setCexRate() {
+  const cur = (X.settings || {}).cexHourlyRate || '';
+  const v = prompt('CeX hourly rate (£)', cur);
+  if (v == null) return;
+  const rate = parseFloat(v.replace(',', '.')) || 0;
+  const r = await _post('/api/settings/set', { key: 'cexHourlyRate', value: rate });
+  if (r) { X.settings = settings = r.settings; renderMoney(); }
+}
+
+// ── flashcards: bury, decks ─────────────────────────────────────────────────
+async function buryStudyCard() {
+  if (!study || study.idx >= study.queue.length) return;
+  const c = study.queue[study.idx];
+  c.buriedUntil = todayUTC() + 'T00:00:00.000Z';
+  study.queue = study.queue.filter((x, i) => i <= study.idx || x.id !== c.id);
+  study.idx++; study.flipped = false;
+  drawStudy();
+  _post('/api/flashcards/bury', { id: c.id, today: todayUTC() });
+}
+function openDeck(d) {
+  const n = (X.flashcards || []).filter(c => c.deck === d).length;
+  openSheet(d, `
+    ${_inp('dk-name', 'Name', d)}
+    <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="renameDeckWeb(${esc(JSON.stringify(d))})">Rename</button>
+    <button class="btn" style="width:100%;color:var(--warn)" onclick="deleteDeckWeb(${esc(JSON.stringify(d))}, ${n})">Delete deck</button>
+    <div class="small muted" style="margin-top:8px">Deleting keeps its ${n} card${n === 1 ? '' : 's'}; they move to no deck.</div>`);
+}
+async function newDeckWeb() {
+  const name = (prompt('New deck name') || '').trim();
+  if (name && await _post('/api/decks', { action: 'create', name })) await loadExtra();
+}
+async function renameDeckWeb(d) {
+  const to = _val('dk-name');
+  if (!to || to === d) return;
+  if (await _post('/api/decks', { action: 'rename', name: d, to })) { closeSheet(); await loadExtra(); }
+}
+async function deleteDeckWeb(d, n) {
+  if (!confirm(`Delete deck "${d}"? Its ${n} cards are kept.`)) return;
+  if (await _post('/api/decks', { action: 'delete', name: d })) { closeSheet(); await loadExtra(); }
+}
+
+// ── notes: folders, keywords ────────────────────────────────────────────────
+async function newFolderWeb() {
+  const p = (prompt('New folder (use / for a subfolder, e.g. Uni/Maths)') || '').trim().replace(/^\/+|\/+$/g, '');
+  if (!p) return;
+  if (await _post('/api/notes/folder', { action: 'create', path: p })) {
+    settings.extraFolders = [...new Set([...(settings.extraFolders || []), p])];
+    notesOpenFolders.add(p); drawNotesList();
+  }
+}
+function openFolder(ev, f) {
+  ev.stopPropagation();
+  openSheet('Folder', `
+    ${_inp('fd-name', 'Name', f.split('/').pop())}
+    <div class="small muted" style="margin:-6px 0 12px">${esc(f)}</div>
+    <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="folderAction('rename', ${esc(JSON.stringify(f))})">Rename</button>
+    <button class="btn" style="width:100%;color:var(--warn)" onclick="folderAction('delete', ${esc(JSON.stringify(f))})">Delete folder</button>
+    <div class="small muted" style="margin-top:8px">Deleting a folder keeps its notes; they move out of it.</div>`);
+}
+async function folderAction(action, f) {
+  if (action === 'delete' && !confirm(`Delete folder "${f}"? Its notes are kept.`)) return;
+  const r = await _post('/api/notes/folder', { action, path: f, name: _val('fd-name') });
+  if (!r) return;
+  closeSheet();
+  const fresh = await fetchJSON('/api/all').catch(() => null);
+  if (fresh) settings = fresh.settings || settings;
+  renderNotes();
+}
+let kwAll = null;
+async function openNoteKeywords() {
+  const n = noteCur;
+  if (!n || !n.id) return;
+  try { kwAll = await fetchJSON('/data/keywords.json'); } catch { kwAll = []; }
+  drawNoteKeywords();
+}
+function drawNoteKeywords() {
+  const n = noteCur;
+  const mine = kwAll.filter(k => k.noteId === n.id).sort((a, b) => (a.created || '').localeCompare(b.created || ''));
+  const decks = [...new Set([...(X.flashcard_decks || []), ...(X.flashcards || []).map(c => c.deck).filter(Boolean)])].sort();
+  openSheet('Keywords', `
+    <div class="small muted" style="margin-bottom:10px">A keyword with a definition becomes a flashcard.</div>
+    ${mine.length ? mine.map(k => `<div class="card tap" onclick="openKeyword(${esc(JSON.stringify(k.id))})">
+      <div style="font-size:15px">${esc(k.word)}</div>
+      <div class="small ${k.definition ? '' : 'muted'}">${esc(k.definition || 'No definition yet')}</div>
+      ${k.deck ? `<div class="small muted">${esc(k.deck)}</div>` : ''}</div>`).join('') : '<div class="small muted" style="margin-bottom:10px">None in this note yet.</div>'}
+    <button class="btn fill" style="width:100%" onclick="openKeyword(null)">+ Add keyword</button>
+    <datalist id="kw-decks">${decks.map(d => `<option value="${esc(d)}">`).join('')}</datalist>`);
+}
+function openKeyword(id) {
+  const k = kwAll.find(x => x.id === id) || {};
+  openSheet(id ? k.word : 'New keyword', `
+    ${_inp('kw-word', 'Word', k.word || '')}
+    <label class="small muted">Definition</label>
+    <textarea class="inp" id="kw-def" rows="3" style="width:100%;margin:4px 0 12px">${esc(k.definition || '')}</textarea>
+    ${_inp('kw-front', 'Card question (optional, default is the word)', k.front || '')}
+    ${_inp('kw-deck', 'Deck', k.deck || '', 'text', 'list="kw-decks"')}
+    <datalist id="kw-decks">${[...new Set([...(X.flashcard_decks || [])])].map(d => `<option value="${esc(d)}">`).join('')}</datalist>
+    <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveKeyword(${esc(JSON.stringify(id || ''))})">Save</button>
+    <button class="btn" style="width:100%;margin-bottom:10px" onclick="drawNoteKeywords()">Back</button>
+    ${id ? `<button class="btn" style="width:100%;color:var(--warn)" onclick="deleteKeywordWeb(${esc(JSON.stringify(id))})">Remove keyword</button>` : ''}`);
+}
+async function saveKeyword(id) {
+  const old = kwAll.find(x => x.id === id) || {};
+  const word = _val('kw-word');
+  if (!word) { alert('Enter the word.'); return; }
+  const k = { ...old, word, definition: _val('kw-def'), front: _val('kw-front'), deck: _val('kw-deck'),
+    noteId: noteCur.id, noteTitle: noteCur.title || old.noteTitle };
+  if (id) k.id = id;
+  const r = await _post('/api/keyword/save', { keyword: k });
+  if (!r) return;
+  kwAll = [...kwAll.filter(x => x.id !== r.keyword.id), r.keyword];
+  if (noteKeywords) noteKeywords[word.toLowerCase()] = k.definition || '';
+  loadExtra();
+  drawNoteKeywords();
+}
+async function deleteKeywordWeb(id) {
+  if (!confirm('Remove this keyword (and its flashcard)?')) return;
+  if (await _post('/api/keyword/delete', { id })) { kwAll = kwAll.filter(x => x.id !== id); loadExtra(); drawNoteKeywords(); }
+}
+
+// ── new event: repeat, note, deadline ───────────────────────────────────────
+function evFormKind() {
+  const dl = document.getElementById('ev-deadline').checked;
+  document.getElementById('ev-end-wrap').style.display = dl ? 'none' : '';
+  document.getElementById('ev-task-wrap').style.display = dl ? '' : 'none';
+  document.getElementById('ev-custom').style.display = _val('ev-repeat') === 'custom' ? '' : 'none';
 }
 
 // ── actions ───────────────────────────────────────────────────────────────────

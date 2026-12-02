@@ -268,3 +268,15 @@ Known loose ends:
   slot to add an event there, tap a day header for its day view, swipe left/right to move, + button bottom right.
   Month: filled pills, 3 per day then "+N". Events added on the phone store their colour as an ARGB int (a
   "#rrggbb" string would make the Mac's `LocalEvent.fromJson` fail).
+- Phone parity (2 Dec), everything on the Mac except Liyals, Anki import and Mac-only settings:
+  habit Edit (name, emoji, goal, unit; goal history like `changeGoal`) and Delete (`/api/habit/edit|delete`);
+  Goals card on the Habits tab (`goals.json`, `/api/goals/save|delete`); task tags in the task sheet with a tag
+  filter above the list (`/api/task/tags`, also adds to settings.taskTags); paycheck edit (tap a row,
+  `/api/paycheck/edit`) and CeX hourly rate (`/api/settings/set`); Bury in study (`/api/flashcards/bury`) and deck
+  New / Rename / Delete (`/api/decks`, cards, keywords and folder links follow like renameDeck/deleteDeck); notes
+  New folder and per-folder Rename / Delete (`/api/notes/folder`, rewrites the affected notes and pushes each),
+  Keywords per note with definition / question / deck (`/api/keyword/save|delete`, keeps the kw_<id> flashcard in
+  step like setDefinition); New event with Repeat (presets + custom every N days/weeks/months and weekdays), Note,
+  and Deadline (red, all-day without a time, optional task via "Add it to my tasks too").
+  Watch for id clashes: the always-present New Event modal and Money's add-paycheck form use ev-* and pc-* ids,
+  so sheets use es-*, pe-* etc.

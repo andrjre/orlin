@@ -311,12 +311,25 @@ def _add_habit(name: str, emoji: str, goal: float, unit: str) -> None:
     _sync_file_to_mac('habits.json')
 
 
-def _add_event(title: str, start: str, end: str = '', color='') -> dict:
+def _add_event(title: str, start: str, end: str = '', color='', extra=None) -> dict:
     """New Orlin event. Colour is stored as an ARGB int, like the Mac app
     (LocalEvent.fromJson reads it as int; a "#rrggbb" string would break it)."""
     ev: dict = {'id': str(int(_time.time() * 1000)), 'title': title, 'start': start}
     if end:
         ev['end'] = end
+    extra = extra or {}
+    if (extra.get('note') or '').strip():
+        ev['note'] = extra['note'].strip()
+    if extra.get('isDeadline'):
+        ev['isDeadline'] = True
+    rep = extra.get('repeat') or ''
+    if rep in ('daily', 'weekdays', 'weekly', 'monthly', 'custom'):
+        ev['repeat'] = rep
+        if rep == 'custom':
+            ev['every'] = max(1, int(extra.get('every') or 1))
+            ev['unit'] = extra.get('unit') if extra.get('unit') in ('day', 'week', 'month') else 'week'
+            wd = sorted({int(x) for x in (extra.get('weekdays') or []) if 1 <= int(x) <= 7})
+            if wd and ev['unit'] == 'week': ev['weekdays'] = wd
     if isinstance(color, str) and _re.match(r'^#?[0-9a-fA-F]{6}$', color):
         ev['color'] = 0xFF000000 | int(color.lstrip('#'), 16)
     elif isinstance(color, int):
@@ -779,8 +792,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._err(400, 'title and start required')
                 return
             try:
-                _add_event(title, start, end, color)
-                self._json({'ok': True})
+                ev = _add_event(title, start, end, color, body)
+                if body.get('isDeadline') and body.get('addTask'):
+                    # "Add it to my tasks too": a task whose deadline is this event
+                    # (AppState.addDeadlineWithTask).
+                    tid = 't' + str(int(_time.time() * 1e6))
+                    task = {'id': tid, 'title': title, 'created': datetime.now(timezone.utc).strftime('%Y-%m-%d'),
+                            'deadline': start, 'deadlineEventId': ev['id']}
+                    _update_json('tasks.json', [], lambda ts: ts + [task])
+                self._json({'ok': True, 'event': ev})
             except Exception as e:
                 self._err(500, str(e))
 
@@ -1169,6 +1189,242 @@ class Handler(BaseHTTPRequestHandler):
                         self._err(503, 'The Mac is not reachable, so the note was not deleted. Try again when it is awake.'); return
                 (DATA_DIR / 'notes' / f'{nid}.md').unlink(missing_ok=True)
                 self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/habit/edit':
+            # Same rules as AppState.editHabit: a goal/unit change applies from
+            # today; older days keep theirs through `history` (Habit.changeGoal).
+            old = body.get('name') or ''
+            new = (body.get('newName') or old).strip()
+            today = body.get('today') or ''
+            if not old or not new or not _re.match(r'^\d{4}-\d{2}-\d{2}$', today):
+                self._err(400, 'name and today required'); return
+            try:
+                def fn(habits):
+                    h = next((x for x in habits if x.get('name') == old), None)
+                    if h is None: raise ValueError('habit not found')
+                    if new != old and any(x.get('name') == new for x in habits):
+                        raise ValueError(f'There is already a habit called "{new}".')
+                    if 'emoji' in body: h['emoji'] = (body.get('emoji') or '').strip()
+                    goal = body.get('goal')
+                    if goal not in (None, '') and float(goal) > 0:
+                        goal = float(goal)
+                        unit = (body.get('unit') if body.get('unit') is not None else h.get('unit') or '').strip()
+                        if unit.lower() in ('mins', 'minute', 'minutes'): unit = 'min'
+                        if unit != (h.get('unit') or '') or goal != h.get('goal'):
+                            hist = h.get('history') or []
+                            changed_on = hist[-1]['until'] if hist else None
+                            if changed_on is None or changed_on < today:
+                                hist.append({'until': today, 'unit': h.get('unit') or '', 'goal': h.get('goal')})
+                            h['unit'] = unit; h['goal'] = goal
+                            if hist and hist[-1]['until'] == today and hist[-1]['unit'] == unit and hist[-1]['goal'] == goal:
+                                hist.pop()
+                            if hist: h['history'] = hist
+                            else: h.pop('history', None)
+                    h['name'] = new
+                    return habits
+                _update_json('habits.json', [], fn)
+                if new != old:
+                    def sfn(st):
+                        for k in ('pinned', 'archived'):
+                            st[k] = [new if x == old else x for x in (st.get(k) or [])]
+                        return st
+                    _update_json('settings.json', {}, sfn)
+                    _update_json('habit_order.json', [], lambda o: [new if x == old else x for x in o])
+                self._json({'ok': True})
+            except ValueError as e:
+                self._err(400, str(e))
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/habit/delete':
+            name = body.get('name') or ''
+            try:
+                _update_json('habits.json', [], lambda hs: [h for h in hs if h.get('name') != name])
+                def sfn(st):
+                    for k in ('pinned', 'archived'):
+                        st[k] = [x for x in (st.get(k) or []) if x != name]
+                    return st
+                _update_json('settings.json', {}, sfn)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path in ('/api/goals/save', '/api/goals/delete', '/api/paycheck/edit'):
+            # Upsert / remove one item by id in a list file.
+            rel = 'paychecks.json' if 'paycheck' in path else 'goals.json'
+            item = body.get('item') or {}
+            iid = item.get('id') if 'save' in path or 'edit' in path else body.get('id')
+            if not iid:
+                self._err(400, 'id required'); return
+            try:
+                def fn(lst):
+                    if path.endswith('delete'):
+                        return [x for x in lst if x.get('id') != iid]
+                    out = [item if x.get('id') == iid else x for x in lst]
+                    if not any(x.get('id') == iid for x in lst): out.append(item)
+                    if rel == 'paychecks.json': out.sort(key=lambda p: p.get('date', ''), reverse=True)
+                    return out
+                _update_json(rel, [], fn)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/settings/set':
+            key = body.get('key'); val = body.get('value')
+            if key not in ('cexHourlyRate', 'calendars'):
+                self._err(400, 'key not allowed'); return
+            try:
+                def fn(st):
+                    st[key] = float(val or 0) if key == 'cexHourlyRate' else list(val or [])
+                    return st
+                st = _update_json('settings.json', {}, fn)
+                self._json({'ok': True, 'settings': st})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/task/tags':
+            tid = body.get('id') or ''
+            tags = sorted({str(t).strip().lower() for t in (body.get('tags') or []) if str(t).strip()})
+            try:
+                def fn(tasks):
+                    for t in tasks:
+                        if t.get('id') == tid:
+                            if tags: t['tags'] = tags
+                            else: t.pop('tags', None)
+                    return tasks
+                _update_json('tasks.json', [], fn)
+                if tags:
+                    def sfn(st):
+                        st['taskTags'] = sorted(set(st.get('taskTags') or []) | set(tags))
+                        return st
+                    _update_json('settings.json', {}, sfn)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/flashcards/bury':
+            cid = body.get('id') or ''; today = body.get('today') or ''
+            if not _re.match(r'^\d{4}-\d{2}-\d{2}$', today):
+                self._err(400, 'today required'); return
+            try:
+                def fn(cards):
+                    for c in cards:
+                        if c.get('id') == cid: c['buriedUntil'] = today + 'T00:00:00.000Z'
+                    return cards
+                _update_json('flashcards.json', [], fn)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/decks':
+            # create / rename / delete a deck, like AppState.createDeck etc.
+            action = body.get('action'); name = (body.get('name') or '').strip(); to = (body.get('to') or '').strip()
+            if action not in ('create', 'rename', 'delete') or not name or (action == 'rename' and not to):
+                self._err(400, 'action and name required'); return
+            try:
+                def dfn(ds):
+                    ds = [d for d in ds if d != name] if action != 'create' else ds
+                    if action == 'create' and name not in ds: ds.append(name)
+                    if action == 'rename' and to not in ds: ds.append(to)
+                    return sorted(ds)
+                _update_json('flashcard_decks.json', [], dfn)
+                if action != 'create':
+                    nv = to if action == 'rename' else ''
+                    def cfn(items):
+                        for c in items:
+                            if c.get('deck') == name:
+                                if nv: c['deck'] = nv
+                                else: c.pop('deck', None)
+                        return items
+                    _update_json('flashcards.json', [], cfn)
+                    _update_json('keywords.json', [], cfn)
+                    def sfn(st):
+                        fd = st.get('folderDecks') or {}
+                        st['folderDecks'] = {f: (nv if d == name else d) for f, d in fd.items() if nv or d != name}
+                        return st
+                    _update_json('settings.json', {}, sfn)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/notes/folder':
+            # create / rename / delete a notes folder (AppState.createFolder,
+            # renameFolder, deleteFolder). Deleting moves its notes to no folder.
+            action = body.get('action'); fpath = (body.get('path') or '').strip().strip('/')
+            name = (body.get('name') or '').strip()
+            if action not in ('create', 'rename', 'delete') or not fpath:
+                self._err(400, 'action and path required'); return
+            if action == 'rename' and (not name or '/' in name):
+                self._err(400, 'A folder name can\'t be empty or contain "/".'); return
+            try:
+                if action == 'create':
+                    def cfn(st):
+                        ef = st.get('extraFolders') or []
+                        if fpath not in ef: ef.append(fpath)
+                        st['extraFolders'] = ef
+                        return st
+                    _update_json('settings.json', {}, cfn)
+                    self._json({'ok': True}); return
+                i = fpath.rfind('/')
+                newp = (fpath[:i + 1] + name) if action == 'rename' else ''
+                def move(f):
+                    if f == fpath: return newp
+                    if f.startswith(fpath + '/'): return (newp + f[len(fpath):]) if newp else ''
+                    return f
+                inside = lambda f: f == fpath or f.startswith(fpath + '/')
+                def sfn(st):
+                    ef = st.get('extraFolders') or []
+                    st['extraFolders'] = [move(f) for f in ef if newp or not inside(f)]
+                    fd = st.get('folderDecks') or {}
+                    st['folderDecks'] = {move(f): d for f, d in fd.items() if newp or not inside(f)}
+                    return st
+                _update_json('settings.json', {}, sfn)
+                moved = 0
+                for n in _list_notes():
+                    if inside(n.get('folder') or ''):
+                        _pull_file(f"notes/{n['id']}.md")
+                        full = _parse_note(n['id'], (DATA_DIR / 'notes' / f"{n['id']}.md").read_text())
+                        full['folder'] = move(full.get('folder') or '')
+                        full['modified'] = _now_iso()
+                        _atomic_write(DATA_DIR / 'notes' / f"{n['id']}.md", _note_text(full))
+                        _sync_file_to_mac(f"notes/{n['id']}.md")
+                        moved += 1
+                self._json({'ok': True, 'moved': moved})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path in ('/api/keyword/save', '/api/keyword/delete'):
+            # Keywords in notes. A keyword with a definition is also a flashcard
+            # (id kw_<id>), kept in step like AppState.setDefinition.
+            k = body.get('keyword') or {}
+            kid = k.get('id') if path.endswith('save') else body.get('id')
+            if path.endswith('save') and not (k.get('word') or '').strip():
+                self._err(400, 'word required'); return
+            try:
+                import random
+                if path.endswith('save') and not kid:
+                    kid = str(int(_time.time() * 1e6)); k['id'] = kid
+                    k.setdefault('created', _now_iso())
+                def kfn(kws):
+                    if path.endswith('delete'): return [x for x in kws if x.get('id') != kid]
+                    k['word'] = k['word'].strip()
+                    for key in ('definition', 'deck', 'front', 'context', 'noteId', 'noteTitle'):
+                        if not (k.get(key) or '').strip(): k.pop(key, None)
+                    old = next((x for x in kws if x.get('id') == kid), None)
+                    if old: k.setdefault('created', old.get('created') or _now_iso())
+                    return [x for x in kws if x.get('id') != kid] + [k]
+                _update_json('keywords.json', [], kfn)
+                cid = 'kw_' + kid
+                def cfn(cards):
+                    if path.endswith('delete') or not k.get('definition'):
+                        return [c for c in cards if c.get('id') != cid]
+                    front = k.get('front') or k['word']
+                    for c in cards:
+                        if c.get('id') == cid:
+                            c['front'] = front; c['back'] = k['definition']
+                            if k.get('deck'): c['deck'] = k['deck']
+                            else: c.pop('deck', None)
+                            return cards
+                    c = {'id': cid, 'front': front, 'back': k['definition'], 'source': 'keyword',
+                         'created': _now_iso(), 'interval': 0, 'easeFactor': 2.5, 'lapses': 0, 'reviews': 0}
+                    if k.get('deck'): c['deck'] = k['deck']
+                    if k.get('noteTitle'): c['tags'] = ['note:' + k['noteTitle']]
+                    return cards + [c]
+                _update_json('flashcards.json', [], cfn)
+                self._json({'ok': True, 'keyword': k})
             except Exception as e:
                 self._err(500, str(e))
         elif path == '/api/settings/list':
