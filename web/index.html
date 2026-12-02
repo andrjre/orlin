@@ -257,6 +257,63 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
 .dv-c { font-size: 11px; color: var(--muted); margin-top: 2px; }
 .dv-now { position: absolute; left: -6px; right: 0; border-top: 2px solid var(--warn); }
 .dv-now::before { content: ''; position: absolute; left: -4px; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+/* ── calendar, Google-style (2 Dec) ── */
+.cal-top { display: flex; align-items: center; gap: 6px; padding: 0 6px; margin-bottom: 10px; }
+.cal-title { flex: 1; font-size: 20px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-arrow { background: none; border: none; color: var(--text); font-size: 24px; line-height: 1; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; }
+.cal-arrow:active { background: var(--panelHi, #181B1F); }
+.cal-today { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 18px; font-size: 13px; padding: 6px 14px; cursor: pointer; }
+.cal-seg { display: flex; gap: 2px; margin: 0 6px 8px; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.cal-seg .cal-pill { flex: 1; border: none; border-radius: 7px; font-size: 13px; padding: 6px 0; color: var(--muted); }
+.cal-seg .cal-pill.active { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--text); font-weight: 600; }
+.cal-fab { position: fixed; right: 18px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 30;
+  width: 54px; height: 54px; border-radius: 16px; border: none; background: var(--accent); color: var(--bg);
+  font-size: 30px; line-height: 1; box-shadow: 0 6px 18px #000a; cursor: pointer; }
+#sec-calendar:not(.tab-on) .cal-fab { display: none; }
+
+.tg { margin: 0 2px 90px; }
+.tg-head, .tg-allday { display: flex; }
+.cal-stick { position: sticky; top: 0; z-index: 6; background: var(--bg); padding-top: 6px; }
+.tg-head { position: sticky; top: var(--cal-stick, 0px); z-index: 5; background: var(--bg); padding: 2px 0 6px; border-bottom: 1px solid var(--line); }
+.tg-gut { width: 42px; flex-shrink: 0; position: relative; }
+.tg-hd { flex: 1; min-width: 0; text-align: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.tg-head.one .tg-hd { flex: 0 0 auto; padding-left: 4px; }
+.tg-dl { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: 0.3px; }
+.tg-dn { font-size: 18px; color: var(--text); width: 34px; height: 34px; line-height: 34px; border-radius: 50%; margin: 1px auto 0; text-align: center; }
+.tg-hd.today .tg-dl { color: var(--accent); }
+.tg-hd.today .tg-dn { background: var(--accent); color: var(--bg); font-weight: 600; }
+.tg-allday { padding: 3px 0; border-bottom: 1px solid var(--line); background: var(--bg); }
+.tg-adcol { flex: 1; min-width: 0; padding: 0 1px; }
+.tg-ad { font-size: 11px; font-weight: 600; color: #0B0D10; border-radius: 4px; padding: 2px 4px; margin-bottom: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.tg-body { display: flex; position: relative; }
+.tg-body > .tg-gut span { position: absolute; right: 6px; transform: translateY(-50%); font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tg-cols { flex: 1; display: flex; position: relative; border-left: 1px solid var(--line); }
+.tg-line { position: absolute; left: -5px; right: 0; border-top: 1px solid var(--line); pointer-events: none; }
+.tg-col { flex: 1; min-width: 0; position: relative; border-right: 1px solid var(--line); -webkit-tap-highlight-color: transparent; }
+.tg-col:last-child { border-right: none; }
+.tg-ev { position: absolute; z-index: 1; border-radius: 6px; padding: 3px 6px; overflow: hidden; color: #0B0D10; cursor: pointer;
+  line-height: 1.2; box-shadow: 0 0 0 1px var(--bg); }
+.tg-t { font-size: 13px; font-weight: 600; overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
+.tg-sub { font-size: 11.5px; font-weight: 400; opacity: 0.85; margin-top: 1px; overflow-wrap: anywhere; }
+.tg-ev.narrow { padding: 2px 3px; border-radius: 4px; }
+.tg-ev.narrow .tg-t { font-size: 10px; letter-spacing: -0.1px; }
+.tg-ev.narrow .tg-sub { font-size: 9px; }
+.tg-now { position: absolute; left: 0; right: 0; z-index: 3; border-top: 2px solid var(--warn); pointer-events: none; }
+.tg-now::before { content: ''; position: absolute; left: -6px; top: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--warn); }
+
+.mo { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 0 2px 90px; }
+.mo-h { text-align: center; font-size: 11px; font-weight: 600; color: var(--muted); padding: 4px 0 6px; border-bottom: 1px solid var(--line); }
+.mo-c { min-width: 0; min-height: max(84px, calc((100dvh - 330px) / 6)); padding: 3px 1px; overflow: hidden; cursor: pointer;
+  border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); -webkit-tap-highlight-color: transparent; }
+.mo-c:nth-child(7n) { border-right: none; }
+.mo-n { font-size: 12px; color: var(--text); width: 22px; height: 22px; line-height: 22px; border-radius: 50%; margin: 0 auto 2px; text-align: center; }
+.mo-c.other .mo-n { opacity: 0.35; }
+.mo-c.today .mo-n { background: var(--accent); color: var(--bg); font-weight: 700; }
+.mo-ev { font-size: 9.5px; font-weight: 600; color: #0B0D10; border-radius: 3px; padding: 1px 3px; margin-bottom: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.mo-more { font-size: 9.5px; color: var(--muted); padding-left: 3px; }
+
 .photo-btn { position: relative; overflow: hidden; display: inline-block; }
 .photo-btn input { position: absolute; inset: 0; opacity: 0; font-size: 0; cursor: pointer; }
 
@@ -1027,22 +1084,21 @@ body.modal-open { overflow: hidden; }
   </section>
 
   <section class="section" id="sec-calendar">
-    <div class="cal-nav-row">
-      <button class="cal-nav-btn" onclick="navCal(-1)">‹</button>
-      <span id="cal-label" class="cal-label grow">—</span>
-      <button class="cal-nav-btn" onclick="navCal(1)">›</button>
-      <button class="cal-pill" onclick="navToday()">Today</button>
+    <div class="cal-stick">
+    <div class="cal-top">
+      <span id="cal-label" class="cal-title">—</span>
+      <button class="cal-arrow" onclick="navCal(-1)" aria-label="Previous">‹</button>
+      <button class="cal-today" onclick="navToday()">Today</button>
+      <button class="cal-arrow" onclick="navCal(1)" aria-label="Next">›</button>
     </div>
-    <div class="cal-nav-row">
-      <div class="cal-views">
-        <button class="cal-pill" id="btn-day" onclick="switchView('day')">Day</button>
-        <button class="cal-pill active" id="btn-week" onclick="switchView('week')">Week</button>
-        <button class="cal-pill" id="btn-month" onclick="switchView('month')">Month</button>
-      </div>
-      <div class="cal-spacer"></div>
-      <button class="cal-pill" onclick="showAddEvent()">+ Event</button>
+    <div class="cal-seg">
+      <button class="cal-pill" id="btn-day" onclick="switchView('day')">Day</button>
+      <button class="cal-pill active" id="btn-week" onclick="switchView('week')">Week</button>
+      <button class="cal-pill" id="btn-month" onclick="switchView('month')">Month</button>
+    </div>
     </div>
     <div id="cal-container"></div>
+    <button class="cal-fab" onclick="showAddEvent()" aria-label="New event">+</button>
   </section>
 
   <section class="section" id="sec-notes">
@@ -1146,6 +1202,7 @@ function showTab(name) {
   document.querySelectorAll('#tab-bar button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   try { localStorage.setItem('orlin_tab', name); } catch (_) {}
   document.getElementById('scroll').scrollTop = 0;
+  if (name === 'calendar' && typeof renderCalendar === 'function') { calJump = true; renderCalendar(); }
 }
 document.addEventListener('DOMContentLoaded', () => {
   let t = 'today';
@@ -1728,30 +1785,31 @@ function dropFromStudy(id) {
 }
 const studyRight = () => `<button class="nv-btn" onclick="if(study&&study.idx<study.queue.length)openCardEditor(study.queue[study.idx].id,'','study')">Edit</button>`;
 
-// ══ Calendar: day view, and room for longer titles ═══════════════════════════
+// ══ Calendar: Google-style time grid (day / week) and month (2 Dec) ══════════
 let dayOffset = 0;
+let calJump = true;   // scroll to the working day / now on the next render
 function dayDate() { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + dayOffset); return d; }
 function openCalDay(key) {
   const [y, m, d] = key.split('-').map(Number);
   const t = new Date(); t.setHours(0, 0, 0, 0);
   dayOffset = Math.round((new Date(y, m - 1, d) - t) / 864e5);
+  calJump = true;
   switchView('day');
 }
-function renderDay() {
-  const d = dayDate();
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const dn = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-  document.getElementById('cal-label').textContent = `${dn[d.getDay()].slice(0, 3)} ${d.getDate()} ${MON3[d.getMonth()]}`;
-  const key = dateKey(d);
-  const evs = events.filter(e => eventDay(e) === key);
-  const allDay = evs.filter(e => e.allDay);
-  const timed = evs.filter(e => !e.allDay).map(e => {
-    const s = e.start.getHours() + e.start.getMinutes() / 60;
-    let en = e.end ? (e.end.getHours() + e.end.getMinutes() / 60) : s + 0.5;
+const CAL_PX = 52;   // px per hour
+const _DN3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const _MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function _evFill(ev) { return `background:color-mix(in srgb, ${eventColor(ev)} 72%, #C9D2DB);`; }
+const _evClick = ev => `event.stopPropagation();openEvent(${esc(JSON.stringify(ev.uid))})`;
+
+// Timed events of one day, with side-by-side lanes where they overlap.
+function layoutTimed(evs, key) {
+  const timed = evs.map(e => {
+    let s = e.start.getHours() + e.start.getMinutes() / 60;
+    let en = e.end ? e.end.getHours() + e.end.getMinutes() / 60 : s + 0.5;
     if (e.end && dateKey(e.end) !== key) en = 24;
-    return { e, s, en: Math.max(en, s + 0.4) };
+    return { e, s, en: Math.max(en, s + 0.35) };
   }).sort((a, b) => a.s - b.s || b.en - a.en);
-  // Side-by-side lanes for overlapping events.
   const lanesEnd = [];
   let cluster = [], clusterEnd = -1;
   const flush = () => { const n = Math.max(...cluster.map(x => x.lane)) + 1; cluster.forEach(x => x.lanes = n); cluster = []; };
@@ -1762,34 +1820,131 @@ function renderDay() {
     x.lane = lane; cluster.push(x); clusterEnd = Math.max(clusterEnd, x.en);
   }
   if (cluster.length) flush();
-  const startH = Math.max(0, Math.min(7, ...timed.map(x => Math.floor(x.s))));
-  const endH = Math.min(24, Math.max(23, ...timed.map(x => Math.ceil(x.en))));
-  const PX = 60;
-  let grid = '';
-  for (let h = startH; h < endH; h++) grid += `<div class="dv-hour" style="top:${(h - startH) * PX}px"><span>${pad(h)}:00</span></div>`;
-  for (const x of timed) {
-    const top = (x.s - startH) * PX, height = Math.max(26, (x.en - x.s) * PX - 2);
-    const w = 100 / x.lanes;
-    const end = x.e.end ? fmtTime(x.e.end) : '';
-    grid += `<div class="dv-ev" onclick="openEvent(${esc(JSON.stringify(x.e.uid))})" style=""top:${top}px;height:${height}px;left:calc(${x.lane * w}% + 1px);width:calc(${w}% - 3px);border-left-color:${eventColor(x.e)}">
-      <div class="dv-t">${fmtTime(x.e.start)}${end ? '–' + end : ''}</div><div class="dv-n">${esc(x.e.title)}</div>
-      ${x.e.calendarName && height > 60 ? `<div class="dv-c">${esc(x.e.calendarName)}</div>` : ''}</div>`;
+  return timed;
+}
+
+function renderTimeGrid(days) {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const one = days.length === 1;
+  const isToday = d => d.getTime() === today.getTime();
+  let head = `<div class="tg-head${one ? ' one' : ''}"><div class="tg-gut"></div>`;
+  for (const d of days) {
+    head += `<div class="tg-hd${isToday(d) ? ' today' : ''}" onclick="openCalDay('${dateKey(d)}')">
+      <div class="tg-dl">${one ? _DN3[d.getDay()] : _DN3[d.getDay()][0]}</div><div class="tg-dn">${d.getDate()}</div></div>`;
   }
-  if (d.getTime() === today.getTime()) {
-    const n = new Date(), h = n.getHours() + n.getMinutes() / 60;
-    if (h >= startH && h <= endH) grid += `<div class="dv-now" style="top:${(h - startH) * PX}px"></div>`;
+  head += '</div>';
+  const alls = days.map(d => events.filter(e => e.allDay && eventDay(e) === dateKey(d)));
+  if (alls.some(a => a.length)) {
+    head += `<div class="tg-allday"><div class="tg-gut"></div>${alls.map(a => `<div class="tg-adcol">${a.map(e =>
+      `<div class="tg-ad" style="${_evFill(e)}" onclick="${_evClick(e)}">${esc(e.title)}</div>`).join('')}</div>`).join('')}</div>`;
   }
-  document.getElementById('cal-container').innerHTML = `
-    ${allDay.length ? `<div class="dv-allday">${allDay.map(e => `<div class="cal-chip big" onclick="openEvent(${esc(JSON.stringify(e.uid))})" style=""border-left-color:${eventColor(e)}"><span class="chip-title">${esc(e.title)}</span></div>`).join('')}</div>` : ''}
-    ${!evs.length ? '<div class="small muted" style="margin:4px 0 10px">Nothing scheduled.</div>' : ''}
-    <div class="dv-grid" style="height:${(endH - startH) * PX}px">${grid}</div>`;
-  if (dayOffset === 0) {
-    const n = new Date(), h = n.getHours() + n.getMinutes() / 60;
+  let body = `<div class="tg-body" style="height:${24 * CAL_PX}px"><div class="tg-gut">`;
+  for (let h = 1; h < 24; h++) body += `<span style="top:${h * CAL_PX}px">${pad(h)}:00</span>`;
+  body += '</div><div class="tg-cols">';
+  for (let h = 1; h < 24; h++) body += `<div class="tg-line" style="top:${h * CAL_PX}px"></div>`;
+  for (const d of days) {
+    const key = dateKey(d);
+    body += `<div class="tg-col" onclick="calSlotTap(event,'${key}')">`;
+    for (const x of layoutTimed(events.filter(e => !e.allDay && eventDay(e) === key), key)) {
+      const e = x.e, top = x.s * CAL_PX, h = Math.max(18, (x.en - x.s) * CAL_PX - 2), w = 100 / x.lanes;
+      const end = e.end ? fmtTime(e.end) : '';
+      const short = h < 36;
+      const sub = one
+        ? `${fmtTime(e.start)}${end ? ' – ' + end : ''}${e.location ? '<br>' + esc(e.location) : ''}`
+        : esc(e.location || '');
+      body += `<div class="tg-ev${one ? '' : ' narrow'}" style="top:${top}px;height:${h}px;left:calc(${x.lane * w}% + 1px);width:calc(${w}% - 2px);${_evFill(e)}" onclick="${_evClick(e)}">
+        <div class="tg-t">${esc(e.title)}${short && one ? `<span class="tg-sub">, ${fmtTime(e.start)}</span>` : ''}</div>
+        ${!short && sub ? `<div class="tg-sub">${sub}</div>` : ''}</div>`;
+    }
+    if (isToday(d)) {
+      const n = new Date();
+      body += `<div class="tg-now" style="top:${(n.getHours() + n.getMinutes() / 60) * CAL_PX}px"></div>`;
+    }
+    body += '</div>';
+  }
+  body += '</div></div>';
+  document.getElementById('cal-container').innerHTML = `<div class="tg">${head}${body}</div>`;
+  const stick = document.querySelector('.cal-stick');
+  document.documentElement.style.setProperty('--cal-stick', (stick ? stick.offsetHeight : 0) + 'px');
+
+  // Scroll to the start of the day's events (or an hour before now on today).
+  if (calJump) {
+    calJump = false;
     const sc = document.getElementById('scroll');
-    const g = document.querySelector('.dv-grid');
-    if (g && sc && h > startH + 2) sc.scrollTop = Math.max(0, g.offsetTop + (h - startH - 2) * PX - 80);
+    const bodyEl = document.querySelector('.tg-body'), headEl = document.querySelector('.tg-head');
+    const n = new Date();
+    const firsts = days.flatMap(d => events.filter(e => !e.allDay && eventDay(e) === dateKey(d)).map(e => e.start.getHours()));
+    let hour = Math.min(8, ...firsts);
+    if (days.some(isToday)) hour = Math.max(0, Math.min(hour, n.getHours() - 1.5));
+    if (sc && bodyEl) sc.scrollTop += bodyEl.getBoundingClientRect().top - sc.getBoundingClientRect().top - (headEl?.offsetHeight || 0) - (stick ? stick.offsetHeight : 0) + hour * CAL_PX - 8;
   }
 }
+
+// Tap an empty slot: new event there, an hour long.
+function calSlotTap(ev, key) {
+  const r = ev.currentTarget.getBoundingClientRect();
+  const h = Math.max(0, Math.min(23.5, Math.floor((ev.clientY - r.top) / CAL_PX * 2) / 2));
+  showAddEvent();
+  const hm = x => `${pad(Math.floor(x))}:${x % 1 ? '30' : '00'}`;
+  document.getElementById('ev-date').value = key;
+  document.getElementById('ev-start').value = hm(h);
+  document.getElementById('ev-end').value = hm(Math.min(23.5, h + 1));
+}
+
+function renderDay() {
+  const d = dayDate();
+  document.getElementById('cal-label').textContent = `${_DN3[d.getDay()]} ${d.getDate()} ${_MONTHS[d.getMonth()].slice(0, 3)}`;
+  renderTimeGrid([d]);
+}
+
+function renderWeek() {
+  const mon = weekMon(weekOffset);
+  const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(mon); d.setDate(d.getDate() + i); return d; });
+  const s = days[0], e = days[6];
+  document.getElementById('cal-label').textContent = s.getMonth() === e.getMonth()
+    ? `${_MONTHS[s.getMonth()]} ${s.getFullYear()}`
+    : `${_MONTHS[s.getMonth()].slice(0, 3)} – ${_MONTHS[e.getMonth()].slice(0, 3)} ${e.getFullYear()}`;
+  renderTimeGrid(days);
+}
+
+function renderMonth() {
+  const now = new Date();
+  const target = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+  document.getElementById('cal-label').textContent = `${_MONTHS[target.getMonth()]} ${target.getFullYear()}`;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0);
+  const firstDow = target.getDay();
+  const cur = new Date(target); cur.setDate(cur.getDate() + (firstDow === 0 ? -6 : 1 - firstDow));
+  let html = '<div class="mo">' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(n => `<div class="mo-h">${n}</div>`).join('');
+  for (let w = 0; w < 6 && cur <= lastDay; w++) {
+    for (let i = 0; i < 7; i++) {
+      const cell = new Date(cur), key = dateKey(cell);
+      const evs = events.filter(ev => eventDay(ev) === key)
+        .sort((a, b) => (a.allDay ? 0 : 1) - (b.allDay ? 0 : 1) || a.start - b.start);
+      html += `<div class="mo-c${cell.getMonth() !== target.getMonth() ? ' other' : ''}${cell.getTime() === today.getTime() ? ' today' : ''}" onclick="openCalDay('${key}')">
+        <div class="mo-n">${cell.getDate()}</div>
+        ${evs.slice(0, 3).map(ev => `<div class="mo-ev" style="${_evFill(ev)}" onclick="${_evClick(ev)}">${esc(ev.title)}</div>`).join('')}
+        ${evs.length > 3 ? `<div class="mo-more">+${evs.length - 3}</div>` : ''}</div>`;
+      cur.setDate(cur.getDate() + 1);
+    }
+  }
+  document.getElementById('cal-container').innerHTML = html + '</div>';
+}
+
+// Swipe left / right to move through days, weeks or months.
+(() => {
+  let sx = null, sy = 0;
+  document.addEventListener('touchstart', e => {
+    sx = e.target.closest && e.target.closest('#cal-container') ? e.touches[0].clientX : null;
+    sy = e.touches[0].clientY;
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (sx == null) return;
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    sx = null;
+    if (Math.abs(dx) > 70 && Math.abs(dy) < 50) navCal(dx < 0 ? 1 : -1);
+  }, { passive: true });
+})();
 
 
 // ══ Tabs that mirror the Mac app: Today, Habits, Exercise, Cards, Money ══════
@@ -3517,13 +3672,15 @@ function switchView(v) {
   document.getElementById('btn-day').classList.toggle('active', v === 'day');
   document.getElementById('btn-week').classList.toggle('active', v === 'week');
   document.getElementById('btn-month').classList.toggle('active', v === 'month');
+  calJump = true;
   renderCalendar();
 }
 function navCal(dir) {
   if (calView === 'day') dayOffset += dir; else if (calView === 'week') weekOffset += dir; else monthOffset += dir;
+  calJump = true;
   renderCalendar();
 }
-function navToday() { dayOffset = 0; weekOffset = 0; monthOffset = 0; renderCalendar(); }
+function navToday() { dayOffset = 0; weekOffset = 0; monthOffset = 0; calJump = true; renderCalendar(); }
 function renderCalendar() { if (calView === 'day') renderDay(); else if (calView === 'week') renderWeek(); else renderMonth(); }
 
 function weekMon(offset) {
@@ -3535,82 +3692,6 @@ function weekMon(offset) {
   return t;
 }
 
-function renderWeek() {
-  const today = new Date(); today.setHours(0,0,0,0);
-  const mon = weekMon(weekOffset);
-  const days = Array.from({length: 7}, (_, i) => { const d = new Date(mon); d.setDate(d.getDate()+i); return d; });
-  const m3 = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  const s = days[0], e = days[6];
-  const label = s.getMonth() === e.getMonth()
-    ? `${s.getDate()}–${e.getDate()} ${m3[s.getMonth()]} ${s.getFullYear()}`
-    : `${s.getDate()} ${m3[s.getMonth()]}–${e.getDate()} ${m3[e.getMonth()]} ${e.getFullYear()}`;
-  document.getElementById('cal-label').textContent = label;
-
-  const dn = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-  let html = '<div class="cal-week-grid">';
-  for (let i = 0; i < 7; i++) {
-    const d = days[i], isTod = d.getTime() === today.getTime();
-    html += `<div class="week-col-head" onclick="openCalDay('${dateKey(d)}')">
-      <div class="week-day-name">${dn[i]}</div>
-      <div class="week-day-num${isTod?' today':''}">${d.getDate()}</div>
-    </div>`;
-  }
-  for (let i = 0; i < 7; i++) {
-    const d = days[i], key = dateKey(d), isTod = d.getTime() === today.getTime();
-    const dayEvs = events.filter(ev => eventDay(ev) === key).sort((a,b) => {
-      if (a.allDay !== b.allDay) return a.allDay ? -1 : 1; return a.start - b.start;
-    });
-    html += `<div class="week-col-body${isTod?' today':''}" onclick="openCalDay('${key}')">`;
-    for (const ev of dayEvs) {
-      const color = eventColor(ev);
-      html += `<div class="cal-chip" onclick="event.stopPropagation();openEvent(${esc(JSON.stringify(ev.uid))})" style="border-left-color:${color}">
-        ${!ev.allDay ? `<span class="chip-time">${fmtTime(ev.start)}</span>` : ''}
-        <span class="chip-title">${esc(ev.title)}</span>
-      </div>`;
-    }
-    html += '</div>';
-  }
-  html += '</div>';
-  document.getElementById('cal-container').innerHTML = html;
-}
-
-function renderMonth() {
-  const months = ['January','February','March','April','May','June',
-                  'July','August','September','October','November','December'];
-  const now = new Date();
-  const target = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
-  document.getElementById('cal-label').textContent = `${months[target.getMonth()]} ${target.getFullYear()}`;
-  const today = new Date(); today.setHours(0,0,0,0);
-  const lastDay = new Date(target.getFullYear(), target.getMonth()+1, 0);
-  const firstDow = target.getDay();
-  const toMon = firstDow === 0 ? -6 : 1 - firstDow;
-  const cur = new Date(target); cur.setDate(cur.getDate() + toMon);
-  const dn = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-  let html = '<div class="cal-month-grid">';
-  for (const n of dn) html += `<div class="month-col-head">${n}</div>`;
-  for (let w = 0; w < 6; w++) {
-    if (new Date(cur) > lastDay) break;
-    for (let d = 0; d < 7; d++) {
-      const cell = new Date(cur);
-      const inMonth = cell.getMonth() === target.getMonth();
-      const isTod = cell.getTime() === today.getTime();
-      const key = dateKey(cell);
-      const dayEvs = events.filter(ev => eventDay(ev) === key);
-      dayEvs.sort((a, b) => (a.allDay ? 0 : 1) - (b.allDay ? 0 : 1) || a.start - b.start);
-      html += `<div class="month-cell${!inMonth?' other':''}${isTod?' today':''}" onclick="openCalDay('${key}')">
-        <div class="month-day-num">${cell.getDate()}</div>`;
-      for (const ev of dayEvs.slice(0, 4))
-        html += `<div class="month-ev" onclick="event.stopPropagation();openEvent(${esc(JSON.stringify(ev.uid))})" style=""border-left-color:${eventColor(ev)}">${esc(ev.title)}</div>`;
-      if (dayEvs.length > 4) html += `<div class="month-more">+${dayEvs.length - 4}</div>`;
-      html += '</div>';
-      cur.setDate(cur.getDate()+1);
-    }
-  }
-  html += '</div>';
-  document.getElementById('cal-container').innerHTML = html;
-}
-
-// ── add event modal ───────────────────────────────────────────────────────────
 function buildColorSwatches() {
   const container = document.getElementById('ev-colors');
   if (!container || container.children.length) return;
@@ -3771,6 +3852,7 @@ function openEvent(uid) {
   const when = ev.allDay ? prettyKey(day) : `${prettyKey(day)} · ${fmtTime(ev.start)}${ev.end ? '–' + fmtTime(ev.end) : ''}`;
   if (!ev.local) {
     openSheet(ev.title, `<div class="card"><div>${esc(when)}</div>
+      ${ev.location ? `<div style="margin-top:6px">${esc(ev.location)}</div>` : ''}
       <div class="small muted" style="margin-top:6px">${esc(ev.calendarName || '')}</div></div>
       <div class="small muted">Google Calendar events are read-only here.</div>`);
     return;
@@ -3783,17 +3865,17 @@ function openEvent(uid) {
   const done = (raw.doneDates || []).includes(day);
   openSheet('Event', `
     <label class="small muted">Title</label>
-    <input class="inp" id="ev-title" value="${esc(raw.title || '')}" style="width:100%;margin:4px 0 12px">
+    <input class="inp" id="es-title" value="${esc(raw.title || '')}" style="width:100%;margin:4px 0 12px">
     <div style="display:flex;gap:8px">
       <div style="flex:1.4;min-width:0"><label class="small muted">${repeats ? 'First day' : 'Day'}</label>
-        <input class="inp" id="ev-date" type="date" value="${dateKey(s)}" style="width:100%;margin:4px 0 12px"></div>
+        <input class="inp" id="es-date" type="date" value="${dateKey(s)}" style="width:100%;margin:4px 0 12px"></div>
       <div style="flex:1;min-width:0"><label class="small muted">Start</label>
-        <input class="inp" id="ev-start" type="time" value="${_hm(s)}" style="width:100%;margin:4px 0 12px"></div>
+        <input class="inp" id="es-start" type="time" value="${_hm(s)}" style="width:100%;margin:4px 0 12px"></div>
       <div style="flex:1;min-width:0"><label class="small muted">End</label>
-        <input class="inp" id="ev-end" type="time" value="${raw.end ? _hm(new Date(raw.end)) : ''}" style="width:100%;margin:4px 0 12px"></div>
+        <input class="inp" id="es-end" type="time" value="${raw.end ? _hm(new Date(raw.end)) : ''}" style="width:100%;margin:4px 0 12px"></div>
     </div>
     <label class="small muted">Note</label>
-    <textarea class="inp" id="ev-note" rows="3" style="width:100%;margin:4px 0 14px">${esc(raw.note || '')}</textarea>
+    <textarea class="inp" id="es-note" rows="3" style="width:100%;margin:4px 0 14px">${esc(raw.note || '')}</textarea>
     <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveEventWeb(${esc(JSON.stringify(ev.id))})">Save</button>
     ${repeats ? `<div class="small muted" style="margin:6px 0">Repeats. This one: ${esc(prettyKey(day))}</div>
       <div style="display:flex;gap:8px;margin-bottom:10px">
@@ -3804,9 +3886,9 @@ function openEvent(uid) {
 }
 async function saveEventWeb(id) {
   const v = k => document.getElementById(k).value.trim();
-  const title = v('ev-title'), date = v('ev-date'), st = v('ev-start'), en = v('ev-end');
+  const title = v('es-title'), date = v('es-date'), st = v('es-start'), en = v('es-end');
   if (!title || !date) { alert('Title and day are needed.'); return; }
-  const body = { id, title, start: _isoLocal(date, st), note: v('ev-note') };
+  const body = { id, title, start: _isoLocal(date, st), note: v('es-note') };
   body.end = en ? (en > (st || '00:00') ? _isoLocal(date, en) : _isoLocal(addDays(date, 1), en)) : '';
   try { await postJSON('/api/event/edit', body); closeSheet(); await loadData(); }
   catch (e) { alert('Could not save: ' + e.message); }
@@ -4129,7 +4211,8 @@ function buildEvent(p, calendarName) {
   if (!start) return null;
   const endKey = Object.keys(p).find(k => k === 'DTEND' || k.startsWith('DTEND;'));
   const end    = endKey ? icParseDt(p[endKey], allDay) : null;
-  return { uid, title: summary || '(No title)', start, end, allDay, calendarName };
+  const location = icUnescape(p['LOCATION'] || '').trim();
+  return { uid, title: summary || '(No title)', start, end, allDay, calendarName, location };
 }
 function icParseDt(v, dateOnly) {
   try {

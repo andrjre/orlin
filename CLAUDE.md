@@ -261,3 +261,10 @@ Known loose ends:
   event opens the task sheet; Google events show read-only details. Notes: Pin / Delete in the reader, pinned
   notes listed first (`/api/settings/list` key pinnedNotes). Habit sheet: Archive / Unarchive (same endpoint,
   key archived; also updates `pinned` like the Mac). Food: tap a logged food's name to change its amount.
+- Phone calendar (2 Dec): Google-style. Day and Week are one time grid (`renderTimeGrid`, 52 px/hour, whole day,
+  scrolls to the first event or an hour before now), events as filled blocks in their calendar colour with dark
+  text, title + time + location (iCal LOCATION is now parsed); overlapping events share the width. Title, arrows,
+  Today and the Day/Week/Month switch stay pinned (`.cal-stick`), the day header pins under them. Tap an empty
+  slot to add an event there, tap a day header for its day view, swipe left/right to move, + button bottom right.
+  Month: filled pills, 3 per day then "+N". Events added on the phone store their colour as an ARGB int (a
+  "#rrggbb" string would make the Mac's `LocalEvent.fromJson` fail).

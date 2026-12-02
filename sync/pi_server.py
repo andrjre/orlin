@@ -311,24 +311,18 @@ def _add_habit(name: str, emoji: str, goal: float, unit: str) -> None:
     _sync_file_to_mac('habits.json')
 
 
-def _add_event(title: str, start: str, end: str = '', color: str = '') -> None:
-    event_id = str(int(_time.time() * 1000))
-    events_path = DATA_DIR / 'events.json'
-    events: list = []
-    if events_path.exists():
-        try:
-            events = json.loads(events_path.read_text())
-        except Exception:
-            events = []
-    ev: dict = {'id': event_id, 'title': title, 'start': start}
+def _add_event(title: str, start: str, end: str = '', color='') -> dict:
+    """New Orlin event. Colour is stored as an ARGB int, like the Mac app
+    (LocalEvent.fromJson reads it as int; a "#rrggbb" string would break it)."""
+    ev: dict = {'id': str(int(_time.time() * 1000)), 'title': title, 'start': start}
     if end:
         ev['end'] = end
-    if color:
+    if isinstance(color, str) and _re.match(r'^#?[0-9a-fA-F]{6}$', color):
+        ev['color'] = 0xFF000000 | int(color.lstrip('#'), 16)
+    elif isinstance(color, int):
         ev['color'] = color
-    events.append(ev)
-    _atomic_write(events_path, json.dumps(events, indent=1, ensure_ascii=False))
-    _sync_file_to_mac('events.json')
-
+    _update_json('events.json', [], lambda evs: evs + [ev])
+    return ev
 
 
 def _add_study_session(start: str, minutes: int, habit: str = '') -> None:
@@ -780,7 +774,7 @@ class Handler(BaseHTTPRequestHandler):
             title = body.get('title', '').strip()
             start = body.get('start', '').strip()
             end   = body.get('end', '').strip()
-            color = body.get('color', '').strip()
+            color = body.get('color') or ''
             if not title or not start:
                 self._err(400, 'title and start required')
                 return
