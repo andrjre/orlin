@@ -48,6 +48,21 @@ ThemeData buildTheme() {
     colorScheme: scheme,
     scaffoldBackgroundColor: Palette.bg,
     dividerColor: Palette.line,
+    // Pop-up messages ("Saved 44 min to Study"): a small dark panel floating at
+    // the bottom, not Material's default near-white full-width bar.
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      width: 380,
+      backgroundColor: Palette.panelHi,
+      elevation: 0,
+      contentTextStyle: const TextStyle(color: Palette.text, fontSize: 13),
+      actionTextColor: Palette.accent,
+      closeIconColor: Palette.muted,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: Palette.accent.withValues(alpha: 0.25)),
+      ),
+    ),
     textTheme: const TextTheme(
       headlineSmall: TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.5, color: Palette.text),
       titleMedium: TextStyle(fontWeight: FontWeight.w600, color: Palette.text),
