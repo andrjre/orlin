@@ -60,24 +60,7 @@ class _ExercisePageState extends State<ExercisePage> {
     final sel = (lift != null && progress.containsKey(lift)) ? lift : (keys.isEmpty ? null : keys.first);
     final sessions = showAll ? s.gym : s.gym.take(4).toList();
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // ── Calories (left, wider) ──────────────────────────────────
-        Expanded(
-          flex: 5,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 24, 16, 40),
-            child: _CaloriesPanel(state: s),
-          ),
-        ),
-        const VerticalDivider(width: 1, color: Palette.line),
-        // ── Exercise (right) ────────────────────────────────────────
-        Expanded(
-          flex: 4,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 24, 24, 40),
-            children: [
+    final rightChildren = <Widget>[
               _RotaCard(state: s, lastDate: plan.lastDate, daysSince: plan.daysSince),
               if (sel != null) ...[
                 const SizedBox(height: 20),
@@ -109,11 +92,39 @@ class _ExercisePageState extends State<ExercisePage> {
                     child: Text(showAll ? 'Show fewer' : 'Show all ${s.gym.length}'),
                   ),
                 ),
-            ],
+    ];
+    // Side by side when there is room; in a narrow window one column
+    // (two columns squeezed the workout card to a sliver).
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth < 900) {
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
+          children: [_CaloriesPanel(state: s), const SizedBox(height: 28), ...rightChildren],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ── Calories (left, wider) ──────────────────────────────────
+          Expanded(
+            flex: 5,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 24, 16, 40),
+              child: _CaloriesPanel(state: s),
+            ),
           ),
-        ),
-      ],
-    );
+          const VerticalDivider(width: 1, color: Palette.line),
+          // ── Exercise (right) ────────────────────────────────────────
+          Expanded(
+            flex: 4,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 24, 24, 40),
+              children: rightChildren,
+            ),
+          ),
+        ],
+      );
+    });
   }
 
 }
@@ -208,11 +219,10 @@ class _RotaCard extends StatelessWidget {
       )),
     ];
 
-    // Two rows: title + Log session, then the controls. One row squeezed the title.
-    final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    // Title, then Start / Log. They share a row only when there is room;
+    // in a narrow card the buttons go under the title (side by side they
+    // squeezed it to one letter per line).
+    final titleCol = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(session == null ? 'Rest day' : session.label,
                 style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
@@ -226,9 +236,8 @@ class _RotaCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 13, color: Palette.muted),
             ),
-          ]),
-        ),
-        if (session != null)
+          ]);
+    final Widget? buttons = session == null ? null :
           Builder(builder: (context) {
             final items = rotaItems(session, state.gym);
             return Row(mainAxisSize: MainAxisSize.min, children: [
@@ -247,8 +256,22 @@ class _RotaCard extends StatelessWidget {
                 label: Text(narrow ? 'Log' : 'Log session'),
               ),
             ]);
-          }),
-      ]),
+          });
+    final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      LayoutBuilder(builder: (context, c) {
+        if (buttons == null) return titleCol;
+        if (c.maxWidth < 520) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            titleCol,
+            const SizedBox(height: 10),
+            buttons,
+          ]);
+        }
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: titleCol),
+          buttons,
+        ]);
+      }),
       const SizedBox(height: 12),
       if (narrow)
         Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, runSpacing: 4,
