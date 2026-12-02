@@ -2904,7 +2904,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                 Text('Water', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 const Spacer(),
                 Text(
-                  logged >= 1000 ? '${(logged / 1000).toStringAsFixed(1)}L' : '${logged}ml',
+                  logged >= 1000 ? '${(logged / 1000).toStringAsFixed(2)}L' : '${logged}ml',
                   style: TextStyle(
                     fontSize: 13,
                     color: over ? Palette.accent : Palette.text,
