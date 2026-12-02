@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orlin/core/calories.dart';
 import 'package:orlin/core/gym.dart';
+import 'package:orlin/core/habit_import.dart';
+import 'package:orlin/core/habit_stats.dart';
+import 'package:orlin/core/models.dart';
 import 'package:orlin/core/local_event.dart';
 import 'package:orlin/core/notes.dart';
 import 'package:orlin/core/rota.dart';
@@ -167,5 +170,44 @@ void main() {
     expect(back.eventTitle, 'Algorithms exam');
     expect(back.eventStart, DateTime.utc(2026, 12, 9, 9));
     expect(Task.fromJson({'id': 'x', 'title': 'y', 'created': '2026-12-01'}).eventUid, isNull);
+  });
+
+  test('changing a habit goal keeps old days judged by the old goal', () {
+    final h = Habit(name: 'Read', goal: 5);
+    h.entries['2026-11-25'] = const HabitEntry(10);
+    h.entries['2026-11-26'] = const HabitEntry(4);
+    h.changeGoal(from: '2026-12-02', unit: 'min', goal: 15);
+    h.entries['2026-12-02'] = const HabitEntry(10);
+
+    expect(h.unit, 'min');
+    expect(h.kind, HabitKind.time);
+    expect(h.asOf('2026-11-25').goal, 5);
+    expect(h.asOf('2026-11-25').unit, '');
+    expect(identical(h.asOf('2026-12-02'), h), isTrue);
+    expect(goalHit(h.asOf('2026-11-25'), h.entries['2026-11-25']), isTrue); // 10 pages >= 5
+    expect(goalHit(h.asOf('2026-11-26'), h.entries['2026-11-26']), isFalse); // 4 < 5
+    expect(goalHit(h, h.entries['2026-12-02']), isFalse); // 10 min < 15
+    expect(dayIntensityOn(h, '2026-11-25'), 1);
+    // Entries are untouched.
+    expect(h.entries['2026-11-25']!.value, 10);
+
+    // A second change the same day replaces the first; reverting drops it.
+    h.changeGoal(from: '2026-12-02', unit: 'min', goal: 20);
+    expect(h.history.length, 1);
+    h.changeGoal(from: '2026-12-02', unit: '', goal: 5);
+    expect(h.history, isEmpty);
+    h.changeGoal(from: '2026-12-02', unit: 'min', goal: 15);
+
+    // Survives save/load.
+    final back = Habit.fromJson(h.toJson());
+    expect(back.history.single.until, '2026-12-02');
+    expect(back.asOf('2026-11-01').goal, 5);
+    expect(back.goal, 15);
+    expect(Habit.fromJson(Habit(name: 'x').toJson()).history, isEmpty);
+    expect(Habit(name: 'x').toJson().containsKey('history'), isFalse);
+
+    // The Habit app's goal and unit don't undo the change.
+    applyMeta(back, {'goal': 5, 'appUnit': 'count'});
+    expect(back.goal, 15);
   });
 }

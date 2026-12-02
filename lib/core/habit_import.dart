@@ -42,7 +42,8 @@ ImportResult mergeHabitCsv(
     final h = habits.putIfAbsent(name, () => Habit(name: name));
     h.quit = r[cType].trim().toLowerCase() == 'quit';
     final unit = r[cUnit].trim();
-    if (unit.isNotEmpty) h.unit = unit;
+    // A unit changed in Orlin (h.history) wins over the Habit app's.
+    if (unit.isNotEmpty && h.history.isEmpty) h.unit = unit;
 
     final entry = HabitEntry(value, r[cMemo].trim());
     final old = h.entries[date];
@@ -65,7 +66,7 @@ ImportResult mergeHabitCsv(
 void applyMeta(Habit h, Map<String, dynamic>? m) {
   if (m == null) return;
   final goal = (m['goal'] as num?)?.toDouble();
-  if (goal != null) {
+  if (goal != null && h.history.isEmpty) {
     // The Habit app stores time goals in seconds; the CSV logs minutes.
     h.goal = (m['appUnit'] == 'min') ? goal / 60 : goal;
   }

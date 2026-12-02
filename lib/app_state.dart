@@ -747,8 +747,10 @@ class AppState extends ChangeNotifier {
 
   Future<void> toggleOn(Habit h, String dk) {
     // Part-way there: the tick completes it. Only a completed day goes back to 0.
-    final done = goalHit(h, entryOn(h, dk));
-    final target = (h.kind == HabitKind.check) ? 1.0 : (h.goal ?? 1);
+    // Judged by the goal that applied on that day (see Habit.history).
+    final v = h.asOf(dk);
+    final done = goalHit(v, entryOn(h, dk));
+    final target = (v.kind == HabitKind.check) ? 1.0 : (v.goal ?? 1);
     return setOn(h, done ? 0 : target, dk);
   }
 
@@ -786,12 +788,18 @@ class AppState extends ChangeNotifier {
   /// Change a habit's name, emoji and daily goal. Renaming carries its
   /// history, order, pin and archive state over to the new name.
   /// Returns false if the new name is empty or already taken.
-  Future<bool> editHabit(Habit h, {required String name, required String emoji, double? goal}) async {
+  Future<bool> editHabit(Habit h, {required String name, required String emoji, double? goal, String? unit}) async {
     final n = name.trim();
     if (n.isEmpty || (n != h.name && habits.containsKey(n))) return false;
     final old = h.name;
     h.emoji = emoji.trim();
-    if (goal != null && goal > 0 && h.kind != HabitKind.check) h.goal = goal;
+    final hasAmount = h.kind != HabitKind.check || (unit != null && unit.trim().isNotEmpty);
+    if (goal != null && goal > 0 && hasAmount) {
+      var u = unit?.trim() ?? h.unit;
+      if (const {'mins', 'minute', 'minutes'}.contains(u.toLowerCase())) u = 'min';
+      // Goal or unit change from today on; earlier days keep theirs (Habit.history).
+      if (u != h.unit || goal != h.goal) h.changeGoal(from: todayKey, unit: u, goal: goal);
+    }
     if (n != old) {
       habits.remove(old);
       h.name = n;

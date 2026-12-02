@@ -73,7 +73,7 @@ class _TodayPageState extends State<TodayPage> {
   Widget build(BuildContext context) {
     final s = widget.state;
     final habits = s.todayHabits;
-    final done = habits.where((h) => goalHit(h, s.entryOn(h, _viewKey))).length;
+    final done = habits.where((h) => goalHit(h.asOf(_viewKey), s.entryOn(h, _viewKey))).length;
     final total = habits.length;
     final complete = total > 0 && done == total;
 
@@ -662,8 +662,9 @@ class _HabitTile extends StatelessWidget {
   final String dateKey;
 
   double get _step {
-    if (habit.kind == HabitKind.time) return 15;
-    final g = habit.goal ?? 1;
+    final v = habit.asOf(dateKey);
+    if (v.kind == HabitKind.time) return 15;
+    final g = v.goal ?? 1;
     return g >= 20 ? 10 : 1;
   }
 
@@ -677,23 +678,25 @@ class _HabitTile extends StatelessWidget {
 
   Widget _build(BuildContext context) {
     final h = habit;
+    // The unit and goal that applied on this day (they can change over time).
+    final v = h.asOf(dateKey);
     final color = habitTone(h);
     final e = state.entryOn(h, dateKey);
     // Ticked only when the goal is met; part-way just moves the bar.
-    final done = goalHit(h, e);
+    final done = goalHit(v, e);
     final value = e?.value ?? 0;
     // Colour strength: full when the goal is met, lighter for partial progress.
-    final full = completion(h, e) >= 1;
-    final tone = completionStrength(completion(h, e));
+    final full = completion(v, e) >= 1;
+    final tone = completionStrength(completion(v, e));
     final streak = currentStreak(h, state.today);
-    final hasGoal = h.kind == HabitKind.count || h.kind == HabitKind.time;
-    final g = h.goal;
+    final hasGoal = v.kind == HabitKind.count || v.kind == HabitKind.time;
+    final g = v.goal;
     final progress = (g != null && g > 0) ? (value / g).clamp(0.0, 1.0) : (done ? 1.0 : 0.0);
-    final unit = h.kind == HabitKind.time ? ' min' : (h.unit.isEmpty ? '' : ' ${h.unit}');
+    final unit = v.kind == HabitKind.time ? ' min' : (v.unit.isEmpty ? '' : ' ${v.unit}');
 
-    final subtitle = switch (h.kind) {
+    final subtitle = switch (v.kind) {
       HabitKind.measure => value > 0 ? '${fmtNum(value)}$unit logged' : 'Tap to log',
-      _ when hasGoal => '${fmtNum(value)} / ${fmtNum(h.goal ?? 1)}$unit',
+      _ when hasGoal => '${fmtNum(value)} / ${fmtNum(v.goal ?? 1)}$unit',
       _ => streak > 0 ? '$streak day streak' : 'Start a streak today',
     };
 
@@ -2069,7 +2072,7 @@ class _WeeklyHabitsCard extends StatelessWidget {
     final rows = <({Habit h, int done, List<double> dots})>[];
     for (final h in habits) {
       if (h.quit) continue;
-      final dots = days.map((d) => completionStrength(completion(h, h.entries[ymd(d)]))).toList();
+      final dots = days.map((d) => completionStrength(completion(h.asOf(ymd(d)), h.entries[ymd(d)]))).toList();
       final done = dots.where((v) => v >= 1).length;
       rows.add((h: h, done: done, dots: dots));
     }

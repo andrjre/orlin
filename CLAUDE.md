@@ -225,3 +225,9 @@ Known loose ends:
   phone: swipe). Finish opens the prefilled Log session / Log workout. Progress isn't saved if you leave.
 - Towel exercises removed (Andre: "stupid"): leg curl at home is now Single-leg glute bridge, the Upper A home
   biceps slot is the Under-table row.
+- Habit goal history (2 Dec): `Habit.history` is a list of `GoalPeriod(until, unit, goal)`, the settings that
+  applied before each change. Entries are never converted. `h.asOf(day)` gives the habit as set up that day
+  (same entries map); judge past days with it (heatmaps `dayIntensityOn`, tooltips, Today tile for the viewed
+  day, toggleOn). Editing goal or unit in the Edit dialog calls `changeGoal(from: today)`; a second change the
+  same day replaces the first. Weekly charts split at each change so units never add up. The Habit-app import
+  leaves unit and goal alone once a habit has history. Phone: `hAt(h, k)` in index.html.

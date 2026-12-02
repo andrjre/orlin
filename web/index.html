@@ -1878,6 +1878,14 @@ function hGoalHit(h, e) {
   return e.v >= g;
 }
 const hEntries = h => h.entries || {};
+// The habit as set up on day k: unit and goal can change over time (h.history,
+// written by the Mac app). Old days keep the unit and goal they were logged under.
+function hAt(h, k) {
+  const hist = h.history || [];
+  if (!hist.length || k >= hist[hist.length - 1].until) return h;
+  const p = hist.find(p => k < p.until);
+  return { ...h, unit: p.unit || '', goal: p.goal };
+}
 function hDoneOn(h, k) { return hDone(h, hEntries(h)[k]); }
 function hStreak(h) {
   let k = todayUTC();
@@ -1947,7 +1955,7 @@ function renderHabitStats() {
     let strip = '';
     for (let i = 13; i >= 0; i--) {
       const k = addDays(today, -i);
-      strip += `<i style="${heatColor(hIntensity(h, hEntries(h)[k]))}"></i>`;
+      strip += `<i style="${heatColor(hIntensity(hAt(h, k), hEntries(h)[k]))}"></i>`;
     }
     const st = hStreak(h);
     return `<div class="card tap" onclick="openHabit(${esc(JSON.stringify(h.name))})">
@@ -1999,8 +2007,8 @@ function renderHabitSheet() {
   for (let i = 0; i < lead; i++) cells += '<i class="blank"></i>';
   for (let k = start; k <= end; k = addDays(k, 1)) {
     const e = ents[k];
-    const tip = `${prettyKey(k)}: ${e ? fmtNum(e.v) + hUnit(h) : 'nothing'}`;
-    cells += `<i class="${k === today ? 'today' : ''}" style="${heatColor(hIntensity(h, e))}" title="${esc(tip)}" onclick="habitDay('${k}')"></i>`;
+    const tip = `${prettyKey(k)}: ${e ? fmtNum(e.v) + hUnit(hAt(h, k)) : 'nothing'}`;
+    cells += `<i class="${k === today ? 'today' : ''}" style="${heatColor(hIntensity(hAt(h, k), e))}" title="${esc(tip)}" onclick="habitDay('${k}')"></i>`;
   }
 
   const memos = Object.entries(ents).filter(([, e]) => e.m).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 40);
@@ -2011,7 +2019,7 @@ function renderHabitSheet() {
       <div class="stat"><b>${done}</b><span>Days done</span></div>
       <div class="stat"><b>${Math.round(hRate(h, 30) * 100)}%</b><span>Last 30 days</span></div>
       <div class="stat"><b>${Math.round(hRate(h, 90) * 100)}%</b><span>Last 90 days</span></div>
-      ${h.goal != null && kind !== 'check' && kind !== 'measure' ? `<div class="stat"><b>${fmtNum(h.goal)}${hUnit(h)}</b><span>Goal</span></div>` : ''}
+      ${h.goal != null && kind !== 'check' && kind !== 'measure' ? `<div class="stat"><b>${fmtNum(h.goal)}${hUnit(h)}</b><span>${(h.history || []).length ? 'Goal since ' + prettyKey(h.history[h.history.length - 1].until) : 'Goal'}</span></div>` : ''}
     </div></div>
     <div class="card">
       <div class="card-head"><span class="card-title">Calendar</span></div>
@@ -2031,26 +2039,36 @@ function weeklyTotalsCard(h) {
   const today = todayUTC();
   const mon = addDays(today, -((weekdayUTC(today) + 6) % 7));
   const rows = [];
+  // A week that spans a unit change gets one row per unit, so they never add up.
   for (let w = 11; w >= 0; w--) {
     const s = addDays(mon, -7 * w);
-    let t = 0;
-    for (let i = 0; i < 7; i++) t += (hEntries(h)[addDays(s, i)]?.v || 0);
-    rows.push([s, t]);
+    const parts = new Map();
+    for (let i = 0; i < 7; i++) {
+      const k = addDays(s, i);
+      if (k > today) break;
+      const u = hAt(h, k).unit || '';
+      const v = hEntries(h)[k]?.v || 0;
+      if (!parts.has(u)) parts.set(u, 0);
+      parts.set(u, parts.get(u) + v);
+    }
+    for (const [u, t] of parts) if (t > 0 || parts.size === 1 || u === (h.unit || '')) rows.push([s, t, u]);
   }
-  const max = Math.max(1, ...rows.map(r => r[1]));
+  const max = Math.max(1, ...rows.filter(r => r[2] === (h.unit || '')).map(r => r[1]));
+  const maxOld = Math.max(1, ...rows.filter(r => r[2] !== (h.unit || '')).map(r => r[1]));
   return `<div class="card"><div class="card-head"><span class="card-title">Weekly total · 12 weeks</span></div>
-    <table class="tbl">${rows.reverse().map(([s, t]) => `<tr><td class="muted" style="width:70px;white-space:nowrap">${prettyKey(s)}</td>
-      <td><div style="height:8px;margin-top:5px;border-radius:4px;background:var(--accent);width:${Math.round(t / max * 100)}%"></div></td>
-      <td class="num">${fmtNum(t)}${hUnit(h)}</td></tr>`).join('')}</table></div>`;
+    <table class="tbl">${rows.reverse().map(([s, t, u]) => `<tr><td class="muted" style="width:70px;white-space:nowrap">${prettyKey(s)}</td>
+      <td><div style="height:8px;margin-top:5px;border-radius:4px;background:var(--accent);${u === (h.unit || '') ? '' : 'opacity:.45;'}width:${Math.round(t / (u === (h.unit || '') ? max : maxOld) * 100)}%"></div></td>
+      <td class="num">${fmtNum(t)}${u ? ' ' + u : ''}</td></tr>`).join('')}</table></div>`;
 }
 async function habitDay(k) {
   const h = (X.habits || []).find(x => x.name === habitOpen);
   if (!h) return;
   const e = hEntries(h)[k];
+  const hk = hAt(h, k);
   let value;
-  if (habitKind(h) === 'check') value = e && e.v > 0 ? 0 : 1;
+  if (habitKind(hk) === 'check') value = e && e.v > 0 ? 0 : 1;
   else {
-    const s = prompt(`${h.name.trim()} on ${prettyKey(k)}${h.unit ? ' (' + h.unit + ')' : ''}`, e ? fmtNum(e.v) : '');
+    const s = prompt(`${h.name.trim()} on ${prettyKey(k)}${hk.unit ? ' (' + hk.unit + ')' : ''}`, e ? fmtNum(e.v) : '');
     if (s === null) return;
     value = parseFloat(s) || 0;
   }

@@ -46,6 +46,19 @@ class HabitEntry {
   int get hashCode => Object.hash(value, memo);
 }
 
+/// A habit's unit and goal before a change. They applied to every day
+/// before [until] (yyyy-mm-dd, the day the next setting took over).
+class GoalPeriod {
+  const GoalPeriod(this.until, this.unit, this.goal);
+  final String until;
+  final String unit;
+  final double? goal;
+
+  Map<String, dynamic> toJson() => {'until': until, 'unit': unit, 'goal': goal};
+  factory GoalPeriod.fromJson(Map<String, dynamic> j) =>
+      GoalPeriod(j['until'] as String, (j['unit'] as String?) ?? '', (j['goal'] as num?)?.toDouble());
+}
+
 class Habit {
   Habit({
     required this.name,
@@ -55,7 +68,9 @@ class Habit {
     this.color = 0xFF00D4FF,
     this.emoji = '',
     SplayTreeMap<String, HabitEntry>? entries,
-  }) : entries = entries ?? SplayTreeMap<String, HabitEntry>();
+    List<GoalPeriod>? history,
+  })  : entries = entries ?? SplayTreeMap<String, HabitEntry>(),
+        history = history ?? [];
 
   String name;
 
@@ -71,12 +86,47 @@ class Habit {
   /// Keyed by yyyy-mm-dd, sorted.
   final SplayTreeMap<String, HabitEntry> entries;
 
+  /// Earlier unit/goal settings, oldest first. Entries are never converted:
+  /// a day is read with the unit and goal that applied on that day.
+  final List<GoalPeriod> history;
+
   HabitKind get kind {
     final u = unit.toLowerCase();
     if (u == 'min') return HabitKind.time;
     if (u == 'cal') return HabitKind.measure;
     if ((goal ?? 1) <= 1 && u.isEmpty) return HabitKind.check;
     return HabitKind.count;
+  }
+
+  /// The day the current unit and goal started, or null if they never changed.
+  String? get changedOn => history.isEmpty ? null : history.last.until;
+
+  final Map<String, Habit> _views = {};
+
+  /// This habit as it was set up on [day]: the same entries, with the unit and
+  /// goal of that day. Returns this habit for days under the current setting.
+  Habit asOf(String day) {
+    final c = changedOn;
+    if (c == null || day.compareTo(c) >= 0) return this;
+    final p = history.firstWhere((p) => day.compareTo(p.until) < 0);
+    return _views.putIfAbsent(
+        p.until,
+        () => Habit(
+            name: name, quit: quit, unit: p.unit, goal: p.goal, color: color, emoji: emoji, entries: entries));
+  }
+
+  /// Change unit and/or goal from [from] on. Days before keep the old ones.
+  /// A second change on the same day just replaces the first.
+  void changeGoal({required String from, required String unit, double? goal}) {
+    _views.clear();
+    if (changedOn == null || changedOn!.compareTo(from) < 0) {
+      history.add(GoalPeriod(from, this.unit, this.goal));
+    }
+    this.unit = unit;
+    this.goal = goal;
+    // Nothing changed after all: drop the period again.
+    final last = history.isEmpty ? null : history.last;
+    if (last != null && last.until == from && last.unit == unit && last.goal == goal) history.removeLast();
   }
 
   String? get firstDate => entries.isEmpty ? null : entries.firstKey();
@@ -90,6 +140,7 @@ class Habit {
         'color': color,
         'emoji': emoji,
         'entries': {for (final e in entries.entries) e.key: e.value.toJson()},
+        if (history.isNotEmpty) 'history': [for (final p in history) p.toJson()],
       };
 
   factory Habit.fromJson(Map<String, dynamic> j) {
@@ -104,6 +155,9 @@ class Habit {
       color: (j['color'] as int?) ?? 0xFF00D4FF,
       emoji: (j['emoji'] as String?) ?? '',
       entries: entries,
+      history: [
+        for (final p in (j['history'] as List?) ?? const []) GoalPeriod.fromJson(p as Map<String, dynamic>),
+      ],
     );
   }
 }

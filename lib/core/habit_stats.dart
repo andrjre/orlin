@@ -110,3 +110,6 @@ double completionStrength(double c) => c <= 0 ? 0 : c >= 1 ? 1 : 0.2 + 0.6 * c;
 
 /// 0..1 intensity per day for heatmaps.
 double dayIntensity(Habit h, HabitEntry? e) => completionStrength(completion(h, e));
+
+/// Heatmap intensity for [day], judged by the goal that applied that day.
+double dayIntensityOn(Habit h, String day) => dayIntensity(h.asOf(day), h.entries[day]);

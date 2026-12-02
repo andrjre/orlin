@@ -152,7 +152,7 @@ class HabitCard extends StatelessWidget {
               cell: 8,
               gap: 2,
               showMonths: false,
-              intensity: (d) => dayIntensity(habit, habit.entries[ymd(d)]),
+              intensity: (d) => dayIntensityOn(habit, ymd(d)),
               tooltip: (d) => habitTip(habit, d),
             ),
           ],
@@ -167,8 +167,9 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
   final name = TextEditingController(text: h.name.trim());
   final emoji = TextEditingController(text: h.emoji);
   final hasGoal = h.kind != HabitKind.check && !h.quit;
-  final unit = h.kind == HabitKind.time ? 'min' : h.unit;
+  final unitCtrl = TextEditingController(text: h.unit);
   final goal = TextEditingController(text: h.goal == null ? '' : fmtNum(h.goal!));
+  final today = state.todayKey;
   String? error;
   await showDialog<void>(
     context: context,
@@ -177,7 +178,8 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
         Future<void> save() async {
           final g = double.tryParse(goal.text.trim());
           if (hasGoal && (g == null || g <= 0)) return setS(() => error = 'Enter a goal above 0.');
-          final ok = await state.editHabit(h, name: name.text, emoji: emoji.text, goal: g);
+          final ok = await state.editHabit(h,
+              name: name.text, emoji: emoji.text, goal: g, unit: hasGoal ? unitCtrl.text : null);
           if (!ok) return setS(() => error = 'That name is empty or already used.');
           if (ctx.mounted) Navigator.pop(ctx);
         }
@@ -199,13 +201,44 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
               ]),
               if (hasGoal) ...[
                 const SizedBox(height: 14),
-                TextField(
-                  controller: goal,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  onSubmitted: (_) => save(),
-                  decoration: InputDecoration(
-                      labelText: 'Daily goal', isDense: true, suffixText: unit.isEmpty ? null : unit),
-                ),
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: goal,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (_) => setS(() {}),
+                      onSubmitted: (_) => save(),
+                      decoration: const InputDecoration(labelText: 'Daily goal', isDense: true),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 110,
+                    child: TextField(
+                      controller: unitCtrl,
+                      onChanged: (_) => setS(() {}),
+                      onSubmitted: (_) => save(),
+                      decoration: const InputDecoration(
+                          labelText: 'Unit', hintText: 'pages, min', isDense: true),
+                    ),
+                  ),
+                ]),
+                Builder(builder: (_) {
+                  final g = double.tryParse(goal.text.trim());
+                  final u = unitCtrl.text.trim();
+                  final changed = (g != null && g != h.goal) || u != h.unit;
+                  final before = h.changedOn == today && h.history.isNotEmpty ? h.history.last : null;
+                  final oldUnit = before?.unit ?? h.unit, oldGoal = before?.goal ?? h.goal;
+                  if (!changed) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(
+                      'Applies from today. Earlier days stay as they were logged'
+                      '${oldGoal == null ? '' : ', against ${fmtNum(oldGoal)}${oldUnit.isEmpty ? '' : ' $oldUnit'}'}.',
+                      style: const TextStyle(fontSize: 12, color: Palette.muted, height: 1.4),
+                    ),
+                  );
+                }),
               ],
               if (error != null) ...[
                 const SizedBox(height: 10),
@@ -221,7 +254,7 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
       },
     ),
   );
-  name.dispose(); emoji.dispose(); goal.dispose();
+  name.dispose(); emoji.dispose(); goal.dispose(); unitCtrl.dispose();
 }
 
 class HabitDetailPage extends StatefulWidget {
@@ -299,7 +332,10 @@ class _HabitDetailPageState extends State<HabitDetailPage> {
                 Stat('${(completionRate(h, today, 30) * 100).round()}%', 'LAST 30 DAYS'),
                 Stat('${(completionRate(h, today, 90) * 100).round()}%', 'LAST 90 DAYS'),
                 if (h.goal != null && h.kind != HabitKind.check && h.kind != HabitKind.measure)
-                  Stat('${fmtNum(h.goal!)}${h.unit.isEmpty ? '' : ' ${h.unit}'}', 'CURRENT GOAL'),
+                  Stat('${fmtNum(h.goal!)}${h.unit.isEmpty ? '' : ' ${h.unit}'}',
+                      h.changedOn == null
+                          ? 'CURRENT GOAL'
+                          : 'GOAL SINCE ${parseYmd(h.changedOn!).day} ${months[parseYmd(h.changedOn!).month - 1].toUpperCase()}'),
               ],
             ),
           ),
@@ -328,7 +364,7 @@ class _HabitDetailPageState extends State<HabitDetailPage> {
                   color: color,
                   cell: 14,
                   gap: 3,
-                  intensity: (d) => dayIntensity(h, h.entries[ymd(d)]),
+                  intensity: (d) => dayIntensityOn(h, ymd(d)),
                   tooltip: (d) => habitTip(h, d),
                 ),
               ],
@@ -405,18 +441,47 @@ class _HabitDetailPageState extends State<HabitDetailPage> {
       ];
       return TimeChart(points: pts, color: color, unit: h.unit);
     }
-    final weeks = weeklyTotals(h, from: today.subtract(const Duration(days: 364)));
-    return TimeChart(
-      points: [for (final w in weeks) ChartPoint(w.key, w.value)],
-      color: color,
-      style: ChartStyle.bars,
-      unit: h.unit,
-    );
+    // One chart per unit/goal period, newest first, so different units are
+    // never added together. Periods that ended over a year ago are left out.
+    final yearAgo = today.subtract(const Duration(days: 364));
+    final parts = <Widget>[];
+    var to = today;
+    String? label;
+    var unit = h.unit;
+    for (var k = h.history.length; k >= 0; k--) {
+      final start = k == 0 ? yearAgo : parseYmd(h.history[k - 1].until);
+      final from = start.isBefore(yearAgo) ? yearAgo : start;
+      if (!to.isBefore(from)) {
+        final weeks = weeklyTotals(h, from: from, to: to);
+        if (weeks.isNotEmpty || parts.isEmpty) {
+          if (label != null) {
+            parts.add(Padding(
+              padding: const EdgeInsets.only(top: 18, bottom: 6),
+              child: Text(label, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            ));
+          }
+          parts.add(TimeChart(
+            points: [for (final w in weeks) ChartPoint(w.key, w.value)],
+            color: color,
+            style: ChartStyle.bars,
+            unit: unit,
+          ));
+        }
+      }
+      if (k == 0) break;
+      final p = h.history[k - 1];
+      to = parseYmd(p.until).subtract(const Duration(days: 1));
+      unit = p.unit;
+      final d = parseYmd(p.until);
+      label = 'Before ${d.day} ${months[d.month - 1]} ${d.year}${p.unit.isEmpty ? '' : ', in ${p.unit}'}';
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: parts);
   }
 }
 
 /// Hover text for one day of a habit.
-String habitTip(Habit h, DateTime d) {
+String habitTip(Habit habit, DateTime d) {
+  final h = habit.asOf(ymd(d)); // unit and goal as they were that day
   final e = h.entries[ymd(d)];
   final date = prettyDate(d);
   if (e == null) return '$date  ·  nothing logged';
