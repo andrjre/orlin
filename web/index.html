@@ -273,8 +273,10 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
 
 .tg { margin: 0 2px 90px; }
 .tg-head, .tg-allday { display: flex; }
-.cal-stick { position: sticky; top: 0; z-index: 6; background: var(--bg); padding-top: 6px; }
-.tg-head { position: sticky; top: var(--cal-stick, 0px); z-index: 5; background: var(--bg); padding: 2px 0 6px; border-bottom: 1px solid var(--line); }
+.cal-stick { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 6; background: var(--bg); padding-top: 6px; }
+/* The page scrolls under the iPhone status bar: cover that strip so nothing shows behind the clock. */
+.cal-stick::before { content: ''; position: absolute; left: -20px; right: -20px; bottom: 100%; height: calc(env(safe-area-inset-top, 0px) + 1px); background: var(--bg); }
+.tg-head { position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--cal-stick, 0px)); z-index: 5; background: var(--bg); padding: 2px 0 6px; border-bottom: 1px solid var(--line); }
 .tg-gut { width: 42px; flex-shrink: 0; position: relative; }
 .tg-hd { flex: 1; min-width: 0; text-align: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .tg-head.one .tg-hd { flex: 0 0 auto; padding-left: 4px; }
@@ -1904,7 +1906,7 @@ function renderTimeGrid(days) {
     const firsts = days.flatMap(d => events.filter(e => !e.allDay && eventDay(e) === dateKey(d)).map(e => e.start.getHours()));
     let hour = Math.min(8, ...firsts);
     if (days.some(isToday)) hour = Math.max(0, Math.min(hour, n.getHours() - 1.5));
-    if (sc && bodyEl) sc.scrollTop += bodyEl.getBoundingClientRect().top - sc.getBoundingClientRect().top - (headEl?.offsetHeight || 0) - (stick ? stick.offsetHeight : 0) + hour * CAL_PX - 8;
+    if (sc && bodyEl) sc.scrollTop += bodyEl.getBoundingClientRect().top - sc.getBoundingClientRect().top - (headEl?.offsetHeight || 0) - (stick ? stick.offsetHeight + (parseFloat(getComputedStyle(stick).top) || 0) : 0) + hour * CAL_PX - 8;
   }
 }
 
