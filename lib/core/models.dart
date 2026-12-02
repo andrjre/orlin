@@ -115,6 +115,23 @@ class Habit {
             name: name, quit: quit, unit: p.unit, goal: p.goal, color: color, emoji: emoji, entries: entries));
   }
 
+  /// Takes on [other]'s data (a fresh load of the same habit), keeping this
+  /// object, so screens holding it stay live.
+  void refreshFrom(Habit other) {
+    quit = other.quit;
+    unit = other.unit;
+    goal = other.goal;
+    color = other.color;
+    emoji = other.emoji;
+    entries
+      ..clear()
+      ..addAll(other.entries);
+    history
+      ..clear()
+      ..addAll(other.history);
+    _views.clear();
+  }
+
   /// Change unit and/or goal from [from] on. Days before keep the old ones.
   /// A second change on the same day just replaces the first.
   void changeGoal({required String from, required String unit, double? goal}) {

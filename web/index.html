@@ -1007,7 +1007,8 @@ body.modal-open { overflow: hidden; }
   </section>
 
   <section class="section" id="sec-study">
-    <div class="section-title">Study</div>
+    <div class="section-title" id="timer-title">Study</div>
+    <div class="timer-mode-row" id="timer-habits"></div>
     <div class="timer-mode-row">
       <button class="mode-pill active" id="mode-timer"   onclick="setTimerMode('timer')">Timer</button>
       <button class="mode-pill"        id="mode-countdown" onclick="setTimerMode('countdown')">Countdown</button>
@@ -3681,6 +3682,7 @@ async function loadData() {
 
   lastSync = Date.now();
   renderHabits();
+  renderTimer();
   renderTasks();
   renderCalendar();
   renderNotes();
@@ -4591,6 +4593,7 @@ let timerStartedAt  = null;       // Date when timer last started
 let timerAccum      = 0;          // seconds accumulated before this run
 let timerSessionStart = null;     // start of this session (Date)
 let countdownMins   = 25;
+let timerHabit      = 'Study';  // which minutes habit the timer is timing
 let timerTick       = null;
 
 function _loadTimerState() {
@@ -4599,6 +4602,7 @@ function _loadTimerState() {
     timerMode       = s.mode || 'timer';
     timerAccum      = s.accum || 0;
     countdownMins   = s.cdMins || 25;
+    timerHabit      = s.habit || 'Study';
     if (s.startedAt) {
       timerStartedAt  = new Date(s.startedAt);
       timerSessionStart = s.sessionStart ? new Date(s.sessionStart) : timerStartedAt;
@@ -4609,7 +4613,7 @@ function _loadTimerState() {
 function _saveTimerState() {
   try {
     localStorage.setItem('orlin_timer', JSON.stringify({
-      mode: timerMode, accum: timerAccum, cdMins: countdownMins,
+      mode: timerMode, accum: timerAccum, cdMins: countdownMins, habit: timerHabit,
       startedAt: timerRunning && timerStartedAt ? timerStartedAt.toISOString() : null,
       sessionStart: timerRunning && timerSessionStart ? timerSessionStart.toISOString() : null,
     }));
@@ -4642,6 +4646,7 @@ function renderTimer() {
   if (!disp) return;
   const elapsed = _timerElapsed();
   disp.textContent = _timerDisplay();
+  renderTimerHabits(elapsed);
   disp.classList.toggle('running', timerRunning);
   startBtn.textContent = timerRunning ? 'Pause' : (elapsed > 0 ? 'Resume' : 'Start');
   startBtn.classList.toggle('primary', !timerRunning || elapsed === 0);
@@ -4656,6 +4661,30 @@ function renderTimer() {
   }
   const mins = Math.floor(elapsed / 60);
   statEl.textContent = elapsed > 0 ? `${mins} min elapsed` : '';
+}
+// Habits the timer can time: active habits measured in minutes, Study first.
+function timerHabitNames() {
+  const names = (typeof habits !== 'undefined' ? habits : [])
+    .filter(h => habitKind(h) === 'time' && !h.quit && isActive(h)).map(h => h.name)
+    .sort((a, b) => a === 'Study' ? -1 : b === 'Study' ? 1 : a.localeCompare(b));
+  if (!names.includes(timerHabit)) names.unshift(timerHabit);
+  return names;
+}
+function renderTimerHabits(elapsed) {
+  const t = document.getElementById('timer-title');
+  if (t) t.textContent = timerHabit;
+  const el = document.getElementById('timer-habits');
+  if (!el) return;
+  const names = timerHabitNames();
+  const locked = timerRunning || elapsed > 0;
+  const html = names.length > 1 ? names.map(n => `<button class="mode-pill${n === timerHabit ? ' active' : ''}" ${locked ? 'disabled style="opacity:.45"' : ''} data-h="${esc(n)}" onclick="setTimerHabit(this.dataset.h)">${esc(n)}</button>`).join('') : '';
+  if (el.innerHTML !== html) el.innerHTML = html;
+  el.style.display = html ? '' : 'none';
+}
+// Only at zero, so one session is one habit.
+function setTimerHabit(n) {
+  if (timerRunning || _timerElapsed() > 0) return;
+  timerHabit = n; _saveTimerState(); renderTimer();
 }
 function setTimerMode(m) {
   timerMode = m;
@@ -4690,10 +4719,10 @@ async function timerStop() {
     try {
       await fetch('/api/study/session', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ start: sessionStart.toISOString(), minutes: mins }),
+        body: JSON.stringify({ start: sessionStart.toISOString(), minutes: mins, habit: timerHabit }),
       });
     } catch (e) { console.error('study session save error:', e); }
-    document.getElementById('timer-stat').textContent = `Saved ${mins} min session`;
+    document.getElementById('timer-stat').textContent = `Saved ${mins} min to ${timerHabit}`;
     setTimeout(() => renderTimer(), 3000);
   }
 }
@@ -4706,7 +4735,7 @@ async function _doSave() {
   try {
     await fetch('/api/study/session', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ start: sessionStart.toISOString(), minutes: mins }),
+      body: JSON.stringify({ start: sessionStart.toISOString(), minutes: mins, habit: timerHabit }),
     });
   } catch {}
   document.getElementById('timer-stat').textContent = `✓ ${mins} min complete — session saved`;

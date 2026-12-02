@@ -56,6 +56,35 @@ class AppState extends ChangeNotifier {
 
   List<StudySession> studySessions = [];
 
+  /// The habit the timer is timing ("Study", "Read", ...). Any active habit
+  /// measured in minutes can be timed.
+  String timerHabit = 'Study';
+
+  /// Habits the timer can time: active habits measured in minutes, Study first.
+  List<String> get timerHabits {
+    final names = [
+      for (final h in habits.values)
+        if (h.kind == HabitKind.time && !h.quit && !isArchived(h)) h.name,
+    ];
+    names.sort((a, b) => a == 'Study' ? -1 : b == 'Study' ? 1 : a.compareTo(b));
+    if (!names.contains(timerHabit)) names.insert(0, timerHabit);
+    return names;
+  }
+
+  /// Switch what the timer times. Only while it's at zero, so one session
+  /// never mixes two habits.
+  void setTimerHabit(String name) {
+    if (studyTimerRunning || studyTimerSeconds > 0 || name == timerHabit) return;
+    timerHabit = name;
+    _persistStudyTimer(force: true);
+    notifyListeners();
+  }
+
+  /// Minutes timed for [habit] on local day [day] (yyyy-mm-dd).
+  int timedMinutes(String habit, String day) => studySessions
+      .where((s) => s.habitName == habit && ymd(s.start.toLocal()) == day)
+      .fold(0, (sum, s) => sum + s.minutes);
+
   // The timer works from the clock, not by counting ticks: macOS slows timers
   // in background apps, and counted ticks lost minutes. Seconds shown =
   // _studyBase + time since _studyRunningSince.
@@ -118,9 +147,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _persistStudyTimer() {
-    final empty = studyTimerSeconds == 0 && !studyTimerRunning;
-    store.saveStudyTimer(empty ? null : {
+  void _persistStudyTimer({bool force = false}) {
+    final empty = studyTimerSeconds == 0 && !studyTimerRunning && timerHabit == 'Study';
+    store.saveStudyTimer(empty && !force ? null : {
+      'habit': timerHabit,
       'seconds': studyTimerRunning ? _studyElapsed() : studyTimerSeconds,
       'running': studyTimerRunning,
       'start': (_studySessionStart ?? DateTime.now().toUtc()).toIso8601String(),
@@ -141,6 +171,7 @@ class AppState extends ChangeNotifier {
   Future<void> _restoreStudyTimer() async {
     final t = await store.loadStudyTimer();
     if (t == null) return;
+    timerHabit = t['habit'] as String? ?? 'Study';
     studyTimerSeconds = (t['seconds'] as num?)?.toInt() ?? 0;
     _studySessionStart = DateTime.tryParse(t['start'] as String? ?? '');
     studyTimerCountdown = t['countdown'] as bool? ?? studyTimerCountdown;
@@ -186,28 +217,23 @@ class AppState extends ChangeNotifier {
     studyTimerSeconds = 0;
     _studySessionStart = null;
     if (mins > 0) {
-      studySessions.add(StudySession(start: start, minutes: mins));
+      studySessions.add(StudySession(start: start, minutes: mins, habit: timerHabit == 'Study' ? null : timerHabit));
       studySessions.sort((a, b) => b.start.compareTo(a.start));
       await store.saveStudySessions(studySessions);
-      await _addStudyMinutesToHabit(mins);
+      await _addTimedMinutesToHabit(timerHabit, mins);
     }
     _persistStudyTimer();
     notifyListeners();
   }
 
-  Future<void> _addStudyMinutesToHabit(int mins) async {
-    try {
-      final today = todayKey;
-      final h = habits.values.firstWhere(
-        (h) => h.name == 'Study',
-        orElse: () => habits.values.firstWhere(
-          (h) => h.unit.toLowerCase() == 'min',
-        ),
-      );
-      final existing = h.entries[today]?.value ?? 0.0;
-      h.entries[today] = HabitEntry(existing + mins);
-      await store.saveHabits(habits);
-    } catch (_) {}
+  /// Adds timed minutes to today's entry of [habit] (on top of anything typed in).
+  Future<void> _addTimedMinutesToHabit(String habit, int mins) async {
+    final h = habits[habit];
+    if (h == null) return;
+    final today = todayKey;
+    final old = h.entries[today];
+    h.entries[today] = HabitEntry((old?.value ?? 0) + mins, old?.memo ?? '');
+    await store.saveHabits(habits);
   }
 
   Future<void> _syncDeadlineEventTitles() async {
@@ -236,24 +262,22 @@ class AppState extends ChangeNotifier {
     if (tasksDirty) await store.saveTasks(tasks);
   }
 
-  /// Recalculates today's total study minutes from all logged sessions
-  /// and writes the result to the Study habit. Called on startup/refresh.
+  /// Makes sure today's entry of every timed habit is at least the minutes
+  /// timed today (sessions can arrive from the phone). It never lowers an
+  /// entry and keeps its memo, so minutes typed in by hand stay.
   Future<void> _syncStudyHabit() async {
-    try {
-      final today = todayKey;
-      final total = studySessions
-          .where((s) => ymd(s.start.toLocal()) == today)
-          .fold(0, (sum, s) => sum + s.minutes);
-      if (total == 0) return;
-      final h = habits.values.firstWhere(
-        (h) => h.name == 'Study',
-        orElse: () => habits.values.firstWhere(
-          (h) => h.unit.toLowerCase() == 'min',
-        ),
-      );
-      h.entries[today] = HabitEntry(total.toDouble());
-      await store.saveHabits(habits);
-    } catch (_) {}
+    final today = todayKey;
+    var changed = false;
+    for (final name in {for (final s in studySessions) s.habitName}) {
+      final h = habits[name];
+      if (h == null) continue;
+      final total = timedMinutes(name, today);
+      final old = h.entries[today];
+      if (total == 0 || (old?.value ?? 0) >= total) continue;
+      h.entries[today] = HabitEntry(total.toDouble(), old?.memo ?? '');
+      changed = true;
+    }
+    if (changed) await store.saveHabits(habits);
   }
 
   void setStudyCountdownMinutes(int m) {
@@ -1111,7 +1135,7 @@ class AppState extends ChangeNotifier {
     studySessions.add(StudySession(start: start.toUtc(), minutes: minutes));
     studySessions.sort((a, b) => b.start.compareTo(a.start));
     await store.saveStudySessions(studySessions);
-    await _addStudyMinutesToHabit(minutes);
+    await _addTimedMinutesToHabit('Study', minutes);
     notifyListeners();
   }
 
@@ -1348,10 +1372,13 @@ class AppState extends ChangeNotifier {
     _dataWatcher = Timer.periodic(const Duration(seconds: 5), (_) async {
       try {
         var changed = false;
+        // Reload only changes made elsewhere (the phone via the Pi). Our own
+        // saves are skipped: reloading them swapped in new objects, and an
+        // open screen holding the old one then edited a copy nobody saved.
         final tf = store.tasksFile;
         if (await tf.exists()) {
           final m = await tf.lastModified();
-          if (_tasksMtime != null && m.isAfter(_tasksMtime!)) {
+          if (_tasksMtime != null && m.isAfter(_tasksMtime!) && store.written[tf.path] != m) {
             tasks = await store.loadTasks();
             changed = true;
           }
@@ -1360,8 +1387,8 @@ class AppState extends ChangeNotifier {
         final hf = store.habitsFile;
         if (await hf.exists()) {
           final m = await hf.lastModified();
-          if (_habitsMtime != null && m.isAfter(_habitsMtime!)) {
-            habits = await store.loadHabits();
+          if (_habitsMtime != null && m.isAfter(_habitsMtime!) && store.written[hf.path] != m) {
+            _refreshHabits(await store.loadHabits());
             changed = true;
           }
           _habitsMtime = m;
@@ -1371,6 +1398,17 @@ class AppState extends ChangeNotifier {
         if (changed) notifyListeners();
       } catch (_) {}
     });
+  }
+
+  /// Applies a fresh load of habits.json onto the habits in memory, keeping
+  /// the same Habit objects (new habits are added, removed ones dropped).
+  void _refreshHabits(Map<String, Habit> fresh) {
+    final next = <String, Habit>{};
+    for (final e in fresh.entries) {
+      final cur = habits[e.key];
+      next[e.key] = cur == null ? e.value : (cur..refreshFrom(e.value));
+    }
+    habits = next;
   }
 
   final Map<String, DateTime> _seenMtimes = {};

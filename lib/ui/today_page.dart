@@ -1456,7 +1456,7 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
     final m = await showDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Minutes studied so far', style: TextStyle(fontSize: 16)),
+        title: Text('Minutes so far (${s.timerHabit})', style: const TextStyle(fontSize: 16)),
         content: TextField(
           controller: ctrl,
           autofocus: true,
@@ -1492,10 +1492,11 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
   }
 
   Future<void> _stopAndSave() async {
+    final mins = _seconds ~/ 60; // read before saving resets it
     await s.saveStudySession();
-    if (mounted && _seconds ~/ 60 > 0) {
+    if (mounted && mins > 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Saved ${_seconds ~/ 60} min study session')),
+        SnackBar(content: Text('Saved $mins min to ${s.timerHabit}')),
       );
     }
   }
@@ -1503,8 +1504,20 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
   // ---- quick stats from sessions list ----
   /// Saved minutes since [fromUtc], plus the session on the clock now.
   int _minsSince(DateTime fromUtc) =>
-      s.studySessions.where((e) => !e.start.isBefore(fromUtc)).fold(0, (sum, e) => sum + e.minutes) +
+      s.studySessions
+          .where((e) => e.habitName == s.timerHabit && !e.start.isBefore(fromUtc))
+          .fold(0, (sum, e) => sum + e.minutes) +
       _seconds ~/ 60;
+
+  /// "· Read 15m" for the other timed habits with minutes today.
+  String _othersToday() {
+    final day = ymd(DateTime.now());
+    final parts = [
+      for (final h in s.timerHabits)
+        if (h != s.timerHabit && s.timedMinutes(h, day) > 0) '$h ${_hm(s.timedMinutes(h, day))}',
+    ];
+    return parts.isEmpty ? '' : ' · ${parts.join(' · ')}';
+  }
 
   static String _hm(int mins) => '${mins ~/ 60}h ${mins % 60}m';
 
@@ -1519,7 +1532,7 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
   Widget build(BuildContext context) {
     final accentOrMuted = _running ? Palette.accent : Palette.text;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SectionTitle('Study', trailing: Row(
+      SectionTitle(s.timerHabit, trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           _ModeToggle(
@@ -1539,7 +1552,30 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
           ),
         ],
       )),
-      const SizedBox(height: 10),
+      // What the timer is timing. Switchable only at zero, so a session is one habit.
+      if (s.timerHabits.length > 1) ...[
+        Tooltip(
+          message: _seconds > 0 || _running ? 'Stop and save this session to switch' : '',
+          child: Opacity(
+            opacity: _seconds > 0 || _running ? 0.45 : 1,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Palette.panel,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: Palette.line),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  for (final h in s.timerHabits) _Pill(h, h == s.timerHabit, () => s.setTimerHabit(h)),
+                ]),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+      ] else
+        const SizedBox(height: 10),
       // countdown target picker (only when countdown mode and not running)
       if (_countdown && !_running) ...[
         Row(children: [
@@ -1615,7 +1651,7 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
       ],
       Row(children: [
         Text(
-          '${_todayTotal()} today · ${_weekTotal()} this week',
+          '${_todayTotal()} today · ${_weekTotal()} this week${_othersToday()}',
           style: const TextStyle(fontSize: 11, color: Palette.muted),
         ),
       ]),
@@ -1747,10 +1783,12 @@ class _StudyStatsDialog extends StatelessWidget {
     final monday   = weekStartUtc();
     final monthAgo = now.subtract(const Duration(days: 30));
 
-    final todayMins  = _sumMins(state.studySessions.where((e) => ymd(e.start) == todayStr));
-    final weekMins   = _sumMins(state.studySessions.where((e) => !e.start.isBefore(monday)));
-    final monthMins  = _sumMins(state.studySessions.where((e) => e.start.isAfter(monthAgo)));
-    final totalMins  = _sumMins(state.studySessions);
+    final habit = state.timerHabit;
+    final sessions = state.studySessions.where((e) => e.habitName == habit).toList();
+    final todayMins  = _sumMins(sessions.where((e) => ymd(e.start) == todayStr));
+    final weekMins   = _sumMins(sessions.where((e) => !e.start.isBefore(monday)));
+    final monthMins  = _sumMins(sessions.where((e) => e.start.isAfter(monthAgo)));
+    final totalMins  = _sumMins(sessions);
 
     return Dialog(
       backgroundColor: Palette.panelHi,
@@ -1762,7 +1800,7 @@ class _StudyStatsDialog extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 20, 16, 0),
             child: Row(children: [
-              const Text('Study sessions', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              Text('$habit sessions', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
               const Spacer(),
               IconButton(
                 icon: const Icon(Icons.close, size: 18, color: Palette.muted),
@@ -1783,7 +1821,7 @@ class _StudyStatsDialog extends StatelessWidget {
           const SizedBox(height: 14),
           const Divider(height: 1, color: Palette.line),
           // session list
-          if (state.studySessions.isEmpty)
+          if (sessions.isEmpty)
             const Padding(
               padding: EdgeInsets.all(24),
               child: Text('No sessions yet. Start the timer and stop it to save one.',
@@ -1794,9 +1832,9 @@ class _StudyStatsDialog extends StatelessWidget {
               height: 320,
               child: ListView.builder(
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                itemCount: state.studySessions.length,
+                itemCount: sessions.length,
                 itemBuilder: (context, i) {
-                  final session = state.studySessions[i];
+                  final session = sessions[i];
                   final local   = session.start.toLocal();
                   final dateStr = ymd(session.start);
                   final diff    = DateTime(now.year, now.month, now.day)

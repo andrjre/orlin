@@ -89,23 +89,66 @@ def _atomic_write(path: Path, text: str) -> None:
         raise
 
 
+# Files written here that haven't reached the Mac yet (it was asleep or away).
+# Kept on disk so a restart doesn't forget them; retried every 30 s, and the
+# Mac's sync script pulls them before it pushes (see sync/mac_to_pi.sh).
+PENDING_FILE = DATA_DIR.parent / 'sync' / 'pending.json'
+_pending_lock = threading.Lock()
+
+
+def _pending() -> set:
+    try:
+        return set(json.loads(PENDING_FILE.read_text()))
+    except Exception:
+        return set()
+
+
+def _set_pending(rel: str, waiting: bool) -> None:
+    with _pending_lock:
+        p = _pending()
+        if waiting == (rel in p):
+            return
+        (p.add if waiting else p.discard)(rel)
+        _atomic_write(PENDING_FILE, json.dumps(sorted(p)))
+
+
+def _push_to_mac(rel: str) -> bool:
+    """rsync one file to the Mac. --update: never replace a newer Mac copy."""
+    try:
+        r = subprocess.run(
+            ['rsync', '-az', '--update', '--timeout=10', str(DATA_DIR / rel),
+             f'{MAC_USER}@{MAC_HOST}:{MAC_DATA}/{rel}'],
+            timeout=15, capture_output=True,
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
 def _sync_file_to_mac(rel: str) -> None:
-    """Push one file back to the Mac asynchronously (best-effort)."""
+    """Push one file back to the Mac in the background. If that fails it is
+    remembered and retried until it gets there."""
     if not MAC_HOST or not MAC_USER or not MAC_DATA:
         return
-    src = str(DATA_DIR / rel)
-    dst = f'{MAC_USER}@{MAC_HOST}:{MAC_DATA}/{rel}'
+    _set_pending(rel, True)
 
     def _run():
-        try:
-            subprocess.run(
-                ['rsync', '-az', '--timeout=10', src, dst],
-                timeout=15, capture_output=True,
-            )
-        except Exception:
-            pass
+        if _push_to_mac(rel):
+            _set_pending(rel, False)
 
     threading.Thread(target=_run, daemon=True).start()
+
+
+def _retry_pending_loop() -> None:
+    while True:
+        _time.sleep(30)
+        if not MAC_HOST:
+            continue
+        for rel in sorted(_pending()):
+            if not (DATA_DIR / rel).exists():
+                _set_pending(rel, False)
+            elif _push_to_mac(rel):
+                _set_pending(rel, False)
 
 
 def _merge_habits(pi_habits: list, mac_habits: list) -> list:
@@ -159,7 +202,9 @@ def _pull_from_mac() -> str:
     dst = str(DATA_DIR) + '/'
     try:
         r = subprocess.run(
-            ['rsync', '-az', '--timeout=15', '--exclude=cache/', src, dst],
+            # --update: a file the phone changed here more recently than the
+            # Mac's copy is kept (it is still on its way to the Mac).
+            ['rsync', '-az', '--update', '--timeout=15', '--exclude=cache/', src, dst],
             timeout=20, capture_output=True, text=True,
         )
         if r.returncode != 0:
@@ -286,13 +331,18 @@ def _add_event(title: str, start: str, end: str = '', color: str = '') -> None:
 
 
 
-def _add_study_session(start: str, minutes: int) -> None:
-    p = DATA_DIR / 'study_sessions.json'
-    sessions: list = json.loads(p.read_text()) if p.exists() else []
-    sessions.append({'start': start, 'minutes': minutes})
-    sessions.sort(key=lambda s: s.get('start', ''), reverse=True)
-    _atomic_write(p, json.dumps(sessions, indent=1, ensure_ascii=False))
-    _sync_file_to_mac('study_sessions.json')
+def _add_study_session(start: str, minutes: int, habit: str = '') -> None:
+    """Add a timed session. habit: the minutes habit it was for; Study (the
+    default, and every older session) is stored without the key."""
+    s = {'start': start, 'minutes': minutes}
+    if habit and habit != 'Study':
+        s['habit'] = habit
+
+    def fn(sessions):
+        sessions.append(s)
+        sessions.sort(key=lambda x: x.get('start', ''), reverse=True)
+        return sessions
+    _update_json('study_sessions.json', [], fn)
 
 
 # ── notes ─────────────────────────────────────────────────────────────────────
@@ -553,6 +603,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._err(400, 'bad path')
                 return
             self._file(DATA_DIR / rel, _mime(rel))
+        elif path == '/api/pending':
+            self._json(sorted(_pending()))
         elif path == '/api/ping':
             self._json({'ok': True})
         elif path == '/api/sync':
@@ -741,7 +793,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._err(400, 'start and minutes required')
                 return
             try:
-                _add_study_session(start2, int(minutes))
+                _add_study_session(start2, int(minutes), str(body.get('habit') or ''))
                 self._json({'ok': True})
             except Exception as e:
                 self._err(500, str(e))
@@ -1089,6 +1141,7 @@ if __name__ == '__main__':
         print('  sync  → disabled (set MAC_USER/MAC_HOST/MAC_DATA in pi_server.py)')
     else:
         print(f'  sync  → {MAC_USER}@{MAC_HOST}:{MAC_DATA}')
+    threading.Thread(target=_retry_pending_loop, daemon=True).start()
     try:
         _ThreadingServer(('', port), Handler).serve_forever()
     except KeyboardInterrupt:

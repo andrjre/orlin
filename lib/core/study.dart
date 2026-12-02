@@ -1,17 +1,26 @@
 class StudySession {
-  StudySession({required this.start, required this.minutes});
+  StudySession({required this.start, required this.minutes, this.habit});
 
   final DateTime start; // UTC
   final int minutes;
 
+  /// The minutes habit this was timed for. Null means Study (every session
+  /// saved before the timer could time other habits).
+  final String? habit;
+
+  /// The habit name this session counts towards.
+  String get habitName => habit ?? 'Study';
+
   Map<String, dynamic> toJson() => {
         'start': start.toIso8601String(),
         'minutes': minutes,
+        if (habit != null) 'habit': habit,
       };
 
   factory StudySession.fromJson(Map<String, dynamic> j) => StudySession(
         start: DateTime.parse(j['start'] as String),
         minutes: (j['minutes'] as num).toInt(),
+        habit: j['habit'] as String?,
       );
 }
 

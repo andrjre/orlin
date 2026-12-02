@@ -237,3 +237,18 @@ Known loose ends:
   day, toggleOn). Editing goal or unit in the Edit dialog calls `changeGoal(from: today)`; a second change the
   same day replaces the first. Weekly charts split at each change so units never add up. The Habit-app import
   leaves unit and goal alone once a habit has history. Phone: `hAt(h, k)` in index.html.
+- Timer for any minutes habit (2 Dec): the Study timer times `timerHabit` (Study, Read, any active habit with
+  unit min). Switch only at zero (Mac pills under the title; phone pills in #timer-habits). `StudySession.habit`
+  is null for Study (all older sessions), else the habit name. A finished session adds its minutes to that habit
+  today; `_syncStudyHabit` (on load / phone sessions) only raises an entry to the timed total, never lowers it
+  and keeps the memo, so typed-in minutes stay. Phone posts `habit` to /api/study/session (now via _update_json).
+- Reloads (2 Dec): the 5 s watcher skips the app's own saves of tasks.json/habits.json (`store.written`), and
+  applies outside changes to habits in place (`Habit.refreshFrom`), so screens holding a Habit stay live.
+- Sync safety (2 Dec): Pi -> Mac pushes use --update and a failed push is kept in ~/orlin/sync/pending.json and
+  retried every 30 s (`/api/pending` lists it). `mac_to_pi.sh` first pulls the pending files (so its --delete
+  can't remove a phone note or photo made while the Mac slept), then pushes. /api/sync (phone Reload and its
+  5-minute pull) uses --update, so it no longer overwrites newer phone changes. Remaining gap: if the Mac app
+  saves the same file before a pending phone change arrives, the Mac's newer copy wins.
+- Backups (2 Dec): `sync/backup.sh`, daily 21:00 via ~/Library/LaunchAgents/com.andrjre.orlin.backup.plist
+  (copy in sync/). Dated snapshots of data/ (no cache) in ~/Documents/orlin-backups/ and on the Pi in
+  ~/orlin-backups/, hard-linked between days, last 30 kept. Log: /tmp/orlin-backup.log.

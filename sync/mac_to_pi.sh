@@ -18,6 +18,20 @@ if [ -z "$(ls -A "$LOCAL" 2>/dev/null)" ]; then
   exit 0
 fi
 
+# First fetch anything the phone changed that hasn't reached this Mac yet
+# (the Pi lists those in ~/orlin/sync/pending.json while it keeps retrying).
+# Without this, --delete below would remove a note or photo added on the phone
+# while the Mac was asleep. --update: a newer copy here is never replaced.
+PENDING=$(ssh -o ConnectTimeout=5 -o BatchMode=yes "$PI_USER@$PI_HOST" \
+  'cat ~/orlin/sync/pending.json 2>/dev/null' 2>>/tmp/orlin-sync.log \
+  | python3 -c 'import json,sys
+try: print("\n".join(json.load(sys.stdin)))
+except Exception: pass')
+if [ -n "$PENDING" ]; then
+  printf '%s\n' "$PENDING" | rsync -az --update --files-from=- \
+    "$PI_USER@$PI_HOST:$PI_PATH/" "$LOCAL/" 2>>/tmp/orlin-sync.log
+fi
+
 rsync -az --update --delete \
   --exclude='*.tmp' --exclude='cache/exercises/' \
   "$LOCAL/" \
