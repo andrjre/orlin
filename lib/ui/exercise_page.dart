@@ -938,6 +938,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
   List<OffProduct> _results = [];
   bool _searching = false;
   bool _manualMode = false;
+  String? _manMeal; // meal picked in the manual form (else the open meal or time of day)
   bool _mealMode = false;
   bool _barcodeMode = false;
   bool _savingMeal = false;
@@ -1796,6 +1797,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       date: _activeDate,
       name: name, kcal: kcal, quantity: 1.0, unit: 'kcal',
+      meal: _manMeal ?? _activeMeal ?? AppState.guessMeal(),
       protein: double.tryParse(_manProtCtrl.text.trim()),
       carbs:   double.tryParse(_manCarbCtrl.text.trim()),
       fat:     double.tryParse(_manFatCtrl.text.trim()),
@@ -1812,6 +1814,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
         _manNameCtrl.clear(); _manKcalCtrl.clear();
         _manProtCtrl.clear(); _manCarbCtrl.clear(); _manFatCtrl.clear();
         _manualMode = false;
+        _manMeal = null;
       });
     }
   }
@@ -2530,6 +2533,23 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                 ]),
                 const SizedBox(height: 6),
                 Row(children: [
+                  if (!_mealMode) ...[
+                    // Which meal it goes in.
+                    DropdownButton<String>(
+                      value: _manMeal ?? _activeMeal ?? AppState.guessMeal(),
+                      isDense: true,
+                      underline: const SizedBox.shrink(),
+                      style: const TextStyle(fontSize: 12, color: Palette.text),
+                      items: const [
+                        DropdownMenuItem(value: 'breakfast', child: Text('Breakfast')),
+                        DropdownMenuItem(value: 'lunch', child: Text('Lunch')),
+                        DropdownMenuItem(value: 'dinner', child: Text('Dinner')),
+                        DropdownMenuItem(value: 'snack', child: Text('Snacks')),
+                      ],
+                      onChanged: (v) => setState(() => _manMeal = v),
+                    ),
+                    const SizedBox(width: 14),
+                  ],
                   Text('Macros (optional)  ',
                       style: const TextStyle(fontSize: 11, color: Palette.muted)),
                   _macroField(_manProtCtrl, 'P g'),
@@ -2748,33 +2768,6 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
           ],
           const SizedBox(height: 14),
         ],
-
-        // Entries with no meal assigned (old data / quick-add)
-        () {
-          final unassigned = entries.where((e) => e.meal == null).toList();
-          if (unassigned.isEmpty) return const SizedBox.shrink();
-          if (_managing) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _MealSection(
-                label: 'Other', icon: Icons.restaurant_outlined, entries: unassigned,
-                isActive: false, onAdd: () {},
-                onDelete: widget.state.deleteFoodEntry, onEdit: widget.state.editFoodEntry,
-                selecting: true, selected: _sel, onToggle: _toggleSel,
-                onToggleAll: () => _toggleSelAll(unassigned),
-              ),
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Other', style: TextStyle(fontSize: 11, color: Palette.muted)),
-              const SizedBox(height: 4),
-              _FoodTable(entries: unassigned, onDelete: widget.state.deleteFoodEntry),
-              const SizedBox(height: 8),
-            ],
-          );
-        }(),
 
         // ── Saved meals quick-log ─────────────────────────────────
         if (meals.isNotEmpty) ...[
@@ -3505,90 +3498,6 @@ class _MealChip extends StatelessWidget {
       ),
     );
   }
-}
-
-class _FoodTable extends StatelessWidget {
-  const _FoodTable({required this.entries, required this.onDelete});
-  final List<FoodEntry> entries;
-  final Future<void> Function(String id) onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final total = entries.fold(0.0, (s, e) => s + e.total).round();
-    return Container(
-      decoration: BoxDecoration(
-        color: Palette.panel,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Palette.line),
-      ),
-      child: Column(
-        children: [
-          _header(),
-          for (final e in entries) ...[
-            const Divider(height: 1, color: Palette.line),
-            _row(e),
-          ],
-          const Divider(height: 1, color: Palette.line),
-          _totalRow(total),
-        ],
-      ),
-    );
-  }
-
-  Widget _header() => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-    child: Row(children: [
-      Expanded(child: Text('FOOD', style: _hdr)),
-      SizedBox(width: 80, child: Text('QUANTITY', textAlign: TextAlign.right, style: _hdr)),
-      SizedBox(width: 70, child: Text('KCAL', textAlign: TextAlign.right, style: _hdr)),
-      const SizedBox(width: 32),
-    ]),
-  );
-
-  Widget _row(FoodEntry e) => Padding(
-    padding: const EdgeInsets.fromLTRB(14, 9, 8, 9),
-    child: Row(children: [
-      Expanded(child: WordText(e.name, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
-      SizedBox(width: 80, child: Text(
-        e.unit == 'kcal'
-            ? '—'
-            : '${e.quantity % 1 == 0 ? e.quantity.round() : e.quantity.toStringAsFixed(1)} ${e.unit}',
-        textAlign: TextAlign.right,
-        style: const TextStyle(fontSize: 12, color: Palette.muted),
-      )),
-      SizedBox(width: 70, child: Text(
-        '${e.total.round()}',
-        textAlign: TextAlign.right,
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-      )),
-      SizedBox(
-        width: 32,
-        child: IconButton(
-          icon: const Icon(Icons.close, size: 14),
-          color: Palette.muted,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(),
-          onPressed: () => onDelete(e.id),
-        ),
-      ),
-    ]),
-  );
-
-  Widget _totalRow(int total) => Padding(
-    padding: const EdgeInsets.fromLTRB(14, 9, 8, 9),
-    child: Row(children: [
-      const Expanded(child: Text('Total', style: TextStyle(fontSize: 12, color: Palette.muted))),
-      SizedBox(width: 80, child: const SizedBox()),
-      SizedBox(width: 70, child: Text(
-        '$total',
-        textAlign: TextAlign.right,
-        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Palette.accent),
-      )),
-      const SizedBox(width: 32),
-    ]),
-  );
-
-  static const _hdr = TextStyle(fontSize: 10, letterSpacing: 1.1, color: Palette.muted, fontWeight: FontWeight.w700);
 }
 
 class _WheelPicker extends StatelessWidget {

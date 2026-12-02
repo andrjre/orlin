@@ -184,6 +184,10 @@ Known loose ends:
   Select all bar, and per-meal select (tap the meal header). Move / Copy pick a day and a meal ("Keep
   meal" keeps each item's own); Delete asks first. AppState `moveFoodEntries`, `copyFoodEntries`,
   `deleteFoodEntries` resync the Calories habit for every day touched.
+- Every food sits in a meal; there is no "Other" section. The Manual form has a meal picker (default: the open
+  meal, else time of day: <10 breakfast, <15 lunch, <20 dinner, else snack, same as the phone's `_guessMeal`).
+  `addFoodEntry` fills a missing meal the same way, and `_fileUnassignedFoods` files old meal-less entries by the
+  time in their id when the food log loads.
 - Calorie targets: "Targets" (next to Manage, by the date) opens a Daily targets dialog. Empty protein
   or fat means auto (2 g/kg, 25% of kcal); carbs are what's left. Saved in health_settings.json.
 - Phone food tab (30 Nov): Targets sheet (`/api/health_settings/set`), Manage mode (`/api/calories/batch`

@@ -355,7 +355,27 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Meal for a food logged now, by time of day (same rule as the phone).
+  static String guessMeal([DateTime? at]) {
+    final h = (at ?? DateTime.now()).hour;
+    return h < 10 ? 'breakfast' : h < 15 ? 'lunch' : h < 20 ? 'dinner' : 'snack';
+  }
+
+  /// Every food sits in a meal. Entries without one (older quick-adds) get the
+  /// meal for the time they were logged (ids are ms timestamps), else snack.
+  Future<void> _fileUnassignedFoods() async {
+    var changed = false;
+    for (final e in foodLog) {
+      if (e.meal != null) continue;
+      final ms = int.tryParse(e.id);
+      e.meal = ms != null && ms > 1000000000000 ? guessMeal(DateTime.fromMillisecondsSinceEpoch(ms)) : 'snack';
+      changed = true;
+    }
+    if (changed) await store.saveCalories(foodLog);
+  }
+
   Future<void> addFoodEntry(FoodEntry e) async {
+    e.meal ??= guessMeal();
     foodLog.add(e);
     await store.saveCalories(foodLog);
     await _syncCaloriesHabit(dates: {e.date});
@@ -451,6 +471,9 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> addFoodEntries(List<FoodEntry> entries) async {
+    for (final e in entries) {
+      e.meal ??= guessMeal();
+    }
     foodLog.addAll(entries);
     await store.saveCalories(foodLog);
     await _syncCaloriesHabit(dates: entries.map((e) => e.date).toSet());
@@ -590,6 +613,7 @@ class AppState extends ChangeNotifier {
       await _restoreStudyTimer();
       paychecks = await store.loadPaychecks();
       foodLog = await store.loadCalories();
+      await _fileUnassignedFoods();
       savedMeals = await store.loadMeals();
       customFoods = await store.loadCustomFoods();
       favouriteFoods = await store.loadFavouriteFoods();
@@ -642,6 +666,7 @@ class AppState extends ChangeNotifier {
       studySessions = await store.loadStudySessions();
       paychecks = await store.loadPaychecks();
       foodLog = await store.loadCalories();
+      await _fileUnassignedFoods();
       savedMeals = await store.loadMeals();
       customFoods = await store.loadCustomFoods();
       favouriteFoods = await store.loadFavouriteFoods();
@@ -1365,6 +1390,7 @@ class AppState extends ChangeNotifier {
       'review_log.json': () async => reviewLog = await store.loadReviewLog(),
       'calories.json': () async {
         foodLog = await store.loadCalories();
+      await _fileUnassignedFoods();
         await _syncCaloriesHabit();
       },
       'settings.json': () async => settings = await store.loadSettings(),
