@@ -923,6 +923,10 @@ class AppState extends ChangeNotifier {
 
   /// Links [t] to calendar event [e] (null unlinks).
   Future<void> linkTaskToEvent(Task t, CalendarEvent? e) async {
+    // "Due by" the old event: its deadline was that event, so it goes too.
+    if (t.deadline != null && t.deadlineEventId == null && t.eventStart != null && t.deadline == t.eventStart) {
+      t.deadline = e?.start;
+    }
     t.eventUid = e?.uid;
     t.eventTitle = e?.title;
     t.eventStart = e?.start;

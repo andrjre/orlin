@@ -218,7 +218,9 @@ Known loose ends:
   Never add empty text blocks around aligned lines: blocks join with '\n', so they would add blank lines.
   Cmd+L / Cmd+Shift+E / Cmd+R (Cmd+E stays inline code) and ribbon buttons. Preview and phone render it; the
   phone editor keeps it via `data-align`.
-- Today tasks: Tasks / Relists tabs (relists = tasks titled "Relist …"), counts beside each.
+- Today tasks: Tasks / Relists tabs (relists = tasks titled "Relist …"), counts beside each. A task with a
+  deadline: the clock button opens Change / Remove deadline; the flag line also has an x. Unlinking a task that
+  was "due by" its event clears that deadline too.
 - Workout mode (2 Dec): "Start workout" on the rota card (Mac `ui/workout_mode.dart`, phone `startWorkout()` in
   index.html). One exercise per screen: one big drawing alternating start/finish every 1.5 s (click to hold),
   steps, set circles (tick starts a 90 s rest timer), Previous/Next (Mac: arrows, Space ticks a set, Esc ends;

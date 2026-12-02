@@ -1096,13 +1096,41 @@ class _TaskTile extends StatelessWidget {
                   if (e != null) await state.linkTaskToEvent(t, e);
                 },
               ),
-              IconButton(
-                tooltip: t.deadline != null ? 'Change deadline' : 'Set deadline',
-                visualDensity: VisualDensity.compact,
-                icon: Icon(Icons.schedule, size: 16,
-                    color: t.deadline != null ? dlColor : Palette.muted.withValues(alpha: 0.4)),
-                onPressed: () => _pickDeadline(context),
-              ),
+              if (t.deadline == null)
+                IconButton(
+                  tooltip: 'Set deadline',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.schedule, size: 16, color: Palette.muted.withValues(alpha: 0.4)),
+                  onPressed: () => _pickDeadline(context),
+                )
+              else
+                // With a deadline: change it or remove it.
+                PopupMenuButton<bool>(
+                  tooltip: 'Deadline',
+                  icon: Icon(Icons.schedule, size: 16, color: dlColor),
+                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                  onSelected: (remove) => remove ? state.setTaskDeadline(t, null) : _pickDeadline(context),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: false,
+                      height: 36,
+                      child: Row(children: [
+                        Icon(Icons.edit_calendar_outlined, size: 16, color: Palette.muted),
+                        SizedBox(width: 10),
+                        Text('Change deadline', style: TextStyle(fontSize: 13)),
+                      ]),
+                    ),
+                    PopupMenuItem(
+                      value: true,
+                      height: 36,
+                      child: Row(children: [
+                        Icon(Icons.event_busy_outlined, size: 16, color: Palette.muted),
+                        SizedBox(width: 10),
+                        Text('Remove deadline', style: TextStyle(fontSize: 13)),
+                      ]),
+                    ),
+                  ],
+                ),
               IconButton(
                 tooltip: 'Delete task',
                 visualDensity: VisualDensity.compact,
@@ -1149,10 +1177,19 @@ class _TaskTile extends StatelessWidget {
                   const SizedBox(width: 3),
                   Text(_fmtDeadline(t.deadline!),
                       style: TextStyle(fontSize: 11, color: dlColor)),
-                  const SizedBox(width: 6),
-                  GestureDetector(
-                    onTap: () => state.setTaskDeadline(t, null),
-                    child: Icon(Icons.close, size: 11, color: Palette.muted.withValues(alpha: 0.5)),
+                  const SizedBox(width: 4),
+                  Tooltip(
+                    message: 'Remove deadline',
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: () => state.setTaskDeadline(t, null),
+                        child: const Padding(
+                          padding: EdgeInsets.all(3),
+                          child: Icon(Icons.close, size: 13, color: Palette.muted),
+                        ),
+                      ),
+                    ),
                   ),
                 ]),
               ),
