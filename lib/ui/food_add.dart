@@ -182,6 +182,11 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
   String? _added; // last added, shown briefly
   bool _barcode = false;
   final _barcodeCtrl = TextEditingController();
+  // Manual entry: a food typed from its label; it joins "Your foods" once logged.
+  bool _manual = false;
+  final _mName = TextEditingController(), _mKcal = TextEditingController(), _mP = TextEditingController(),
+      _mC = TextEditingController(), _mF = TextEditingController(), _mUnit = TextEditingController(text: 'serving'),
+      _mQty = TextEditingController(text: '1');
   String? _problem;
 
   @override
@@ -199,6 +204,9 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
     _searchFocus.dispose();
     _qty.dispose();
     _barcodeCtrl.dispose();
+    for (final c in [_mName, _mKcal, _mP, _mC, _mF, _mUnit, _mQty]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -338,6 +346,63 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
         p: x.p == null ? null : x.p! * g, c: x.c == null ? null : x.c! * g, f: x.f == null ? null : x.f! * g);
   }
 
+  Future<void> _addManual() async {
+    double? n(TextEditingController c) => double.tryParse(c.text.trim().replaceAll(',', '.'));
+    final name = _mName.text.trim(), kcal = n(_mKcal), qty = n(_mQty) ?? 1;
+    if (name.isEmpty || kcal == null || kcal < 0 || qty <= 0) return;
+    final unit = _mUnit.text.trim().isEmpty ? 'serving' : _mUnit.text.trim();
+    await widget.state.addFoodEntries([
+      _entry(_Item(name: name, kcal: kcal, unit: unit, qty: qty, p: n(_mP), c: n(_mC), f: n(_mF)), qty, 0),
+    ]);
+    for (final c in [_mName, _mKcal, _mP, _mC, _mF]) {
+      c.clear();
+    }
+    _mUnit.text = 'serving';
+    _mQty.text = '1';
+    setState(() {
+      _added = name;
+      _manual = false;
+    });
+    _searchFocus.requestFocus();
+  }
+
+  Widget _manualForm() {
+    InputDecoration d(String l, [String? suffix]) => InputDecoration(labelText: l, suffixText: suffix);
+    final num = [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))];
+    Widget field(TextEditingController c, String l, [String? suffix]) => Expanded(
+          child: TextField(controller: c, inputFormatters: num, decoration: d(l, suffix), onSubmitted: (_) => _addManual()),
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        TextField(controller: _mName, autofocus: true, decoration: d('Name'), onSubmitted: (_) => _addManual()),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: TextField(controller: _mUnit, decoration: d('Portion'))),
+          const SizedBox(width: 10),
+          field(_mKcal, 'Calories', 'kcal'),
+        ]),
+        const SizedBox(height: 12),
+        Row(children: [
+          field(_mP, 'Protein', 'g'),
+          const SizedBox(width: 10),
+          field(_mC, 'Carbs', 'g'),
+          const SizedBox(width: 10),
+          field(_mF, 'Fat', 'g'),
+        ]),
+        const SizedBox(height: 12),
+        Row(children: [
+          SizedBox(width: 120, child: TextField(controller: _mQty, inputFormatters: num, decoration: d('How many'),
+              onSubmitted: (_) => _addManual())),
+          const Spacer(),
+          TextButton(onPressed: () => setState(() => _manual = false), child: const Text('Back')),
+          const SizedBox(width: 8),
+          FilledButton(onPressed: _addManual, child: Text('Add to ${_meals.firstWhere((m) => m.$1 == _meal).$2}')),
+        ]),
+      ]),
+    );
+  }
+
   Future<void> _lookupBarcode() async {
     final code = _barcodeCtrl.text.trim();
     if (code.isEmpty) return;
@@ -372,7 +437,9 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
         child: CallbackShortcuts(
           bindings: {
             const SingleActivator(LogicalKeyboardKey.escape): () {
-              if (_picked != null) {
+              if (_manual) {
+                setState(() => _manual = false);
+              } else if (_picked != null) {
                 setState(() => _picked = null);
               } else {
                 Navigator.pop(context);
@@ -382,7 +449,8 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _header(),
             const Divider(height: 1, color: Palette.line),
-            Expanded(child: Align(alignment: Alignment.topCenter, child: _picked != null ? _portion() : _list())),
+            Expanded(child: Align(alignment: Alignment.topCenter,
+                child: _manual ? _manualForm() : _picked != null ? _portion() : _list())),
             if (_added != null || _problem != null) _footerNote(),
           ]),
         ),
@@ -450,6 +518,15 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
                   ),
           ),
           const SizedBox(width: 6),
+          IconButton(
+            tooltip: 'Enter manually',
+            icon: Icon(Icons.edit_note, size: 22, color: _manual ? Palette.accent : Palette.muted),
+            onPressed: () => setState(() {
+              _manual = !_manual;
+              _picked = null;
+              if (_manual && _search.text.trim().isNotEmpty) _mName.text = _search.text.trim();
+            }),
+          ),
           IconButton(
             tooltip: _barcode ? 'Search' : 'Barcode',
             icon: Icon(_barcode ? Icons.search : Icons.qr_code_scanner, size: 20),

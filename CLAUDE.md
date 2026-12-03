@@ -329,3 +329,6 @@ Known loose ends:
   ("1 medium potato (175g)"); a product's pack serving comes first. The portion step offers the portions plus
   grams, and counts (½, 1, 1½, 2, 3); a portion logs as unit = label with kcal/macros per portion. Your own foods
   keep the unit and amount you used. Mac `portionsFor` in food_add.dart, phone `portionsFor` in index.html.
+- Manual food entry (3 Dec): Mac pencil button in the add-food screen, phone Manual tab: name, portion name,
+  calories and P/C/F per portion, how many. Logged as unit = portion; it then appears under "Your foods". Text already
+  typed in search becomes the name.

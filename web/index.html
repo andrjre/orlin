@@ -1069,6 +1069,7 @@ body.modal-open { overflow: hidden; }
     <div class="food-tabs">
       <button class="food-tab active" id="ftab-search" onclick="foodTab('search')">Search</button>
       <button class="food-tab" id="ftab-barcode" onclick="foodTab('barcode')">Barcode</button>
+      <button class="food-tab" id="ftab-manual" onclick="foodTab('manual')">Manual</button>
     </div>
     <div class="food-tab-body" id="food-tab-body"></div>
   </div>
@@ -5005,6 +5006,18 @@ function renderUsual() {
     (_ticked.size ? `<button class="food-log-btn food-add-ticked" onclick="addTickedFoods()">Add ${_ticked.size} · ${Math.round(total)} kcal</button>` : '');
 }
 const _qtyLabel = u => u.unit === 'g' || u.unit === 'ml' ? `${fmtNum(u.qty)}${u.unit}` : u.unit === 'serving' ? (u.qty == 1 ? '1 serving' : `${fmtNum(u.qty)} servings`) : `${fmtNum(u.qty)} ${u.unit}`;
+async function logManualFood() {
+  const n = id => parseFloat((_val(id) || '').replace(',', '.'));
+  const name = _val('mf-name'), kcal = n('mf-kcal'), qty = n('mf-qty') || 1;
+  if (!name || !(kcal >= 0)) { alert('Enter a name and calories.'); return; }
+  const entry = { id: String(Date.now()), date: foodDate, name, meal: _foodMeal || _guessMeal(), kcal, qty,
+    unit: _val('mf-unit') || 'serving', p: n('mf-p') || 0, c: n('mf-c') || 0, f: n('mf-f') || 0 };
+  foodEntries.push(entry);
+  renderFood();
+  closeFoodModal();
+  _usual = null;
+  try { await postJSON('/api/calories/add', entry); } catch (e) { alert('Could not save: ' + e.message); await loadFood(); }
+}
 async function addTickedFoods() {
   const list = (_usual[_foodMeal] || []).filter((u, i) => _ticked.has(i));
   const now = Date.now();
@@ -5042,6 +5055,22 @@ function closeFoodModal() {
 function foodTab(tab) {
   document.getElementById('ftab-search').classList.toggle('active', tab === 'search');
   document.getElementById('ftab-barcode').classList.toggle('active', tab === 'barcode');
+  document.getElementById('ftab-manual').classList.toggle('active', tab === 'manual');
+  if (tab === 'manual') {
+    // A food typed from its label; it joins "Your foods" once logged.
+    const q = (document.getElementById('food-search-input')?.value || '').trim();
+    document.getElementById('food-tab-body').innerHTML = `
+      <div class="chips" style="margin-bottom:10px">${_MEALS.map(([k, l]) => `<button class="chip${k === _foodMeal ? ' on' : ''}" onclick="_foodMeal='${k}';this.parentNode.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b===this))">${l}</button>`).join('')}</div>
+      ${_inp('mf-name', 'Name', q)}
+      <div style="display:flex;gap:8px"><div style="flex:1;min-width:0">${_inp('mf-unit', 'Portion', 'serving')}</div>
+        <div style="flex:1;min-width:0">${_inp('mf-kcal', 'Calories', '', 'number', 'inputmode="decimal"')}</div></div>
+      <div style="display:flex;gap:8px">${[['mf-p', 'Protein (g)'], ['mf-c', 'Carbs (g)'], ['mf-f', 'Fat (g)']].map(([id, l]) =>
+        `<div style="flex:1;min-width:0">${_inp(id, l, '', 'number', 'inputmode="decimal"')}</div>`).join('')}</div>
+      <div style="display:flex;gap:8px;align-items:flex-end"><div style="width:110px">${_inp('mf-qty', 'How many', '1', 'number', 'inputmode="decimal"')}</div>
+        <button class="food-log-btn" style="flex:1;margin-bottom:12px" onclick="logManualFood()">Log food</button></div>`;
+    setTimeout(() => document.getElementById(q ? 'mf-kcal' : 'mf-name')?.focus(), 50);
+    return;
+  }
   if (tab === 'search') {
     document.getElementById('food-tab-body').innerHTML =
       `<div class="chips" id="food-meal-chips" style="margin-bottom:10px">${_MEALS.map(([k, l]) => `<button class="chip${k === _foodMeal ? ' on' : ''}" data-m="${k}" onclick="setFoodMeal('${k}')">${l}</button>`).join('')}</div>
