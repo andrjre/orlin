@@ -50,6 +50,21 @@ class _Item {
 
   String get key => '${name.toLowerCase()}|$unit';
 
+  /// Everyday portions for a per-gram food: the pack serving first (products),
+  /// then the matching rule from assets/portions.json. Empty for foods logged
+  /// in their own units.
+  late final List<(String, double)> portions = unit != 'g' && unit != 'ml'
+      ? const []
+      : [
+          if (servingGrams != null && servingGrams! > 0) (servingName ?? 'serving', servingGrams!),
+          ...portionsFor(name).where((p) => servingGrams == null || p.$2 != servingGrams),
+        ];
+
+  /// What a list row shows: "1 medium potato (175g)" when there is a portion.
+  (String, double) get shown => portions.isNotEmpty && product == null
+      ? ('1 ${portions.first.$1} (${_fmt(portions.first.$2)}$unit)', kcal * portions.first.$2)
+      : (product != null ? 'per 100g' : _portionLabel(unit, qty), product != null ? kcal * 100 : kcal * qty);
+
   static _Item fromEntry(FoodEntry e, {int count = 0}) => _Item(
       name: e.name, kcal: e.kcal, unit: e.unit, qty: e.quantity, p: e.protein, c: e.carbs, f: e.fat, count: count);
 
@@ -80,6 +95,33 @@ String _portionLabel(String unit, double qty) => switch (unit) {
       'serving' => qty == 1 ? '1 serving' : '${_fmt(qty)} servings',
       _ => '${_fmt(qty)} $unit',
     };
+
+/// Typical UK portions (assets/portions.json): [label, words, not-words, [[portion, grams], ...]].
+List<(List<String>, List<String>, List<(String, double)>)> _portionRules = [];
+Future<void> _loadPortions() async {
+  if (_portionRules.isNotEmpty) return;
+  final raw = jsonDecode(await rootBundle.loadString('assets/portions.json')) as List;
+  _portionRules = [
+    for (final r in raw)
+      if ((r[1] as List).isNotEmpty)
+        (
+          [for (final w in r[1] as List) w as String],
+          [for (final w in r[2] as List) w as String],
+          [for (final p in r[3] as List) ((p as List)[0] as String, ((p)[1] as num).toDouble())],
+        ),
+  ];
+}
+
+/// Portions for a food name: the first rule whose words are all words in the
+/// name (plural -s/-es either way) and none of its not-words are.
+List<(String, double)> portionsFor(String name) {
+  final tokens = name.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((t) => t.isNotEmpty).toList();
+  bool has(String w) => tokens.any((t) => t == w || t == '${w}s' || t == '${w}es' || w == '${t}s' || w == '${t}es');
+  for (final (words, not, ps) in _portionRules) {
+    if (words.every(has) && !not.any(has)) return ps;
+  }
+  return const [];
+}
 
 /// The bundled UK food list (CoFID 2021, per 100 g), loaded once.
 List<_Item>? _ukFoods;
@@ -135,6 +177,7 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
   Timer? _debounce;
   int _searchSeq = 0;
   _Item? _picked; // portion step
+  int _unitIdx = -1; // index into _picked.portions, -1 = grams
   bool _fetching = false;
   String? _added; // last added, shown briefly
   bool _barcode = false;
@@ -144,8 +187,8 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
   @override
   void initState() {
     super.initState();
-    _loadUk().then((v) {
-      if (mounted) setState(() => _uk = v);
+    Future.wait([_loadUk(), _loadPortions()]).then((v) {
+      if (mounted) setState(() => _uk = v.first as List<_Item>);
     });
   }
 
@@ -264,8 +307,10 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
       }
       item = _Item.fromProduct(full);
     }
-    _qty.text = _fmt(item.qty);
+    final hasPortions = item.portions.isNotEmpty;
+    _qty.text = hasPortions ? '1' : _fmt(item.qty);
     setState(() {
+      _unitIdx = hasPortions ? 0 : -1;
       _picked = item;
       _problem = null;
     });
@@ -275,7 +320,7 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
     final x = _picked!;
     final q = double.tryParse(_qty.text.replaceAll(',', '.'));
     if (q == null || q <= 0) return;
-    await widget.state.addFoodEntries([_entry(x, q, 0)]);
+    await widget.state.addFoodEntries([_entry(_inUnit(x), q, 0)]);
     setState(() {
       _added = x.name;
       _picked = null;
@@ -283,6 +328,14 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
       _products = [];
     });
     _searchFocus.requestFocus();
+  }
+
+  /// The picked food expressed in the chosen portion (kcal and macros per portion).
+  _Item _inUnit(_Item x) {
+    if (_unitIdx < 0 || _unitIdx >= x.portions.length) return x;
+    final (label, g) = x.portions[_unitIdx];
+    return _Item(name: x.name, kcal: x.kcal * g, unit: label, qty: 1,
+        p: x.p == null ? null : x.p! * g, c: x.c == null ? null : x.c! * g, f: x.f == null ? null : x.f! * g);
   }
 
   Future<void> _lookupBarcode() async {
@@ -505,16 +558,10 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(x.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
                 const SizedBox(height: 2),
-                Text(
-                  x.product != null ? 'per 100g' : _portionLabel(x.unit, x.qty),
-                  style: const TextStyle(fontSize: 11, color: Palette.muted),
-                ),
+                Text(x.shown.$1, style: const TextStyle(fontSize: 11, color: Palette.muted)),
               ]),
             ),
-            Text(
-              x.product != null ? '${(x.kcal * 100).round()} kcal' : '${(x.kcal * x.qty).round()} kcal',
-              style: const TextStyle(fontSize: 13, color: Palette.muted),
-            ),
+            Text('${x.shown.$2.round()} kcal', style: const TextStyle(fontSize: 13, color: Palette.muted)),
           ]),
         ),
       ),
@@ -522,29 +569,53 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
   }
 
   Widget _portion() {
-    final x = _picked!;
+    final base = _picked!;
+    final x = _inUnit(base);
     final q = double.tryParse(_qty.text.replaceAll(',', '.')) ?? 0;
     String m(double? v) => v == null ? '–' : '${_fmt(v * q)}g';
+    final inGrams = _unitIdx < 0 && (base.unit == 'g' || base.unit == 'ml');
     final chips = <(String, double)>[
-      if (x.unit == 'g' && x.servingGrams != null)
-        ('1 ${x.servingName ?? 'serving'} (${_fmt(x.servingGrams!)}g)', x.servingGrams!),
-      if (x.unit == 'g') ...[('50g', 50), ('100g', 100), ('150g', 150), ('200g', 200)],
-      if (x.unit != 'g' && x.unit != 'ml') ...[('½', 0.5), ('1', 1), ('2', 2)],
+      if (inGrams) ...[('50', 50), ('100', 100), ('150', 150), ('200', 200)] else ...[('½', 0.5), ('1', 1), ('1½', 1.5), ('2', 2), ('3', 3)],
     ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          if (x.image != null) ...[
+          if (base.image != null) ...[
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.network(x.image!, width: 56, height: 56, fit: BoxFit.cover,
+              child: Image.network(base.image!, width: 56, height: 56, fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => const SizedBox(width: 56, height: 56)),
             ),
             const SizedBox(width: 14),
           ],
-          Expanded(child: Text(x.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
+          Expanded(child: Text(base.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
         ]),
+        if (base.portions.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          // Unit: a portion (default) or grams.
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (var i = 0; i < base.portions.length; i++)
+              ChoiceChip(
+                label: Text('${base.portions[i].$1} (${_fmt(base.portions[i].$2)}${base.unit})', style: const TextStyle(fontSize: 12)),
+                selected: _unitIdx == i,
+                showCheckmark: false,
+                onSelected: (_) => setState(() {
+                  _unitIdx = i;
+                  _qty.text = '1';
+                }),
+              ),
+            ChoiceChip(
+              label: Text(base.unit == 'ml' ? 'ml' : 'grams', style: const TextStyle(fontSize: 12)),
+              selected: _unitIdx < 0,
+              showCheckmark: false,
+              onSelected: (_) => setState(() {
+                _unitIdx = -1;
+                _qty.text = _fmt(base.portions.first.$2);
+              }),
+            ),
+          ]),
+        ],
         const SizedBox(height: 18),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           SizedBox(
@@ -557,7 +628,8 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
               onChanged: (_) => setState(() {}),
               onSubmitted: (_) => _addPicked(),
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-              decoration: InputDecoration(suffixText: x.unit == 'serving' ? 'servings' : x.unit),
+              // The unit is shown by the selected chip above; only grams/servings need a suffix here.
+              decoration: InputDecoration(suffixText: inGrams ? base.unit : x.unit == 'serving' ? 'servings' : null),
             ),
           ),
           const Spacer(),
@@ -571,7 +643,7 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
         Wrap(spacing: 6, runSpacing: 6, children: [
           for (final (label, v) in chips)
             ChoiceChip(
-              label: Text(label, style: const TextStyle(fontSize: 12)),
+              label: Text(inGrams ? '$label${base.unit}' : label, style: const TextStyle(fontSize: 12)),
               selected: q == v,
               showCheckmark: false,
               onSelected: (_) => setState(() => _qty.text = _fmt(v)),

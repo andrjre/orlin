@@ -641,6 +641,8 @@ class Handler(BaseHTTPRequestHandler):
             self._file(WEB_DIR / 'index.html', 'text/html')
         elif path == '/manifest.json':
             self._file(WEB_DIR / 'manifest.json', 'application/manifest+json')
+        elif path == '/portions.json':
+            self._file(WEB_DIR / 'portions.json', 'application/json')
         elif path == '/foods_uk.json':
             # Bundled UK foods (CoFID 2021, Open Government Licence v3.0).
             self._file(WEB_DIR / 'foods_uk.json', 'application/json')

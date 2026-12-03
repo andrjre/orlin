@@ -16,3 +16,5 @@ flutter:
     # UK foods per 100 g: McCance and Widdowson's CoFID 2021, Public Health England,
     # Open Government Licence v3.0. Rebuilt by tool/cofid_to_json.py.
     - assets/foods_uk.json
+    # Typical UK portion weights ("1 medium potato" = 175 g), hand-written; see the file's first row.
+    - assets/portions.json

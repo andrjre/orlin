@@ -5025,6 +5025,7 @@ function showFoodModal(meal) {
   _ticked.clear();
   _loadUsual(true).then(renderUsual);
   _loadUk();
+  _loadPortions();
   document.getElementById('food-modal-overlay').classList.add('open');
   document.body.classList.add('modal-open');
   foodTab('search');
@@ -5163,7 +5164,10 @@ function renderFoodSearchResults(list, note) {
   if (!el) return;
   const row = (f, i, src) => `<div class="food-search-result" onclick="pickFood('${src}',${i})">`+
       `<span class="food-search-name">${esc(f.name)}</span>`+
-      `<span class="food-search-meta">${f.off ? (f.kcal ? f.kcal + ' kcal/100g' : '') : `${Math.round(f.kcal)} kcal · ${_qtyLabel({ qty: f.serving, unit: f.unit })}`}</span></div>`;
+      `<span class="food-search-meta">${f.off ? (f.kcal ? f.kcal + ' kcal/100g' : '') : (() => {
+        const p = !f.yours && _portionsOf(f)[0];
+        return p ? `${Math.round(f.kcal / f.serving * p[1])} kcal · 1 ${esc(p[0])}` : `${Math.round(f.kcal)} kcal · ${_qtyLabel({ qty: f.serving, unit: f.unit })}`;
+      })()}</span></div>`;
   window._foodLocalList = list.slice(0, 22);
   const ny = window._foodYoursCount || 0;
   el.innerHTML = (ny ? '<div class="food-sec">YOUR FOODS</div>' : '') +
@@ -5199,11 +5203,46 @@ async function offProduct(code, name) {
     const b = (p.brands || '').split(',')[0].trim();
     if (!name && b && !nm.toLowerCase().includes(b.toLowerCase())) nm = b + ' ' + nm;
     return { name: nm, kcal, protein: n['proteins_100g'] || 0, carbs: n['carbohydrates_100g'] || 0,
-      fat: n['fat_100g'] || 0, unit: 'g', serving: 100, defQty: parseFloat(p.serving_quantity) || 100 };
+      fat: n['fat_100g'] || 0, unit: 'g', serving: 100, defQty: parseFloat(p.serving_quantity) || 100,
+      servingGrams: parseFloat(p.serving_quantity) || null };
   } catch (e) { return 'busy'; }
 }
 
+// ── Portions ("1 medium potato") instead of grams; same table as the Mac (assets/portions.json).
+let _portionRules = null, _foodBase = null, _foodPortions = [], _portionIdx = -1;
+async function _loadPortions() {
+  if (_portionRules) return;
+  try { _portionRules = (await fetchJSON('/portions.json')).filter(r => r[1].length).map(r => [r[1], r[2], r[3]]); }
+  catch (_) { _portionRules = []; }
+}
+function portionsFor(name) {
+  const tokens = name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const has = w => tokens.some(t => t === w || t === w + 's' || t === w + 'es' || w === t + 's' || w === t + 'es');
+  for (const [words, not, ps] of (_portionRules || [])) if (words.every(has) && !not.some(has)) return ps;
+  return [];
+}
+function _portionsOf(food) {
+  if (food.unit !== 'g' && food.unit !== 'ml') return [];
+  const ps = food.servingGrams ? [['serving', food.servingGrams]] : [];
+  for (const p of portionsFor(food.name)) if (!ps.some(x => x[1] === p[1])) ps.push(p);
+  return ps;
+}
+// The food per one portion: kcal and macros for 1 × label.
+function _asPortion(food, [label, g]) {
+  const r = g / food.serving;
+  return { name: food.name, unit: label, serving: 1, defQty: 1, kcal: food.kcal * r,
+    protein: (food.protein || 0) * r, carbs: (food.carbs || 0) * r, fat: (food.fat || 0) * r };
+}
+function selectPortion(i) {
+  _portionIdx = i;
+  _foodSelected = i < 0 ? { ..._foodBase, defQty: _foodPortions.length ? _foodPortions[0][1] : _foodBase.defQty } : _asPortion(_foodBase, _foodPortions[i]);
+  _renderSelectedPanel(_foodSelected, 'food-selected-panel');
+}
 function selectFood(food) {
+  _foodBase = food;
+  _foodPortions = food.yours ? [] : _portionsOf(food); // your foods keep your usual amount
+  if (_foodPortions.length) { selectPortion(0); return; }
+  _portionIdx = -1;
   _foodSelected = food;
   _renderSelectedPanel(food, 'food-selected-panel');
 }
@@ -5214,9 +5253,13 @@ function _renderSelectedPanel(food, panelId) {
   const isWeight = food.unit === 'g' || food.unit === 'ml';
   const chips = isWeight
     ? [50,100,150,200].map(v => `<button class="food-chip" onclick="setFoodQty(${v})">${v}${food.unit}</button>`).join('')
-    : '';
+    : [0.5, 1, 1.5, 2, 3].map(v => `<button class="food-chip" onclick="setFoodQty(${v})">${v === 0.5 ? '½' : v === 1.5 ? '1½' : v}</button>`).join('');
+  const units = _foodPortions.length && _foodBase ? `<div class="food-serving-chips">${_foodPortions.map(([l, g], i) =>
+      `<button class="food-chip${_portionIdx === i ? ' active' : ''}" onclick="selectPortion(${i})">${esc(l)} (${fmtNum(g)}${_foodBase.unit})</button>`).join('')}
+      <button class="food-chip${_portionIdx < 0 ? ' active' : ''}" onclick="selectPortion(-1)">grams</button></div>` : '';
   panelEl.innerHTML = `<div class="food-selected-box">
     <div class="food-selected-name">${esc(food.name)}</div>
+    ${units}
     ${chips ? `<div class="food-serving-chips">${chips}</div>` : ''}
     <div class="food-qty-row">
       <input class="food-qty-input" id="food-qty" type="number" inputmode="decimal"
@@ -5238,7 +5281,8 @@ function setFoodQty(v) {
   const inp = document.getElementById('food-qty');
   if (inp) { inp.value = v; updateFoodPreview(); }
   document.querySelectorAll('.food-chip').forEach(c => {
-    c.classList.toggle('active', parseInt(c.textContent) === v);
+    if (!c.getAttribute('onclick')?.startsWith('setFoodQty')) return;
+    c.classList.toggle('active', c.getAttribute('onclick') === `setFoodQty(${v})`);
   });
 }
 

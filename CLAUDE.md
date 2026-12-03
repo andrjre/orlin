@@ -323,3 +323,9 @@ Known loose ends:
   the sheet for that meal.
 - The Habit-app import controls were removed (Andre only uses Orlin now). importLatest still runs if habits.json is
   ever empty.
+- Portions (3 Dec): `assets/portions.json` (copy in web/, served at /portions.json) maps food names to typical UK
+  portions: [label, words, not-words, [[portion, grams], ...]], first match wins, words match whole name words
+  (plural -s/-es either way). Per-gram foods (UK list, common list, products) default to their first portion
+  ("1 medium potato (175g)"); a product's pack serving comes first. The portion step offers the portions plus
+  grams, and counts (½, 1, 1½, 2, 3); a portion logs as unit = label with kcal/macros per portion. Your own foods
+  keep the unit and amount you used. Mac `portionsFor` in food_add.dart, phone `portionsFor` in index.html.
