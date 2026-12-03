@@ -280,3 +280,9 @@ Known loose ends:
   and Deadline (red, all-day without a time, optional task via "Add it to my tasks too").
   Watch for id clashes: the always-present New Event modal and Money's add-paycheck form use ev-* and pc-* ids,
   so sheets use es-*, pe-* etc.
+- Workout log (3 Dec): `showWorkoutMode` returns the sets ticked per item (null if left); Log session then lists only
+  exercises with a ticked set, with that many sets. Each row has a reps / sec switch (`ExerciseLog.seconds`);
+  schemes like "3 x 45s" start on sec (`RotaExercise.seconds`). Phone: same, in openLogWorkout(done).
+- Theme (3 Dec): text fields are rounded outlined boxes (inputDecorationTheme), outlines use a quiet line colour
+  (colorScheme.outline), dialogs have a 16 px radius and a thin border. Fields with `border: InputBorder.none`
+  stay borderless.

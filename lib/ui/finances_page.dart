@@ -320,8 +320,8 @@ class _ShiftsPanel extends StatelessWidget {
     return GlowPanel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const SectionTitle('CeX shifts'),
-          const Spacer(),
+          // SectionTitle has its own Spacer, so it needs a bounded width here.
+          const Expanded(child: SectionTitle('CeX shifts')),
           if (totalH > 0)
             Text(fmtHours(totalH),
                 style: const TextStyle(fontSize: 12, color: Palette.muted)),
@@ -413,8 +413,8 @@ class _PaychecksPanel extends StatelessWidget {
     return GlowPanel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const SectionTitle('Paychecks'),
-          const Spacer(),
+          // SectionTitle has its own Spacer, so it needs a bounded width here.
+          const Expanded(child: SectionTitle('Paychecks')),
           MouseRegion(
             cursor: SystemMouseCursors.click,
             child: GestureDetector(
