@@ -1544,14 +1544,14 @@ class _CardDialogState extends State<_CardDialog> {
         TextField(
           controller: _frontCtrl,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Front', hintText: 'Question or term'),
+          decoration: const InputDecoration(labelText: 'Question'),
           onSubmitted: (_) => FocusScope.of(context).nextFocus(),
         ),
         const SizedBox(height: 12),
         TextField(
           controller: _backCtrl,
           maxLines: 3,
-          decoration: const InputDecoration(labelText: 'Back', hintText: 'Answer or definition'),
+          decoration: const InputDecoration(labelText: 'Answer'),
           onSubmitted: (_) => FocusScope.of(context).nextFocus(),
         ),
         if (widget.decks.isNotEmpty) ...[

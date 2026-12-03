@@ -4321,6 +4321,7 @@ function openKeyword(id) {
     <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveKeyword(${esc(JSON.stringify(id || ''))})">Save</button>
     <button class="btn" style="width:100%;margin-bottom:10px" onclick="drawNoteKeywords()">Back</button>
     ${id ? `<button class="btn" style="width:100%;color:var(--warn)" onclick="deleteKeywordWeb(${esc(JSON.stringify(id))})">Remove keyword</button>` : ''}`);
+  setTimeout(() => document.getElementById(id ? 'kw-front' : 'kw-word')?.focus(), 50);
 }
 async function saveKeyword(id) {
   const old = kwAll.find(x => x.id === id) || {};

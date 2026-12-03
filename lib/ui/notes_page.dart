@@ -2931,24 +2931,25 @@ class _KeywordRow extends StatelessWidget {
                 if (editing) ...[
                   TextField(
                     controller: frontCtrl,
+                    autofocus: true,
                     style: const TextStyle(fontSize: 11),
                     decoration: InputDecoration(
-                      hintText: 'Card question',
+                      hintText: 'Question',
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(vertical: 4),
                       border: InputBorder.none,
                     ),
-                    onSubmitted: (_) => onSave(),
+                    // Enter moves on to the answer.
+                    onSubmitted: (_) => FocusScope.of(context).nextFocus(),
                   ),
                   Row(
                     children: [
                       Expanded(
                         child: TextField(
                           controller: defCtrl,
-                          autofocus: true,
                           style: const TextStyle(fontSize: 11),
                           decoration: const InputDecoration(
-                            hintText: 'Definition (makes it a flashcard)',
+                            hintText: 'Answer',
                             isDense: true,
                             contentPadding:
                                 EdgeInsets.symmetric(vertical: 4),
