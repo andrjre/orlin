@@ -1046,7 +1046,7 @@ class _TaskTile extends StatelessWidget {
       initialTime: t.deadline != null
           ? TimeOfDay(hour: t.deadline!.hour, minute: t.deadline!.minute)
           : TimeOfDay.now(),
-      helpText: 'Time (optional — cancel to skip)',
+      helpText: 'Time',
     );
     if (!context.mounted) return;
     final deadline = time != null

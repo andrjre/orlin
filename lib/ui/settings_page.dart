@@ -253,7 +253,7 @@ class _AddCalendarForm extends StatelessWidget {
             autofocus: true,
             style: const TextStyle(fontSize: 13),
             decoration: const InputDecoration(
-              labelText: 'Name  (e.g. Uni, Birthdays)',
+              labelText: 'Name',
               isDense: true,
               contentPadding:
                   EdgeInsets.symmetric(vertical: 6, horizontal: 10),

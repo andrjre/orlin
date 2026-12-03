@@ -218,7 +218,7 @@ Future<void> showAddListingDialog(BuildContext context, AppState state) async {
           const SizedBox(height: 12),
           TextField(
             controller: platformCtrl,
-            decoration: const InputDecoration(labelText: 'Platform (optional)', isDense: true, hintText: 'Vinted, eBay…'),
+            decoration: const InputDecoration(labelText: 'Platform', isDense: true),
           ),
         ]),
       ),
@@ -663,9 +663,9 @@ class _ListingEditorState extends State<_ListingEditor> {
           ),
           pair(tf('brand', 'Brand'), tf('colour', 'Colour')),
           pair(tf('size_tag', 'Size on tag'), tf('fits_like', 'Fits like')),
-          pair(tf('condition', 'Condition /10', number: true), tf('flaws', 'Flaws (optional)')),
-          pair(tf('pit', 'Pit to pit (optional)'), tf('length', 'Length (optional)')),
-          tf('selling_point', 'Selling point (optional, e.g. sherpa lined)'),
+          pair(tf('condition', 'Condition /10', number: true), tf('flaws', 'Flaws')),
+          pair(tf('pit', 'Pit to pit'), tf('length', 'Length')),
+          tf('selling_point', 'Selling point'),
           pair(tf('cost', 'Paid £', number: true), tf('price_vinted', 'Vinted price £', number: true)),
           const Text(
             'Brand, type and colour were guessed from the folder name: check them.',

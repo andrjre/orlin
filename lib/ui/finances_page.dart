@@ -552,7 +552,7 @@ class _AddPaycheckDialogState extends State<_AddPaycheckDialog> {
           TextField(
             controller: _notes,
             decoration: const InputDecoration(
-              labelText: 'Notes (optional)',
+              labelText: 'Notes',
               border: OutlineInputBorder(),
             ),
           ),

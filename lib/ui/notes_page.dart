@@ -1145,7 +1145,7 @@ end try''';
             controller: ctrl,
             autofocus: true,
             decoration: const InputDecoration(
-              hintText: "What don't you get? (optional)", isDense: true),
+              hintText: "What don't you get?", isDense: true),
             onSubmitted: (v) => Navigator.pop(ctx, v),
           ),
         ),
@@ -2932,7 +2932,7 @@ class _KeywordRow extends StatelessWidget {
                     controller: frontCtrl,
                     style: const TextStyle(fontSize: 11),
                     decoration: InputDecoration(
-                      hintText: 'Card question (optional, e.g. "What does ${keyword.word} do?")',
+                      hintText: 'Card question',
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(vertical: 4),
                       border: InputBorder.none,

@@ -973,7 +973,7 @@ body.modal-open { overflow: hidden; }
     </div>
     <label class="row" style="gap:8px;margin:0 0 12px;font-size:14px"><input type="checkbox" id="ev-deadline" onchange="evFormKind()"> Deadline</label>
     <div class="modal-field" id="ev-end-wrap">
-      <label class="modal-label" for="ev-end">End (optional)</label>
+      <label class="modal-label" for="ev-end">End</label>
       <input class="modal-input" id="ev-end" type="time">
     </div>
     <label class="row" id="ev-task-wrap" style="gap:8px;margin:0 0 12px;font-size:14px;display:none"><input type="checkbox" id="ev-addtask" checked> Add it to my tasks too</label>
@@ -993,7 +993,7 @@ body.modal-open { overflow: hidden; }
       <div class="chips" id="ev-wdays" style="margin-bottom:12px"></div>
     </div>
     <div class="modal-field">
-      <label class="modal-label" for="ev-note">Note (optional)</label>
+      <label class="modal-label" for="ev-note">Note</label>
       <input class="modal-input" id="ev-note" type="text" autocomplete="off">
     </div>
     <div class="modal-field">
@@ -1033,11 +1033,11 @@ body.modal-open { overflow: hidden; }
     <div id="hb-goal-row" class="modal-row" style="display:none">
       <div class="modal-field">
         <label class="modal-label" for="hb-goal">Goal</label>
-        <input class="modal-input" id="hb-goal" type="number" min="1" placeholder="e.g. 30">
+        <input class="modal-input" id="hb-goal" type="number" min="1">
       </div>
       <div class="modal-field" id="hb-unit-wrap">
         <label class="modal-label" for="hb-unit">Unit</label>
-        <input class="modal-input" id="hb-unit" type="text" placeholder="e.g. pages" autocomplete="off">
+        <input class="modal-input" id="hb-unit" type="text" autocomplete="off">
       </div>
     </div>
     <div class="modal-actions">
@@ -2163,7 +2163,7 @@ function renderHabitStats() {
   if (archived.length) {
     html += `<div class="nf-head${habitsShowArchived ? ' open' : ''}" style="margin-top:14px" onclick="habitsShowArchived=!habitsShowArchived;renderHabitStats()">
       <span class="nf-arrow">›</span> Archived · ${archived.length}</div>`;
-    if (habitsShowArchived) html += `<div class="small muted" style="margin-bottom:8px">Not logged for 3+ weeks, or archived. History is kept.</div>` + archived.map(row).join('');
+    if (habitsShowArchived) html += `` + archived.map(row).join('');
   }
   el.innerHTML = html;
 }
@@ -2215,7 +2215,7 @@ function renderHabitSheet() {
       <div class="card-head"><span class="card-title">Calendar</span></div>
       <div class="chips" style="margin-bottom:10px">${chips}</div>
       <div class="heat"><div class="heat-grid">${cells}</div></div>
-      <div class="small muted" style="margin-top:8px">Tap a day to ${kind === 'check' ? 'tick or untick it' : 'change its value'}.</div>
+      
     </div>
     ${kind !== 'check' && !h.quit ? weeklyTotalsCard(h) : ''}
     ${memos.length ? `<div class="card"><div class="card-head"><span class="card-title">Notes</span></div>
@@ -2628,7 +2628,7 @@ function wmRender() {
       <div class="wm-name">${esc(it.name)}</div>
       <div class="wm-scheme">${esc(it.ex.scheme || '')}</div>${meta}
       <div class="wm-sets" id="wm-sets"></div>
-      <div class="small muted">Tap a circle after each set. Swipe to change exercise.</div>
+      
       ${ex ? `<ol class="wm-steps">${ex.steps.map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}
     </div></div>
     <div class="wm-bot">
@@ -2667,13 +2667,12 @@ function openLogWorkout(done) {
   setSheet(`
     <div class="row" style="margin-bottom:10px">
       <input id="lw-date" class="inp" type="date" value="${todayUTC()}" max="${addDays(todayUTC(), 1)}">
-      <input id="lw-title" class="inp grow" placeholder="Title (e.g. Upper A)" value="${esc(s ? sessLabel(s) : '')}">
+      <input id="lw-title" class="inp grow" placeholder="Title" value="${esc(s ? sessLabel(s) : '')}">
     </div>
-    <div class="small muted" style="margin-bottom:10px">${done ? 'What you ticked in the workout. Change anything that went differently.' : 'Filled in with today\'s targets. Change anything that went differently, remove what you skipped.'} Tap reps / sec to switch how a set is measured.</div>
     <div class="log-head"><span>Exercise</span><span>lbs</span><span>Sets</span><span>Each set</span><span></span></div>
     <div id="lw-rows"></div>
     <button class="btn" onclick="logRows.push({name:'',weight:'',sets:'3',reps:'10'});drawLogRows()">+ Add exercise</button>
-    <textarea id="lw-note" class="inp" style="width:100%;margin-top:12px;min-height:60px" placeholder="Note (optional)"></textarea>
+    <textarea id="lw-note" class="inp" style="width:100%;margin-top:12px;min-height:60px" placeholder="Note"></textarea>
   `);
   drawLogRows();
 }
@@ -2963,7 +2962,7 @@ function renderMoney() {
       ${shifts.length ? `<table class="tbl">${shifts.map(e => `<tr><td>${dayLbl(e.start)}</td><td class="muted">${fmtTime(e.start)}–${fmtTime(e.end)}</td>
         <td class="num">${fmtH(hours(e))}</td>${rate ? `<td class="num">${gbp(hours(e) * rate)}</td>` : ''}</tr>`).join('')}
         <tr><td><b>Total</b></td><td></td><td class="num"><b>${fmtH(totalH)}</b></td>${rate ? `<td class="num"><b>${gbp(cexEst)}</b></td>` : ''}</tr></table>`
-        : '<div class="small muted">No shifts this month. Shifts are calendar events with "Shift" in the title.</div>'}</div>
+        : '<div class="small muted">No shifts this month.</div>'}</div>
     <div class="card"><div class="card-head"><span class="card-title">Paychecks</span></div>
       ${pays.length ? `<table class="tbl">${pays.map(p => `<tr onclick="openPaycheck(${esc(JSON.stringify(p.id))})" style="cursor:pointer"><td style="white-space:nowrap">${prettyKey(p.date)}</td><td class="muted">${esc(p.notes || '')}</td>
         <td class="num">${gbp(p.amount)}</td><td class="num"><button class="btn small" onclick="event.stopPropagation();deletePaycheck(${esc(JSON.stringify(p.id))})">×</button></td></tr>`).join('')}</table>`
@@ -3468,7 +3467,7 @@ function drawNote() {
     <button class="nv-btn primary" id="ne-save" onclick="saveNote()">Save</button>`;
   inner.innerHTML = `
     <input id="ne-title" class="ne-title" placeholder="Title" value="${esc(n.title)}">
-    <input id="ne-folder" class="ne-folder" placeholder="Folder (optional)" list="ne-folders" value="${esc(n.folder)}">
+    <input id="ne-folder" class="ne-folder" placeholder="Folder" list="ne-folders" value="${esc(n.folder)}">
     <datalist id="ne-folders">${folders.map(f => `<option value="${esc(f)}">`).join('')}</datalist>
     <div class="ne-tools" id="ne-tools"></div>
     <div id="ne-host"></div>`;
@@ -4001,7 +4000,7 @@ function openTaskSheet(id) {
     <div style="display:flex;gap:8px">
       <div style="flex:1.4;min-width:0"><label class="small muted">Deadline</label>
         <input class="inp" id="tk-date" type="date" value="${d ? dateKey(d) : ''}" style="width:100%;margin:4px 0 12px"></div>
-      <div style="flex:1;min-width:0"><label class="small muted">Time (optional)</label>
+      <div style="flex:1;min-width:0"><label class="small muted">Time</label>
         <input class="inp" id="tk-time" type="time" value="${tm}" style="width:100%;margin:4px 0 12px"></div>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">
@@ -4100,11 +4099,9 @@ function openHabitEdit(name) {
     ${_inp('he-emoji', 'Emoji', h.emoji || '')}
     <div style="display:flex;gap:8px">
       <div style="flex:1;min-width:0">${_inp('he-goal', h.quit ? 'Limit per day' : 'Daily goal', h.goal ?? '', 'number', 'inputmode="decimal"')}</div>
-      <div style="flex:1;min-width:0">${_inp('he-unit', 'Unit (e.g. min, pages)', h.unit || '')}</div>
+      <div style="flex:1;min-width:0">${_inp('he-unit', 'Unit', h.unit || '')}</div>
     </div>
-    <div class="small muted" style="margin:-4px 0 14px">Goal 1 is a simple tick; more makes it a count (e.g. 2 a day). A new goal or unit applies from today; earlier days keep theirs.</div>
-    ${_inp('he-parts', 'Parts (optional, comma-separated, e.g. Vitamin D3, Fish oil)', (h.parts || []).join(', '))}
-    <div class="small muted" style="margin:-4px 0 14px">With parts, each is ticked on its own and the habit is done when all are.</div>
+    ${_inp('he-parts', 'Parts', (h.parts || []).join(', '))}
     <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveHabitEdit(${esc(JSON.stringify(name))})">Save</button>
     <button class="btn" style="width:100%;color:var(--warn)" onclick="deleteHabitWeb(${esc(JSON.stringify(name))})">Delete habit</button>`);
 }
@@ -4150,10 +4147,10 @@ function openGoal(id) {
     ${_inp('gl-title', 'Goal', g.title || '')}
     <div style="display:flex;gap:8px">
       <div style="flex:1;min-width:0">${_inp('gl-current', 'Done so far', g.current ?? 0, 'number', 'inputmode="decimal"')}</div>
-      <div style="flex:1;min-width:0">${_inp('gl-target', 'Target (optional)', g.target ?? '', 'number', 'inputmode="decimal"')}</div>
+      <div style="flex:1;min-width:0">${_inp('gl-target', 'Target', g.target ?? '', 'number', 'inputmode="decimal"')}</div>
       <div style="flex:1;min-width:0">${_inp('gl-metric', 'Unit', g.metric || '', 'text', 'placeholder="books"')}</div>
     </div>
-    ${_inp('gl-due', 'Due date (optional)', g.dueDate ? g.dueDate.slice(0, 10) : '', 'date')}
+    ${_inp('gl-due', 'Due date', g.dueDate ? g.dueDate.slice(0, 10) : '', 'date')}
     <label class="row" style="gap:8px;margin-bottom:14px"><input type="checkbox" id="gl-done" ${g.done ? 'checked' : ''}> Completed</label>
     <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveGoal(${esc(JSON.stringify(id || ''))})">Save</button>
     ${id ? `<button class="btn" style="width:100%;color:var(--warn)" onclick="deleteGoal(${esc(JSON.stringify(id))})">Delete goal</button>` : ''}`);
@@ -4247,7 +4244,7 @@ function openDeck(d) {
     ${_inp('dk-name', 'Name', d)}
     <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="renameDeckWeb(${esc(JSON.stringify(d))})">Rename</button>
     <button class="btn" style="width:100%;color:var(--warn)" onclick="deleteDeckWeb(${esc(JSON.stringify(d))}, ${n})">Delete deck</button>
-    <div class="small muted" style="margin-top:8px">Deleting keeps its ${n} card${n === 1 ? '' : 's'}; they move to no deck.</div>`);
+`);
 }
 async function newDeckWeb() {
   const name = (prompt('New deck name') || '').trim();
@@ -4265,7 +4262,7 @@ async function deleteDeckWeb(d, n) {
 
 // ── notes: folders, keywords ────────────────────────────────────────────────
 async function newFolderWeb() {
-  const p = (prompt('New folder (use / for a subfolder, e.g. Uni/Maths)') || '').trim().replace(/^\/+|\/+$/g, '');
+  const p = (prompt('New folder') || '').trim().replace(/^\/+|\/+$/g, '');
   if (!p) return;
   if (await _post('/api/notes/folder', { action: 'create', path: p })) {
     settings.extraFolders = [...new Set([...(settings.extraFolders || []), p])];
@@ -4279,7 +4276,7 @@ function openFolder(ev, f) {
     <div class="small muted" style="margin:-6px 0 12px">${esc(f)}</div>
     <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="folderAction('rename', ${esc(JSON.stringify(f))})">Rename</button>
     <button class="btn" style="width:100%;color:var(--warn)" onclick="folderAction('delete', ${esc(JSON.stringify(f))})">Delete folder</button>
-    <div class="small muted" style="margin-top:8px">Deleting a folder keeps its notes; they move out of it.</div>`);
+`);
 }
 async function folderAction(action, f) {
   if (action === 'delete' && !confirm(`Delete folder "${f}"? Its notes are kept.`)) return;
@@ -4302,7 +4299,6 @@ function drawNoteKeywords() {
   const mine = kwAll.filter(k => k.noteId === n.id).sort((a, b) => (a.created || '').localeCompare(b.created || ''));
   const decks = [...new Set([...(X.flashcard_decks || []), ...(X.flashcards || []).map(c => c.deck).filter(Boolean)])].sort();
   openSheet('Keywords', `
-    <div class="small muted" style="margin-bottom:10px">A keyword with a definition becomes a flashcard.</div>
     ${mine.length ? mine.map(k => `<div class="card tap" onclick="openKeyword(${esc(JSON.stringify(k.id))})">
       <div style="font-size:15px">${esc(k.word)}</div>
       <div class="small ${k.definition ? '' : 'muted'}">${esc(k.definition || 'No definition yet')}</div>
@@ -4316,7 +4312,7 @@ function openKeyword(id) {
     ${_inp('kw-word', 'Word', k.word || '')}
     <label class="small muted">Definition</label>
     <textarea class="inp" id="kw-def" rows="3" style="width:100%;margin:4px 0 12px">${esc(k.definition || '')}</textarea>
-    ${_inp('kw-front', 'Card question (optional, default is the word)', k.front || '')}
+    ${_inp('kw-front', 'Card question', k.front || '')}
     ${_inp('kw-deck', 'Deck', k.deck || '', 'text', 'list="kw-decks"')}
     <datalist id="kw-decks">${[...new Set([...(X.flashcard_decks || [])])].map(d => `<option value="${esc(d)}">`).join('')}</datalist>
     <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveKeyword(${esc(JSON.stringify(id || ''))})">Save</button>
@@ -4483,9 +4479,7 @@ function updateHabitTypeFields() {
   const unitWrap = document.getElementById('hb-unit-wrap');
   goalRow.style.display = type === 'check' ? 'none' : '';
   unitWrap.style.display = (type === 'time' || type === 'measure') ? 'none' : '';
-  if (type === 'time') { document.getElementById('hb-goal').placeholder = 'e.g. 30'; }
-  if (type === 'measure') { document.getElementById('hb-goal').placeholder = 'e.g. 2000'; }
-  if (type === 'count') { document.getElementById('hb-goal').placeholder = 'e.g. 10'; }
+
 }
 async function submitAddHabit() {
   const name  = document.getElementById('hb-name').value.trim();
@@ -4773,7 +4767,6 @@ function foodTargets() {
 function openTargets() {
   const hs = X.health_settings || {};
   openSheet('Daily targets', `
-    <div class="small muted" style="margin-bottom:12px">Carbs fill the calories left over. Leave protein or fat empty to use the suggestion shown (protein 2g per kg, fat 25% of calories).</div>
     <label class="small muted">Calories (kcal)</label>
     <input class="inp" id="tg-kcal" type="number" inputmode="numeric" value="${hs.kcal ?? ''}" oninput="targetsPreview()" style="width:100%;margin:4px 0 12px">
     <label class="small muted">Protein (g)</label>

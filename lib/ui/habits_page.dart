@@ -42,8 +42,6 @@ class HabitsPage extends StatelessWidget {
               collapsedIconColor: Palette.muted,
               title: Text('ARCHIVED  ·  ${archived.length}',
                   style: const TextStyle(fontSize: 12, letterSpacing: 2, color: Palette.muted, fontWeight: FontWeight.w600)),
-              subtitle: const Text('Not logged for 3+ weeks, or archived by you. History is kept.',
-                  style: TextStyle(fontSize: 11, color: Palette.muted)),
               children: [
                 const SizedBox(height: 8),
                 Align(
@@ -174,7 +172,6 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
   // Parts (sub-habits): the habit is done when all are ticked.
   final parts = [for (final p in h.parts) TextEditingController(text: p)];
   bool hasParts() => parts.any((c) => c.text.trim().isNotEmpty);
-  final today = state.todayKey;
   String? error;
   await showDialog<void>(
     context: context,
@@ -216,7 +213,7 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
                       onChanged: (_) => setS(() {}),
                       onSubmitted: (_) => save(),
                       decoration: const InputDecoration(
-                          labelText: 'Daily goal', helperText: '1 = a simple tick', isDense: true),
+                          labelText: 'Daily goal', isDense: true),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -227,26 +224,10 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
                       onChanged: (_) => setS(() {}),
                       onSubmitted: (_) => save(),
                       decoration: const InputDecoration(
-                          labelText: 'Unit', hintText: 'items, min', helperText: 'optional', isDense: true),
+                          labelText: 'Unit', isDense: true),
                     ),
                   ),
                 ]),
-                Builder(builder: (_) {
-                  final g = double.tryParse(goal.text.trim());
-                  final u = unitCtrl.text.trim();
-                  final changed = (g != null && g != h.goal) || u != h.unit;
-                  final before = h.changedOn == today && h.history.isNotEmpty ? h.history.last : null;
-                  final oldUnit = before?.unit ?? h.unit, oldGoal = before?.goal ?? h.goal;
-                  if (!changed) return const SizedBox.shrink();
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(
-                      'Applies from today. Earlier days stay as they were logged'
-                      '${oldGoal == null ? '' : ', against ${fmtNum(oldGoal)}${oldUnit.isEmpty ? '' : ' $oldUnit'}'}.',
-                      style: const TextStyle(fontSize: 12, color: Palette.muted, height: 1.4),
-                    ),
-                  );
-                }),
               ],
               if (!h.quit) ...[
                 const SizedBox(height: 18),
@@ -254,14 +235,6 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
                   alignment: Alignment.centerLeft,
                   child: Text('PARTS', style: TextStyle(fontSize: 11, color: Palette.muted, letterSpacing: 0.8, fontWeight: FontWeight.w600)),
                 ),
-                const SizedBox(height: 4),
-                Align(alignment: Alignment.centerLeft, child: Text(
-                  textAlign: TextAlign.left,
-                  hasParts()
-                      ? 'Done when all ${parts.where((c) => c.text.trim().isNotEmpty).length} are ticked. Each is ticked on its own.'
-                      : 'Optional. Split this habit into things you tick separately, e.g. Vitamin D3 and Fish oil.',
-                  style: const TextStyle(fontSize: 12, color: Palette.muted, height: 1.4),
-                )),
                 const SizedBox(height: 8),
                 for (final c in parts)
                   Padding(
@@ -585,8 +558,7 @@ class _GoalsSection extends StatelessWidget {
                 TextField(
                   controller: titleCtrl,
                   autofocus: true,
-                  decoration: const InputDecoration(labelText: 'Title', isDense: true,
-                      hintText: 'e.g. Run a marathon'),
+                  decoration: const InputDecoration(labelText: 'Title', isDense: true),
                 ),
                 const SizedBox(height: 14),
                 Row(children: [
@@ -594,8 +566,7 @@ class _GoalsSection extends StatelessWidget {
                     child: TextField(
                       controller: metricCtrl,
                       decoration: const InputDecoration(
-                          labelText: 'Unit (optional)', isDense: true,
-                          hintText: 'books, km, sessions…'),
+                          labelText: 'Unit', isDense: true),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -603,8 +574,7 @@ class _GoalsSection extends StatelessWidget {
                     child: TextField(
                       controller: targetCtrl,
                       decoration: const InputDecoration(
-                          labelText: 'Target (optional)', isDense: true,
-                          hintText: '12'),
+                          labelText: 'Target', isDense: true),
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     ),
                   ),

@@ -308,14 +308,14 @@ class _SessionEditorState extends State<_SessionEditor> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(child: TextField(controller: title, autofocus: widget.initial == null,
-                  decoration: const InputDecoration(labelText: 'Name, e.g. Push or Full body', isDense: true))),
+                  decoration: const InputDecoration(labelText: 'Name', isDense: true))),
             ]),
             const SizedBox(height: 16),
             for (var bi = 0; bi < blocks.length; bi++) ...[
               Row(children: [
                 Expanded(child: TextField(
                   controller: blocks[bi].muscle,
-                  decoration: _dec('Muscle group, e.g. Chest'),
+                  decoration: _dec('Muscle group'),
                   style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Palette.accent),
                 )),
                 _Icon(Icons.delete_outline, 'Remove group', blocks.length > 1

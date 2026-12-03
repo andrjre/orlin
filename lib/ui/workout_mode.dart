@@ -366,8 +366,6 @@ class _WorkoutModeState extends State<WorkoutMode> {
         ] else if (done >= _sets)
           const Text('All sets done', style: TextStyle(fontSize: 15, color: Palette.accent)),
       ]),
-      const SizedBox(height: 6),
-      const Text('Tap a circle (or press Space) after each set', style: TextStyle(fontSize: 11.5, color: Palette.muted)),
     ]);
   }
 

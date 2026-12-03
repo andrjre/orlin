@@ -648,16 +648,7 @@ class _LogSessionDialogState extends State<LogSessionDialog> {
               TextField(
                 controller: title,
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                decoration: const InputDecoration(hintText: 'Title (e.g. Upper)'),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                rows.isEmpty
-                    ? 'Nothing ticked in the workout. Add what you did below.'
-                    : widget.fromWorkout
-                        ? 'What you ticked in the workout. Change anything that went differently.'
-                        : 'Filled in with today\'s targets. Change anything that went differently.',
-                style: const TextStyle(fontSize: 12, color: Palette.muted),
+                decoration: const InputDecoration(hintText: 'Title'),
               ),
               const SizedBox(height: 16),
               if (rows.isNotEmpty)
@@ -1245,10 +1236,6 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   ),
                 ]),
               ),
-              const SizedBox(height: 8),
-              const Text('Carbs fill the calories left over. Leave protein or fat empty to use the '
-                  'suggestion shown (protein 2g per kg of body weight, fat 25% of calories).',
-                  style: TextStyle(fontSize: 11, color: Palette.muted, height: 1.4)),
             ]),
           ),
           actions: [
@@ -2566,7 +2553,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   if (_pending!.protein == null) ...[
                     const SizedBox(height: 6),
                     Row(children: [
-                      Text('Macros (optional)  ',
+                      Text('Macros  ',
                           style: const TextStyle(fontSize: 11, color: Palette.muted)),
                       _macroField(_manProtCtrl, 'P g'),
                       const SizedBox(width: 6),
@@ -2641,7 +2628,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     ),
                     const SizedBox(width: 14),
                   ],
-                  Text('Macros (optional)  ',
+                  Text('Macros  ',
                       style: const TextStyle(fontSize: 11, color: Palette.muted)),
                   _macroField(_manProtCtrl, 'P g'),
                   const SizedBox(width: 6),
@@ -2925,7 +2912,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                           controller: _mealNameCtrl,
                           autofocus: true,
                           decoration: const InputDecoration(
-                            hintText: 'Meal name (e.g. Nando\'s usual)',
+                            hintText: 'Meal name',
                             isDense: true, border: InputBorder.none,
                             contentPadding: EdgeInsets.zero,
                             hintStyle: TextStyle(fontSize: 13, color: Palette.muted),
