@@ -118,22 +118,154 @@ class _ExercisePageState extends State<ExercisePage> {
 
 }
 
-/// The food log on its own page (its own tab in the side nav).
+/// The food log on its own page (its own tab in the side nav). On a wide
+/// window the week's numbers sit beside it so the page isn't half empty.
 class FoodPage extends StatelessWidget {
   const FoodPage({super.key, required this.state});
   final AppState state;
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
-        child: Align(
-          alignment: Alignment.topLeft,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 900),
-            child: _CaloriesPanel(state: state),
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        if (box.maxWidth < 1050) {
+          return ListView(padding: const EdgeInsets.fromLTRB(24, 24, 24, 40), children: [
+            _CaloriesPanel(state: state),
+            const SizedBox(height: 28),
+            _FoodWeek(state: state),
+          ]);
+        }
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            flex: 5,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 24, 16, 40),
+              child: _CaloriesPanel(state: state),
+            ),
           ),
+          const VerticalDivider(width: 1, color: Palette.line),
+          Expanded(
+            flex: 3,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 24, 24, 40),
+              child: _FoodWeek(state: state),
+            ),
+          ),
+        ]);
+      });
+}
+
+/// The last seven days at a glance: calories against target per day, the
+/// week's averages, and the foods that brought in the most calories.
+class _FoodWeek extends StatelessWidget {
+  const _FoodWeek({required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final today = DateTime.now();
+    final days = [for (var i = 6; i >= 0; i--) DateTime(today.year, today.month, today.day - i)];
+    final keys = [for (final d in days) ymd(d)];
+    final byDay = {for (final k in keys) k: <FoodEntry>[]};
+    for (final e in state.foodLog) {
+      byDay[e.date]?.add(e);
+    }
+    final kcal = {for (final k in keys) k: byDay[k]!.fold(0.0, (s, e) => s + e.total)};
+    final prot = {for (final k in keys) k: byDay[k]!.fold(0.0, (s, e) => s + (e.totalProtein ?? 0))};
+    final calHabit = state.habits.values.where((h) => h.name.toLowerCase().contains('calori')).firstOrNull;
+    final goal = (state.healthSettings.kcalGoal ?? calHabit?.goal ?? 0).toDouble();
+    final logged = keys.where((k) => byDay[k]!.isNotEmpty).toList();
+    final avgK = logged.isEmpty ? 0 : logged.fold(0.0, (s, k) => s + kcal[k]!) / logged.length;
+    final avgP = logged.isEmpty ? 0 : logged.fold(0.0, (s, k) => s + prot[k]!) / logged.length;
+    final onTarget = goal <= 0 ? 0 : logged.where((k) => (kcal[k]! - goal).abs() <= goal * 0.1).length;
+    final maxK = [goal, ...kcal.values].fold(0.0, (a, b) => a > b ? a : b);
+    final top = <String, double>{};
+    for (final k in keys) {
+      for (final e in byDay[k]!) {
+        top[e.name] = (top[e.name] ?? 0) + e.total;
+      }
+    }
+    final topList = top.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const dim = TextStyle(fontSize: 12, color: Palette.muted);
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SectionTitle('This week'),
+      GlowPanel(
+        child: Column(children: [
+          for (var i = 0; i < days.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            Row(children: [
+              SizedBox(
+                width: 40,
+                child: Text(i == 6 ? 'Today' : wd[days[i].weekday - 1],
+                    style: TextStyle(fontSize: 12, color: i == 6 ? Palette.text : Palette.muted,
+                        fontWeight: i == 6 ? FontWeight.w600 : FontWeight.w400)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: LayoutBuilder(builder: (context, b) {
+                  final k = kcal[keys[i]]!;
+                  final over = goal > 0 && k > goal * 1.1;
+                  final w = maxK <= 0 ? 0.0 : b.maxWidth * (k / maxK).clamp(0.0, 1.0);
+                  final gx = maxK <= 0 || goal <= 0 ? null : b.maxWidth * (goal / maxK);
+                  return SizedBox(
+                    height: 14,
+                    child: Stack(children: [
+                      Container(decoration: BoxDecoration(color: Palette.line, borderRadius: BorderRadius.circular(4))),
+                      Container(
+                        width: w,
+                        decoration: BoxDecoration(
+                          color: over ? const Color(0xFFE25C5C) : Palette.accent,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                      if (gx != null)
+                        Positioned(left: gx - 1, top: 0, bottom: 0, child: Container(width: 2, color: Palette.text.withValues(alpha: 0.5))),
+                    ]),
+                  );
+                }),
+              ),
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 54,
+                child: Text(byDay[keys[i]]!.isEmpty ? '–' : '${kcal[keys[i]]!.round()}',
+                    textAlign: TextAlign.right, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              ),
+              SizedBox(
+                width: 46,
+                child: Text(byDay[keys[i]]!.isEmpty ? '' : '${prot[keys[i]]!.round()}g',
+                    textAlign: TextAlign.right, style: dim),
+              ),
+            ]),
+          ],
+        ]),
+      ),
+      const SizedBox(height: 24),
+      const SectionTitle('Last 7 days'),
+      GlowPanel(
+        child: Row(children: [
+          Expanded(child: Stat(logged.isEmpty ? '–' : '${avgK.round()}', 'AVG KCAL')),
+          Expanded(child: Stat(logged.isEmpty ? '–' : '${avgP.round()}g', 'AVG PROTEIN')),
+          Expanded(child: Stat(goal <= 0 ? '–' : '$onTarget / ${logged.length}', 'ON TARGET')),
+        ]),
+      ),
+      if (topList.isNotEmpty) ...[
+        const SizedBox(height: 24),
+        const SectionTitle('Most calories this week'),
+        GlowPanel(
+          child: Column(children: [
+            for (var i = 0; i < topList.length && i < 6; i++) ...[
+              if (i > 0) const Divider(height: 16, color: Palette.line),
+              Row(children: [
+                Expanded(child: Text(topList[i].key, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13))),
+                Text('${topList[i].value.round()} kcal', style: dim),
+              ]),
+            ],
+          ]),
         ),
-      );
+      ],
+    ]);
+  }
 }
 
 String _ago(int? days) => switch (days) {

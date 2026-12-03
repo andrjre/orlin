@@ -336,3 +336,9 @@ Known loose ends:
   bottom). Health is now Exercise: Workout (today's rota card left; progress, body weight, recent sessions right)
   and Exercises (library). No "Usual for <meal>" list any more: an empty search shows favourites only, and while
   typing, foods you've logged come first, most-logged first.
+- Food page right column (3 Dec, `_FoodWeek`): THIS WEEK (last 7 days, bar per day against the kcal target, which is
+  the thin line; red when over by 10%+; protein), LAST 7 DAYS (average kcal and protein over logged days, days within
+  10% of target), MOST CALORIES THIS WEEK (top 6 foods). Stacks under the log below 1050 px.
+- Keys (3 Dec): 1-8 open the side-nav pages in order (Today, Habits, Food, Exercise, Notes, Cards, Calendar,
+  Finances), 9 Settings. Plain digits only when no text field has focus; Cmd+digit always. Ignored while a dialog is
+  open or a note is full screen. The sidebar tooltip shows each page's number.

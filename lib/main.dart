@@ -256,7 +256,29 @@ class _ShellState extends State<Shell> {
 
   /// Cmd+Z undoes the last change (AppState.undo). Not while typing: a text
   /// field keeps Cmd+Z for its own text.
+  static const _digits = [
+    LogicalKeyboardKey.digit1, LogicalKeyboardKey.digit2, LogicalKeyboardKey.digit3,
+    LogicalKeyboardKey.digit4, LogicalKeyboardKey.digit5, LogicalKeyboardKey.digit6,
+    LogicalKeyboardKey.digit7, LogicalKeyboardKey.digit8, LogicalKeyboardKey.digit9,
+  ];
+
+  bool get _typing {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    return ctx != null && (ctx.widget is EditableText || ctx.findAncestorStateOfType<EditableTextState>() != null);
+  }
+
   bool _onKey(KeyEvent e) {
+    // 1-8 open the pages in the side nav, 9 Settings. Plain digits only when not
+    // typing (they are text then); Cmd+digit works anywhere.
+    if (e is KeyDownEvent && _digits.contains(e.logicalKey)) {
+      final kb = HardwareKeyboard.instance;
+      if (kb.isShiftPressed || kb.isControlPressed || kb.isAltPressed) return false;
+      if (!kb.isMetaPressed && _typing) return false;
+      if (!mounted || _notesFullscreen || ModalRoute.of(context)?.isCurrent == false) return false; // dialog open / note full screen
+      final i = _digits.indexOf(e.logicalKey);
+      setState(() => index = i < _mainDests.length ? i : _mainDests.length);
+      return true;
+    }
     if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.keyZ)
       return false;
     final kb = HardwareKeyboard.instance;
@@ -395,6 +417,7 @@ class _SideNav extends StatelessWidget {
             _NavItem(
               icon: dests[i].$1,
               label: dests[i].$2,
+              key1: i + 1,
               selected: index == i,
               onTap: () => onSelect(i),
             ),
@@ -402,6 +425,7 @@ class _SideNav extends StatelessWidget {
           _NavItem(
             icon: Icons.settings_outlined,
             label: 'Settings',
+            key1: 9,
             selected: index == settingsIndex,
             onTap: () => onSelect(settingsIndex),
           ),
@@ -417,15 +441,27 @@ class _NavItem extends StatelessWidget {
       {required this.icon,
       required this.label,
       required this.selected,
-      required this.onTap});
+      required this.onTap,
+      this.key1});
 
   final IconData icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
+  /// Number key that opens this page (shown on hover).
+  final int? key1;
+
   @override
   Widget build(BuildContext context) {
+    return Tooltip(
+      message: key1 == null ? label : '$label  ·  $key1',
+      waitDuration: const Duration(milliseconds: 600),
+      child: _item(context),
+    );
+  }
+
+  Widget _item(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
