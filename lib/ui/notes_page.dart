@@ -1212,8 +1212,7 @@ end try''';
           child: Row(children: [
             const Icon(Icons.flag, size: 14, color: Palette.warn),
             const SizedBox(width: 6),
-            Text('Flags (${items.length})',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Palette.text)),
+            Text('FLAGS  ·  ${items.length}', style: Txt.label),
             const Spacer(),
             Icon(_flagsExpanded ? Icons.expand_less : Icons.expand_more, size: 14, color: Palette.muted),
           ]),
@@ -1952,8 +1951,7 @@ end try''';
                 padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
                 child: Row(
                   children: [
-                    const Text('Notes',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Palette.muted)),
+                    const Text('NOTES', style: Txt.label),
                     const Spacer(),
                     IconButton(
                       icon: const Icon(Icons.create_new_folder_outlined, size: 18),
@@ -2606,7 +2604,7 @@ class _NoteRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
+    return HoverBuilder(builder: (context, hover) => MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: onTap,
@@ -2659,28 +2657,32 @@ class _NoteRow extends StatelessWidget {
                   ],
                 ),
               ),
-              IconButton(
-                icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined, size: 14),
-                color: pinned ? Palette.accent : Palette.muted,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                tooltip: pinned ? 'Unpin' : 'Pin to top',
-                onPressed: onPin,
-              ),
-              const SizedBox(width: 2),
-              IconButton(
-                icon: const Icon(Icons.delete_outline, size: 15),
-                color: Palette.muted,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                tooltip: 'Delete',
-                onPressed: onDelete,
-              ),
+              // Actions show on hover; a pinned note keeps its pin visible.
+              if (hover || pinned)
+                IconButton(
+                  icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined, size: 14),
+                  color: pinned ? Palette.accent : Palette.muted,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  tooltip: pinned ? 'Unpin' : 'Pin to top',
+                  onPressed: onPin,
+                ),
+              if (hover) ...[
+                const SizedBox(width: 2),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline, size: 15),
+                  color: Palette.muted,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  tooltip: 'Delete',
+                  onPressed: onDelete,
+                ),
+              ],
             ],
           ),
         ),
       ),
-    );
+    ));
   }
 
 }
@@ -2798,12 +2800,8 @@ class _KeywordsSectionState extends State<_KeywordsSection> {
             child: Row(
               children: [
                 Text(
-                  'Keywords${kws.isEmpty ? '' : ' (${kws.length})'}',
-                  style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Palette.muted,
-                      letterSpacing: 0.5),
+                  'KEYWORDS${kws.isEmpty ? '' : '  ·  ${kws.length}'}',
+                  style: Txt.label,
                 ),
                 const Spacer(),
                 Icon(
@@ -3051,9 +3049,8 @@ class _BacklinksSectionState extends State<_BacklinksSection> {
           padding: const EdgeInsets.fromLTRB(20, 6, 12, 6),
           child: Row(children: [
             Text(
-              'Linked from (${backlinks.length})',
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
-                  color: Palette.muted, letterSpacing: 0.5),
+              'LINKED FROM  ·  ${backlinks.length}',
+              style: Txt.label,
             ),
             const Spacer(),
             Icon(_expanded ? Icons.expand_more : Icons.chevron_right,

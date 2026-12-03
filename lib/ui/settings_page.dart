@@ -27,17 +27,17 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final calendars = widget.state.settings.calendars;
     return Align(
-      alignment: Alignment.topCenter,
+      alignment: Alignment.topLeft,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
+        constraints: const BoxConstraints(maxWidth: 640),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 32, 24, 40),
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
           children: [
             const SectionTitle('Appearance'),
             _SettingRow(
-              icon: Icons.circle_outlined,
+              icon: Icons.mouse_outlined,
               title: 'Cursor glow',
-              subtitle: 'Replace the system cursor with a glowing circle',
+              subtitle: '',
               value: widget.state.settings.cursorGlow,
               onToggle: widget.state.toggleCursorGlow,
             ),
@@ -324,11 +324,13 @@ class _SettingRow extends StatelessWidget {
               children: [
                 Text(title,
                     style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 2),
-                Text(subtitle,
-                    style:
-                        const TextStyle(fontSize: 12, color: Palette.muted)),
+                        fontSize: 13, fontWeight: FontWeight.w600)),
+                if (subtitle.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(subtitle,
+                      style:
+                          const TextStyle(fontSize: 12, color: Palette.muted)),
+                ],
               ],
             ),
           ),

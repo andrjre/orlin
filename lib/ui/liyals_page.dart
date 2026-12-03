@@ -690,7 +690,7 @@ class _ListingEditorState extends State<_ListingEditor> {
           Row(
             children: [
               Expanded(
-                child: Text(l.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                child: Text(l.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               ),
               _CopyButton(label: 'Title', text: l.title),
             ],

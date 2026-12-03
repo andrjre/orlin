@@ -225,15 +225,18 @@ class _CirclePainter extends CustomPainter {
 // ------------------------------------------------------------------ shell
 
 class Shell extends StatefulWidget {
-  const Shell({super.key, required this.state});
+  const Shell({super.key, required this.state, this.initialIndex = 0});
   final AppState state;
+
+  /// Page shown first (index into the side nav); 0 = Today.
+  final int initialIndex;
 
   @override
   State<Shell> createState() => _ShellState();
 }
 
 class _ShellState extends State<Shell> {
-  int index = 0;
+  late int index = widget.initialIndex;
   bool _notesFullscreen = false;
   // GlobalKey keeps NotesPage state alive when it moves between fullscreen and normal positions.
   final _notesPageKey = GlobalKey();
@@ -480,7 +483,7 @@ class _TopBarState extends State<_TopBar> {
         children: [
           Text(widget.title, style: Theme.of(context).textTheme.headlineSmall),
           const Spacer(),
-          if (widget.state.lastImport != null)
+          if (widget.title == 'Habits' && widget.state.lastImport != null)
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: Text(widget.state.lastImport!,
@@ -503,26 +506,29 @@ class _TopBarState extends State<_TopBar> {
                     if (mounted) setState(() => _refreshing = false);
                   },
           ),
-          IconButton(
-            tooltip: 'Open imports folder',
-            icon: const Icon(Icons.folder_open, color: Palette.muted),
-            onPressed: widget.state.openImportsFolder,
-          ),
-          const SizedBox(width: 4),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.sync, size: 18),
-            label: const Text('Import latest export'),
-            onPressed: () async {
-              final messenger = ScaffoldMessenger.of(context);
-              try {
-                final msg = await widget.state.importLatest();
-                messenger.showSnackBar(SnackBar(content: Text(msg)));
-              } catch (e) {
-                messenger
-                    .showSnackBar(SnackBar(content: Text('Import failed: $e')));
-              }
-            },
-          ),
+          // Habit-app import lives on Habits only; other pages just get refresh.
+          if (widget.title == 'Habits') ...[
+            IconButton(
+              tooltip: 'Open imports folder',
+              icon: const Icon(Icons.folder_open, color: Palette.muted),
+              onPressed: widget.state.openImportsFolder,
+            ),
+            const SizedBox(width: 4),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.sync, size: 18),
+              label: const Text('Import latest export'),
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                try {
+                  final msg = await widget.state.importLatest();
+                  messenger.showSnackBar(SnackBar(content: Text(msg)));
+                } catch (e) {
+                  messenger.showSnackBar(
+                      SnackBar(content: Text('Import failed: $e')));
+                }
+              },
+            ),
+          ],
         ],
       ),
     );

@@ -114,7 +114,7 @@ class _WorkoutModeState extends State<WorkoutMode> {
     final r = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('End workout?', style: TextStyle(fontSize: 16)),
+        title: const Text('End workout?', style: TextStyle(fontSize: 15)),
         content: const Text('You can log what you did, or leave without logging.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Keep going')),
@@ -261,7 +261,7 @@ class _WorkoutModeState extends State<WorkoutMode> {
               ),
               child: Text(label,
                   style: TextStyle(
-                      fontSize: 11.5, letterSpacing: 1.3, color: f == k ? Palette.bright : Palette.muted)),
+                      fontSize: 12, letterSpacing: 1.3, color: f == k ? Palette.bright : Palette.muted)),
             ),
           ),
         );
@@ -296,7 +296,7 @@ class _WorkoutModeState extends State<WorkoutMode> {
           chip(1, 'FINISH'),
           const SizedBox(width: 12),
           if (_held != null)
-            const Text('held, click to play', style: TextStyle(fontSize: 11.5, color: Palette.muted)),
+            const Text('held, click to play', style: TextStyle(fontSize: 12, color: Palette.muted)),
         ]),
       ]);
     });
@@ -307,14 +307,14 @@ class _WorkoutModeState extends State<WorkoutMode> {
     final target = it.target == null ? null : '${fmtNum(it.target!)} ${it.unit}';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(_muscle[_i].toUpperCase(),
-          style: const TextStyle(fontSize: 11, letterSpacing: 1.5, color: Palette.muted)),
+          style: Txt.label),
       const SizedBox(height: 6),
       Text(it.name, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w700, height: 1.15)),
       const SizedBox(height: 10),
       Wrap(spacing: 18, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.end, children: [
         Text(it.ex.scheme, style: const TextStyle(fontSize: 22, color: Palette.bright, fontWeight: FontWeight.w600)),
         if (widget.session.gym && target != null)
-          Text('today $target', style: const TextStyle(fontSize: 17, color: Palette.text)),
+          Text('today $target', style: const TextStyle(fontSize: 18, color: Palette.text)),
         if (widget.session.gym && it.last != null)
           Text('last ${fmtNum(it.last!.weight!)} ${it.unit}',
               style: const TextStyle(fontSize: 15, color: Palette.muted)),
@@ -345,7 +345,7 @@ class _WorkoutModeState extends State<WorkoutMode> {
                 ),
                 child: k < done
                     ? const Icon(Icons.check_rounded, size: 24, color: Palette.bg)
-                    : Text('${k + 1}', style: const TextStyle(fontSize: 17, color: Palette.text)),
+                    : Text('${k + 1}', style: const TextStyle(fontSize: 18, color: Palette.text)),
               ),
             ),
           ),
@@ -380,9 +380,9 @@ class _WorkoutModeState extends State<WorkoutMode> {
             SizedBox(
               width: 28,
               child: Text('${k + 1}',
-                  style: const TextStyle(fontSize: 17, color: Palette.accent, fontWeight: FontWeight.w600)),
+                  style: const TextStyle(fontSize: 18, color: Palette.accent, fontWeight: FontWeight.w600)),
             ),
-            Expanded(child: Text(ex.steps[k], style: const TextStyle(fontSize: 17, height: 1.45))),
+            Expanded(child: Text(ex.steps[k], style: const TextStyle(fontSize: 18, height: 1.45))),
           ]),
         ),
     ]);
@@ -433,12 +433,12 @@ class _WorkoutModeState extends State<WorkoutMode> {
       if (wide && next != null)
         Padding(
           padding: const EdgeInsets.only(right: 14),
-          child: Text('Up next: $next', style: const TextStyle(fontSize: 14, color: Palette.muted)),
+          child: Text('Up next: $next', style: const TextStyle(fontSize: 13, color: Palette.muted)),
         ),
       FilledButton.icon(
         onPressed: () => _go(1),
         icon: Icon(_last ? Icons.check : Icons.arrow_forward, size: 20),
-        label: Text(_last ? 'Finish workout' : 'Next', style: const TextStyle(fontSize: 16)),
+        label: Text(_last ? 'Finish workout' : 'Next', style: const TextStyle(fontSize: 15)),
         style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 18)),
       ),
     ]);

@@ -57,13 +57,13 @@ Future<CalendarEvent?> pickEvent(BuildContext context, AppState state, {String? 
           rows.add(Padding(
             padding: const EdgeInsets.fromLTRB(4, 10, 4, 4),
             child: Text('$day  ·  ${relDays(e.start)}'.toUpperCase(),
-                style: const TextStyle(fontSize: 10.5, letterSpacing: 1, color: Palette.muted)),
+                style: Txt.label),
           ));
         }
         rows.add(_pickRow(ctx, e, e.uid == current));
       }
       return AlertDialog(
-        title: const Text('Link to an event', style: TextStyle(fontSize: 16)),
+        title: const Text('Link to an event', style: TextStyle(fontSize: 15)),
         content: SizedBox(
           width: 420,
           height: 460,
@@ -103,7 +103,7 @@ Widget _pickRow(BuildContext ctx, CalendarEvent e, bool current) => Material(
               child: Text(_hasTime(e) ? _hhmm(e.start.toLocal()) : 'all day',
                   style: const TextStyle(fontSize: 12, color: Palette.muted)),
             ),
-            Expanded(child: Text(e.title, style: const TextStyle(fontSize: 13.5))),
+            Expanded(child: Text(e.title, style: const TextStyle(fontSize: 13))),
             if (e.calendarName.isNotEmpty)
               Text(e.calendarName, style: const TextStyle(fontSize: 11, color: Palette.muted)),
           ]),
@@ -192,7 +192,7 @@ class _EventTasksState extends State<EventTasks> {
           final others = s.tasks.where((t) => !t.done && !mine.contains(t)).toList();
           return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Row(children: [
-              const Text('TASKS', style: TextStyle(fontSize: 10.5, letterSpacing: 1.2, color: Palette.muted)),
+              const Text('TASKS', style: Txt.label),
               const SizedBox(width: 8),
               if (mine.isNotEmpty)
                 Text('$done of ${mine.length} done', style: const TextStyle(fontSize: 11, color: Palette.muted)),
@@ -225,7 +225,7 @@ class _EventTasksState extends State<EventTasks> {
                   Expanded(
                     child: Text(t.title,
                         style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: 13,
                             color: t.done ? Palette.muted : Palette.text,
                             decoration: t.done ? TextDecoration.lineThrough : null)),
                   ),
@@ -261,7 +261,7 @@ class _EventTasksState extends State<EventTasks> {
               Tooltip(
                 message: 'The task\'s deadline is this event',
                 child: FilterChip(
-                  label: const Text('Due by this', style: TextStyle(fontSize: 11.5)),
+                  label: const Text('Due by this', style: TextStyle(fontSize: 12)),
                   selected: _due,
                   showCheckmark: false,
                   visualDensity: VisualDensity.compact,

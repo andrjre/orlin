@@ -29,7 +29,7 @@ class HabitsPage extends StatelessWidget {
         _Overview(state: state),
         const SizedBox(height: 20),
         SectionTitle('Active  ·  ${active.length}'),
-        Wrap(spacing: 12, runSpacing: 10, children: [for (final h in active) HabitCard(habit: h, state: state)]),
+        _CardGrid(habits: active, state: state),
         const SizedBox(height: 32),
         _GoalsSection(state: state),
         if (archived.isNotEmpty) ...[
@@ -41,17 +41,10 @@ class HabitsPage extends StatelessWidget {
               iconColor: Palette.muted,
               collapsedIconColor: Palette.muted,
               title: Text('ARCHIVED  ·  ${archived.length}',
-                  style: const TextStyle(fontSize: 12, letterSpacing: 2, color: Palette.muted, fontWeight: FontWeight.w600)),
+                  style: Txt.section),
               children: [
                 const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Wrap(
-                    spacing: 16,
-                    runSpacing: 16,
-                    children: [for (final h in archived) HabitCard(habit: h, state: state, dim: true)],
-                  ),
-                ),
+                _CardGrid(habits: archived, state: state, dim: true),
               ],
             ),
           ),
@@ -100,12 +93,31 @@ class _Overview extends StatelessWidget {
   }
 }
 
+/// Habit cards in columns that fill the width (no ragged gap on the right).
+class _CardGrid extends StatelessWidget {
+  const _CardGrid({required this.habits, required this.state, this.dim = false});
+  final List<Habit> habits;
+  final AppState state;
+  final bool dim;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        const gap = 12.0, minW = 230.0;
+        final cols = ((box.maxWidth + gap) / (minW + gap)).floor().clamp(1, 8);
+        final w = (box.maxWidth - gap * (cols - 1)) / cols;
+        return Wrap(spacing: gap, runSpacing: gap, children: [
+          for (final h in habits) HabitCard(habit: h, state: state, dim: dim, width: w),
+        ]);
+      });
+}
+
 class HabitCard extends StatelessWidget {
-  const HabitCard({super.key, required this.habit, required this.state, this.dim = false});
+  const HabitCard({super.key, required this.habit, required this.state, this.dim = false, this.width = 240});
 
   final Habit habit;
   final AppState state;
   final bool dim;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
@@ -115,7 +127,7 @@ class HabitCard extends StatelessWidget {
     return Opacity(
       opacity: dim ? 0.6 : 1,
       child: GlowPanel(
-        width: 240,
+        width: width,
         padding: const EdgeInsets.all(12),
         glow: color,
         onTap: () => Navigator.of(context).push(
@@ -133,7 +145,7 @@ class HabitCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Palette.text)),
                 ),
-                Text('${cur}d', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: color)),
+                Text('${cur}d', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: color)),
               ],
             ),
             const SizedBox(height: 3),
@@ -233,7 +245,7 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
                 const SizedBox(height: 18),
                 const Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('PARTS', style: TextStyle(fontSize: 11, color: Palette.muted, letterSpacing: 0.8, fontWeight: FontWeight.w600)),
+                  child: Text('PARTS', style: Txt.label),
                 ),
                 const SizedBox(height: 8),
                 for (final c in parts)
@@ -640,8 +652,7 @@ class _GoalsSection extends StatelessWidget {
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        const Text('GOALS', style: TextStyle(fontSize: 12, letterSpacing: 2,
-            color: Palette.muted, fontWeight: FontWeight.w600)),
+        const Text('GOALS', style: Txt.section),
         const Spacer(),
         TextButton.icon(
           onPressed: () => _showAddDialog(context),
@@ -650,9 +661,6 @@ class _GoalsSection extends StatelessWidget {
         ),
       ]),
       const SizedBox(height: 10),
-      if (active.isEmpty && done.isEmpty)
-        const Text('No goals yet. Add one to track your progress.',
-            style: TextStyle(fontSize: 13, color: Palette.muted)),
       for (final g in active) ...[
         _GoalTile(goal: g, state: state),
         const SizedBox(height: 8),
@@ -666,8 +674,7 @@ class _GoalsSection extends StatelessWidget {
             iconColor: Palette.muted,
             collapsedIconColor: Palette.muted,
             title: Text('COMPLETED  ·  ${done.length}',
-                style: const TextStyle(fontSize: 11, letterSpacing: 1.5,
-                    color: Palette.muted, fontWeight: FontWeight.w600)),
+                style: Txt.label),
             children: [
               for (final g in done) ...[
                 _GoalTile(goal: g, state: state, dim: true),
@@ -833,7 +840,7 @@ class _GoalTile extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(goal.title,
                     style: TextStyle(
-                        fontSize: 14,
+                        fontSize: 13,
                         fontWeight: FontWeight.w500,
                         color: dim ? Palette.muted : Palette.text,
                         decoration: goal.done ? TextDecoration.lineThrough : null)),

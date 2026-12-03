@@ -304,7 +304,7 @@ class _RotaCard extends StatelessWidget {
       rows.add(Padding(
         padding: const EdgeInsets.only(top: 14, bottom: 4),
         child: Text(block.muscle.toUpperCase(),
-            style: const TextStyle(fontSize: 10, letterSpacing: 1.4, color: Palette.muted)),
+            style: Txt.label),
       ));
       for (final _ in block.exercises) {
         rows.add(narrow ? _rowNarrow(items[i++], session.gym) : _row(items[i++], session.gym));
@@ -449,7 +449,7 @@ class _Progress extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Text('Progress', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const Text('Progress', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
               const Spacer(),
               DropdownButton<String>(
                 value: selected,
@@ -503,7 +503,7 @@ class _SessionTile extends StatelessWidget {
           collapsedIconColor: Palette.muted,
           title: Text(
             '${prettyDate(parseYmd(g.date))}${g.title.isEmpty ? '' : '  ·  ${g.title}'}',
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
           ),
           subtitle: Text(
             n == 0 ? 'No exercises recorded' : '$n exercise${n == 1 ? '' : 's'}',
@@ -605,7 +605,7 @@ class _LogSessionDialogState extends State<LogSessionDialog> {
       for (final t in widget.plan.targets) _Row(name: t.name, weight: t.weight),
   ];
 
-  static const _head = TextStyle(fontSize: 11, color: Palette.muted, letterSpacing: 0.6, fontWeight: FontWeight.w600);
+  static const _head = Txt.label;
 
   @override
   void dispose() {
@@ -628,7 +628,7 @@ class _LogSessionDialogState extends State<LogSessionDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Row(children: [
-                const Text('Log session', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                const Text('Log session', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                 const Spacer(),
                 TextButton.icon(
                   icon: const Icon(Icons.calendar_today_outlined, size: 15),
@@ -908,7 +908,7 @@ class _WeightRow extends StatelessWidget {
         Text(label, style: const TextStyle(fontSize: 12, color: Palette.muted)),
         const SizedBox(width: 16),
         Text('${entry.kg.toStringAsFixed(1)} kg',
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
         const Spacer(),
         IconButton(
           icon: const Icon(Icons.delete_outline, size: 14),
@@ -1077,7 +1077,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
         final noop = !copy && _ymd(day) == _ymd(from) && meal == null;
         return AlertDialog(
           title: Text('${copy ? 'Copy' : 'Move'} ${_sel.length} '
-              '${_sel.length == 1 ? 'item' : 'items'}', style: const TextStyle(fontSize: 16)),
+              '${_sel.length == 1 ? 'item' : 'items'}', style: const TextStyle(fontSize: 15)),
           content: SizedBox(
             width: 340,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1092,7 +1092,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                           firstDate: DateTime(2023), lastDate: DateTime.now().add(const Duration(days: 365)));
                       if (d != null) setS(() => day = d);
                     },
-                    child: Text(_dayLabel(day), style: const TextStyle(fontSize: 14)),
+                    child: Text(_dayLabel(day), style: const TextStyle(fontSize: 13)),
                   ),
                 ),
                 IconButton(icon: const Icon(Icons.chevron_right, size: 20), color: Palette.muted,
@@ -1188,13 +1188,13 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     textAlign: TextAlign.right,
-                    style: const TextStyle(fontSize: 14),
+                    style: const TextStyle(fontSize: 13),
                     onChanged: (_) => setS(() {}),
                     onSubmitted: (_) => save(),
                     decoration: InputDecoration(
                       isDense: true,
                       hintText: hint,
-                      hintStyle: const TextStyle(fontSize: 14, color: Palette.muted),
+                      hintStyle: const TextStyle(fontSize: 13, color: Palette.muted),
                       suffixIcon: Padding(
                         padding: const EdgeInsets.only(left: 4, right: 10),
                         child: Text(unit, style: const TextStyle(fontSize: 12, color: Palette.muted)),
@@ -1215,7 +1215,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               ]),
             );
         return AlertDialog(
-          title: const Text('Daily targets', style: TextStyle(fontSize: 16)),
+          title: const Text('Daily targets', style: TextStyle(fontSize: 15)),
           content: SizedBox(
             width: 300,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1231,7 +1231,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     child: Padding(
                       padding: const EdgeInsets.only(right: 10),
                       child: Text('$c g', textAlign: TextAlign.right,
-                          style: const TextStyle(fontSize: 14, color: Palette.muted)),
+                          style: const TextStyle(fontSize: 13, color: Palette.muted)),
                     ),
                   ),
                 ]),
@@ -2929,7 +2929,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       TextButton(
                         onPressed: () => setState(() { _savingMeal = false; _mealNameCtrl.clear(); }),
                         style: TextButton.styleFrom(minimumSize: const Size(0, 32), padding: const EdgeInsets.symmetric(horizontal: 8), foregroundColor: Palette.muted),
-                        child: const Text('×', style: TextStyle(fontSize: 14)),
+                        child: const Text('×', style: TextStyle(fontSize: 13)),
                       ),
                     ]),
                   )
@@ -3704,7 +3704,7 @@ class _HowToNameState extends State<_HowToName> {
                 ),
               ),
             ]),
-            style: TextStyle(fontSize: 14, color: _hover ? Palette.bright : Palette.text),
+            style: TextStyle(fontSize: 13, color: _hover ? Palette.bright : Palette.text),
           ),
         ),
       );

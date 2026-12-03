@@ -115,70 +115,14 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 ),
               ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () => setState(() => _view = _View.stats),
-                  icon: Icon(Icons.bar_chart, size: 15,
-                      color: _view == _View.stats ? Palette.accent : Palette.muted),
-                  label: Text('Stats', style: TextStyle(fontSize: 12,
-                      color: _view == _View.stats ? Palette.accent : Palette.muted)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _view == _View.stats ? Palette.accent : Palette.muted,
-                    side: BorderSide(color: _view == _View.stats ? Palette.accent : Palette.line),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _cards.isNotEmpty
-                      ? () => setState(() { _cramMode = true; _view = _View.study; })
-                      : null,
-                  icon: const Icon(Icons.fitness_center, size: 15),
-                  label: const Text('Cram all', style: TextStyle(fontSize: 12)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Palette.muted,
-                    side: const BorderSide(color: Palette.line),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () => _newCard(defaultDeck: _filterDeck ?? ''),
-                  icon: const Icon(Icons.add, size: 15),
-                  label: const Text('New card', style: TextStyle(fontSize: 12)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Palette.muted,
-                    side: const BorderSide(color: Palette.line),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _importAnki,
-                  icon: const Icon(Icons.file_upload_outlined, size: 15),
-                  label: const Text('Import Anki', style: TextStyle(fontSize: 12)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Palette.muted,
-                    side: const BorderSide(color: Palette.line),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                ),
-              ),
+              const SizedBox(height: 10),
+              // Secondary actions as a quiet list; only Study is a button.
+              _SideAction(icon: Icons.bar_chart, label: 'Stats', selected: _view == _View.stats,
+                  onTap: () => setState(() => _view = _View.stats)),
+              _SideAction(icon: Icons.fitness_center, label: 'Cram all',
+                  onTap: _cards.isNotEmpty ? () => setState(() { _cramMode = true; _view = _View.study; }) : null),
+              _SideAction(icon: Icons.add, label: 'New card', onTap: () => _newCard(defaultDeck: _filterDeck ?? '')),
+              _SideAction(icon: Icons.file_upload_outlined, label: 'Import Anki', onTap: _importAnki),
             ]),
           ),
           const Divider(height: 1, color: Palette.line),
@@ -186,7 +130,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
             child: Row(children: [
-              const Text('DECKS', style: TextStyle(fontSize: 10, letterSpacing: 1.5, color: Palette.muted)),
+              const Text('DECKS', style: Txt.label),
               const Spacer(),
               MouseRegion(
                 cursor: SystemMouseCursors.click,
@@ -570,12 +514,12 @@ class _StatsView extends StatelessWidget {
     }
     final maxForecast = forecastCounts.values.fold(1, math.max);
 
-    const hdr = TextStyle(fontSize: 10, letterSpacing: 1.5, color: Palette.muted, fontWeight: FontWeight.w600);
+    const hdr = Txt.label;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(28, 24, 28, 32),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(deckLabel, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Palette.muted)),
+        Text(deckLabel, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Palette.muted)),
         const SizedBox(height: 14),
 
         // ── plain answer: is anything due? ───────────────────────────────────
@@ -604,7 +548,7 @@ class _StatsView extends StatelessWidget {
                         '${todayCount > 0 ? ' ($todayCount reviewed)' : ''}.'
                         ' Tomorrow: $tomorrow card${tomorrow == 1 ? '' : 's'}.'
                     : '$dueCount card${dueCount == 1 ? '' : 's'} to study now: ${parts.join(' and ')}.',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               )),
             ]),
           );
@@ -1206,7 +1150,7 @@ class _CardFace extends StatelessWidget {
       ),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text(label.toUpperCase(),
-            style: const TextStyle(fontSize: 10, letterSpacing: 2, color: Palette.muted)),
+            style: Txt.label),
         const SizedBox(height: 20),
         _RichCardText(text: text),
       ]),
@@ -1365,7 +1309,7 @@ class _BrowseRowState extends State<_BrowseRow> {
       dueColor = Palette.muted;
     }
 
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return HoverBuilder(builder: (context, hover) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
         child: Row(children: [
@@ -1410,8 +1354,9 @@ class _BrowseRowState extends State<_BrowseRow> {
             ),
             child: Text(dueLabel, style: TextStyle(fontSize: 10, color: dueColor, fontWeight: FontWeight.w600)),
           ),
-          const SizedBox(width: 4),
-          IconButton(
+          // Actions show on hover (a suspended card keeps its marker), so the list stays quiet.
+          SizedBox(width: 108, child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+          if (hover || card.suspended) IconButton(
             icon: Icon(card.suspended ? Icons.visibility_off : Icons.visibility_outlined, size: 15),
             color: card.suspended ? Colors.redAccent : Palette.muted,
             padding: EdgeInsets.zero,
@@ -1419,6 +1364,8 @@ class _BrowseRowState extends State<_BrowseRow> {
             tooltip: card.suspended ? 'Unsuspend' : 'Suspend',
             onPressed: widget.onSuspend,
           ),
+          if (hover) ...[
+          const SizedBox(width: 10),
           IconButton(
             icon: const Icon(Icons.edit_outlined, size: 15),
             color: Palette.muted,
@@ -1427,6 +1374,7 @@ class _BrowseRowState extends State<_BrowseRow> {
             tooltip: 'Edit',
             onPressed: widget.onEdit,
           ),
+          const SizedBox(width: 10),
           IconButton(
             icon: const Icon(Icons.delete_outline, size: 15),
             color: Palette.muted,
@@ -1435,13 +1383,19 @@ class _BrowseRowState extends State<_BrowseRow> {
             tooltip: 'Delete',
             onPressed: widget.onDelete,
           ),
+          ],
+          if (hover || _expanded) ...[
+          const SizedBox(width: 10),
           IconButton(
             icon: Icon(_expanded ? Icons.expand_less : Icons.expand_more, size: 15),
             color: Palette.muted,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
+            tooltip: _expanded ? 'Less' : 'Details',
             onPressed: () => setState(() => _expanded = !_expanded),
           ),
+          ],
+          ])),
         ]),
       ),
       if (_expanded)
@@ -1459,11 +1413,40 @@ class _BrowseRowState extends State<_BrowseRow> {
             ],
           ]),
         ),
-    ]);
+    ]));
   }
 }
 
 // ── small helpers ─────────────────────────────────────────────────────────────
+
+/// A row in the Cards sidebar: icon and label, highlighted on hover or when selected.
+class _SideAction extends StatelessWidget {
+  const _SideAction({required this.icon, required this.label, required this.onTap, this.selected = false});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = onTap == null ? Palette.muted.withValues(alpha: 0.5) : selected ? Palette.accent : Palette.text;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        decoration: selected
+            ? BoxDecoration(color: Palette.accent.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8))
+            : null,
+        child: Row(children: [
+          Icon(icon, size: 16, color: selected ? Palette.accent : Palette.muted),
+          const SizedBox(width: 10),
+          Text(label, style: TextStyle(fontSize: 13, color: c)),
+        ]),
+      ),
+    );
+  }
+}
 
 class _StatRow extends StatelessWidget {
   const _StatRow(this.label, this.value, this.color);
@@ -1769,7 +1752,7 @@ class _RichCardText extends StatelessWidget {
               borderRadius: BorderRadius.circular(4),
             ),
             child: Text(m.group(3)!,
-                style: base.copyWith(fontSize: 17, fontFamily: 'monospace')),
+                style: base.copyWith(fontSize: 18, fontFamily: 'monospace')),
           ),
         ));
       }

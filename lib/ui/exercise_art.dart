@@ -284,9 +284,9 @@ class ExerciseDetail extends StatelessWidget {
                 SizedBox(
                   width: 22,
                   child: Text('${i + 1}',
-                      style: const TextStyle(fontSize: 13.5, color: Palette.accent, fontWeight: FontWeight.w600)),
+                      style: const TextStyle(fontSize: 13, color: Palette.accent, fontWeight: FontWeight.w600)),
                 ),
-                Expanded(child: Text(ex.steps[i], style: const TextStyle(fontSize: 14, height: 1.45))),
+                Expanded(child: Text(ex.steps[i], style: const TextStyle(fontSize: 13, height: 1.45))),
               ]),
             ),
           const SizedBox(height: 4),

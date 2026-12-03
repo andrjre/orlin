@@ -64,6 +64,7 @@ ThemeData buildTheme() {
       suffixStyle: TextStyle(color: Palette.muted, fontSize: 12),
     ),
     dialogTheme: DialogThemeData(
+      titleTextStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Palette.text),
       backgroundColor: Palette.panelHi,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
@@ -133,9 +134,9 @@ class GlowPanel extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: Palette.panel,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: glow.withValues(alpha: 0.22)),
-        boxShadow: [BoxShadow(color: glow.withValues(alpha: glowStrength), blurRadius: 18, spreadRadius: 0.5)],
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Color.alphaBlend(glow.withValues(alpha: 0.12), Palette.line)),
+        boxShadow: [BoxShadow(color: glow.withValues(alpha: glowStrength * 0.6), blurRadius: 16)],
       ),
       child: child,
     );
@@ -168,6 +169,38 @@ class Stat extends StatelessWidget {
   }
 }
 
+/// Builds its child knowing whether the mouse is over it. Used to show a row's
+/// action icons only on hover, so lists stay quiet.
+class HoverBuilder extends StatefulWidget {
+  const HoverBuilder({super.key, required this.builder});
+  final Widget Function(BuildContext context, bool hovering) builder;
+
+  @override
+  State<HoverBuilder> createState() => _HoverBuilderState();
+}
+
+class _HoverBuilderState extends State<HoverBuilder> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: widget.builder(context, _hover),
+      );
+}
+
+/// Text styles shared by every page, so headers look the same everywhere.
+class Txt {
+  /// Section headers on a page (SectionTitle): HABITS, FOCUS, CEX SHIFTS.
+  static const section =
+      TextStyle(fontSize: 12, letterSpacing: 2.5, color: Palette.muted, fontWeight: FontWeight.w600);
+
+  /// Smaller headers inside sidebars and panels: NOTES, DECKS, KEYWORDS · 4.
+  static const label =
+      TextStyle(fontSize: 11, letterSpacing: 1.6, color: Palette.muted, fontWeight: FontWeight.w600);
+}
+
 class SectionTitle extends StatelessWidget {
   const SectionTitle(this.text, {super.key, this.trailing});
 
@@ -180,8 +213,7 @@ class SectionTitle extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
-          Text(text.toUpperCase(),
-              style: const TextStyle(fontSize: 12, letterSpacing: 2.5, color: Palette.muted, fontWeight: FontWeight.w600)),
+          Text(text.toUpperCase(), style: Txt.section),
           const Spacer(),
           if (trailing != null) trailing!,
         ],

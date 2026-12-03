@@ -301,3 +301,12 @@ Known loose ends:
   (setOn >= goal) ticks all parts, 0 clears them. Today tiles show part chips instead of +/-. The Habit-app import
   keeps `p`. Pi: `/api/habit/part`, `_uses_parts`, toggle/step/set keep `p`, `/api/habit/edit` takes `parts`;
   phone tiles show part chips, the phone Edit habit sheet has a comma-separated Parts field.
+- Visual system (3 Dec), keep to it on every page:
+  - Top bar: page title + refresh only; the Habit-app import (folder, Import latest export) shows on Habits only.
+  - Panels: `GlowPanel` (radius 12, quiet border, faint glow). Lists inside a panel use dividers, not boxes.
+  - Headers: `SectionTitle` / `Txt.section` for page sections, `Txt.label` for headers inside sidebars and panels
+    ("FLAGS  ·  1", "KEYWORDS  ·  4"). No hand-made letter-spaced styles.
+  - Type scale: 10, 11, 12, 13, 15, 18, 22, 28 (+ big numbers). Dialog titles 18 (theme).
+  - Row actions (pin, delete, edit) appear on hover (`HoverBuilder`); state markers (pinned, suspended) stay.
+  - Status colour on icons only (Focus rows), not tinted boxes. Only the main action is a filled button.
+  - No example, "(optional)" or helper text (see memory: Andre dislikes it).

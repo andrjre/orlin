@@ -121,7 +121,7 @@ class _TodayPageState extends State<TodayPage> {
                         Row(
                           children: [
                             Text('${_viewDate.day} ${_fullMonths[_viewDate.month - 1]}',
-                                style: const TextStyle(fontSize: 16, color: Palette.muted, letterSpacing: 0.5)),
+                                style: const TextStyle(fontSize: 15, color: Palette.muted, letterSpacing: 0.5)),
                             if (!_isToday) ...[
                               const SizedBox(width: 10),
                               Container(
@@ -731,7 +731,7 @@ class _HabitTile extends StatelessWidget {
                   color: color.withValues(alpha: 0.14),
                   border: Border.all(color: color.withValues(alpha: 0.5)),
                 ),
-                child: Text(h.emoji.isEmpty ? '•' : h.emoji, style: const TextStyle(fontSize: 16)),
+                child: Text(h.emoji.isEmpty ? '•' : h.emoji, style: const TextStyle(fontSize: 15)),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -937,7 +937,7 @@ class _TaskTile extends StatelessWidget {
             controller: ctrl,
             autofocus: true,
             decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
-            style: const TextStyle(fontSize: 14),
+            style: const TextStyle(fontSize: 13),
             onSubmitted: (_) async {
               await state.editTask(task, ctrl.text);
               if (ctx.mounted) Navigator.pop(ctx);
@@ -1268,7 +1268,7 @@ class _TaskArchive extends StatelessWidget {
         collapsedIconColor: Palette.muted,
         title: Text(
           'DONE  ·  ${archived.length}',
-          style: const TextStyle(fontSize: 11, letterSpacing: 2, color: Palette.muted, fontWeight: FontWeight.w600),
+          style: Txt.label,
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1294,7 +1294,7 @@ class _TaskArchive extends StatelessWidget {
                     child: Text(
                       t.title,
                       style: const TextStyle(
-                        fontSize: 14,
+                        fontSize: 13,
                         color: Palette.muted,
                         decoration: TextDecoration.lineThrough,
                         decorationColor: Palette.muted,
@@ -1437,7 +1437,7 @@ class _GymCard extends StatelessWidget {
             const Text('Sunday off. Back to the rota tomorrow.', style: TextStyle(color: Palette.muted))
           else ...[
             Text('${session.label}${state.doingHomeToday ? '' : '  ·  Day ${state.rotaDayNumber(state.today)} of ${state.rota.length}'}',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
             for (final it in items)
               Padding(
@@ -1504,7 +1504,7 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
     final m = await showDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Minutes so far (${s.timerHabit})', style: const TextStyle(fontSize: 16)),
+        title: Text('Minutes so far (${s.timerHabit})', style: const TextStyle(fontSize: 15)),
         content: TextField(
           controller: ctrl,
           autofocus: true,
@@ -1848,7 +1848,7 @@ class _StudyStatsDialog extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 20, 16, 0),
             child: Row(children: [
-              Text('$habit sessions', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              Text('$habit sessions', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               const Spacer(),
               IconButton(
                 icon: const Icon(Icons.close, size: 18, color: Palette.muted),
@@ -1973,7 +1973,7 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
                     controller: emoji,
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 22),
-                    decoration: const InputDecoration(labelText: 'Emoji'),
+                    decoration: const InputDecoration(hintText: 'Icon'),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -2394,20 +2394,10 @@ class _EventsCard extends StatelessWidget {
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Palette.panel,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Palette.line),
-      ),
+    return GlowPanel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Icon(Icons.calendar_today_outlined, size: 13, color: Palette.muted),
-          const SizedBox(width: 6),
-          Text('TODAY — ${_dayLabel(today).toUpperCase()}',
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
-                  color: Palette.muted, letterSpacing: 0.8)),
+          Text('TODAY  ·  ${_dayLabel(today).toUpperCase()}', style: Txt.section),
         ]),
         const SizedBox(height: 10),
         if (todayEvents.isEmpty)
@@ -2420,11 +2410,7 @@ class _EventsCard extends StatelessWidget {
             child: Divider(height: 1, color: Palette.line),
           ),
           Row(children: [
-            const Icon(Icons.arrow_forward, size: 11, color: Palette.muted),
-            const SizedBox(width: 5),
-            Text('TOMORROW — ${_dayLabel(tomorrow).toUpperCase()}',
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600,
-                    color: Palette.muted, letterSpacing: 0.8)),
+            Text('TOMORROW  ·  ${_dayLabel(tomorrow).toUpperCase()}', style: Txt.label),
           ]),
           const SizedBox(height: 8),
           for (final e in tomorrowEvents) _eventRow(e, dim: true),
@@ -2447,14 +2433,21 @@ class _FocusPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('FOCUS', style: TextStyle(
-            fontSize: 11, fontWeight: FontWeight.w700,
-            color: Palette.muted, letterSpacing: 1.2)),
-        const SizedBox(height: 8),
-        for (final item in items) ...[
-          _FocusRow(item: item),
-          const SizedBox(height: 6),
-        ],
+        const SectionTitle('Focus'),
+        // One quiet panel; only the icon carries the colour.
+        Container(
+          decoration: BoxDecoration(
+            color: Palette.panel,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Palette.line),
+          ),
+          child: Column(children: [
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const Divider(height: 1, color: Palette.line),
+              _FocusRow(item: items[i]),
+            ],
+          ]),
+        ),
       ],
     );
   }
@@ -2682,13 +2675,8 @@ class _FocusRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = item.resolvedColor;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(
-        color: c.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: c.withValues(alpha: 0.35)),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(children: [
         Icon(item.icon, size: 15, color: c),
         const SizedBox(width: 10),

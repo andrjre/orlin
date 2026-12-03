@@ -115,7 +115,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> with TickerProviderStateM
                                 Text(
                                   '${_days[now.weekday - 1]} ${now.day} ${_monthNames[now.month - 1]}'
                                   '${total > 0 ? '   ·   $done of $total ticked today' : ''}',
-                                  style: const TextStyle(fontSize: 14, color: Palette.muted, letterSpacing: 0.4),
+                                  style: const TextStyle(fontSize: 13, color: Palette.muted, letterSpacing: 0.4),
                                 ),
                                 const SizedBox(height: 30),
                                 Opacity(

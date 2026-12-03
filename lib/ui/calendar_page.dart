@@ -450,7 +450,7 @@ class _CalendarPageState extends State<CalendarPage> {
                   Row(children: [
                     Expanded(
                       child: Text(event.title,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                     ),
                     IconButton(
                       icon: const Icon(Icons.close, size: 16),
@@ -553,7 +553,7 @@ class _CalendarPageState extends State<CalendarPage> {
             children: [
               Text(_weekLabel,
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w600)),
+                      fontSize: 13, fontWeight: FontWeight.w600)),
               const SizedBox(width: 12),
               if (widget.state.calendarError != null)
                 Flexible(
@@ -593,11 +593,6 @@ class _CalendarPageState extends State<CalendarPage> {
                 icon: const Icon(Icons.chevron_right),
                 onPressed: () => setState(() =>
                     _weekStart = _weekStart.add(const Duration(days: 7))),
-              ),
-              IconButton(
-                icon: const Icon(Icons.refresh, size: 18),
-                tooltip: 'Refresh',
-                onPressed: widget.state.refreshCalendar,
               ),
             ],
           ),
@@ -1447,7 +1442,7 @@ class _EventBlock extends StatelessWidget {
                     if (openTasks > 0)
                       TextSpan(
                         text: '☐$openTasks ',
-                        style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: color),
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color),
                       ),
                     TextSpan(
                       text: event.title,
