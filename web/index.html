@@ -3369,6 +3369,9 @@ function drawNotesList() {
   for (const f of (settings.extraFolders || [])) {
     if (!groups.has(f) && ![...groups.keys(), ...(settings.extraFolders || [])].some(g => g.startsWith(f + '/'))) groups.set(f, []);
   }
+  // Number-aware order inside each folder: "3. …" before "21. …".
+  const nat = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { numeric: true, sensitivity: 'base' });
+  for (const list of groups.values()) list.sort(nat);
   const folders = [...groups.keys()].sort((a, b) => a === '' ? -1 : b === '' ? 1 : a.localeCompare(b));
   el.innerHTML = folders.map(f => {
     const list = groups.get(f);

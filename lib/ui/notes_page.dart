@@ -1,3 +1,4 @@
+import '../core/natural_sort.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -1603,7 +1604,7 @@ end try''';
           final rest = f.substring(prefix.length);
           return rest.isNotEmpty && !rest.contains('/');
         })
-        .toList()..sort();
+        .toList()..sort(naturalCompare);
     for (final folder in children) {
       final name = folder.split('/').last;
       final folderNotes = allNotes.where((n) => n.folder == folder).toList();
@@ -1709,7 +1710,7 @@ end try''';
         final pa = s.isNotePinned(a) ? 0 : 1;
         final pb = s.isNotePinned(b) ? 0 : 1;
         if (pa != pb) return pa - pb;
-        return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        return naturalCompare(a.title, b.title);
       });
 
     // When searching: show flat list of all matching notes, no folder grouping

@@ -1,3 +1,4 @@
+import 'package:orlin/core/natural_sort.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orlin/core/calories.dart';
 import 'package:orlin/core/gym.dart';
@@ -209,5 +210,11 @@ void main() {
     // The Habit app's goal and unit don't undo the change.
     applyMeta(back, {'goal': 5, 'appUnit': 'count'});
     expect(back.goal, 15);
+  });
+
+  test('notes sort by number, not character by character', () {
+    final t = ['21. File Systems 2', 'OS&C Overview', '3. Introduction 3', '1. Introduction 1', '2. Introduction 2'];
+    t.sort(naturalCompare);
+    expect(t, ['1. Introduction 1', '2. Introduction 2', '3. Introduction 3', '21. File Systems 2', 'OS&C Overview']);
   });
 }
