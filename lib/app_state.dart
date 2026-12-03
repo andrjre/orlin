@@ -645,6 +645,7 @@ class AppState extends ChangeNotifier {
       _habitOrder = await store.loadHabitOrder();
       _taskOrder  = await store.loadTaskOrder();
       ankiCards = await store.loadFlashcards();
+      await _syncKeywordNames(notes); // after cards are loaded: it may save them
       flashcardDecks = await store.loadFlashcardDecks();
       weightEntries = await store.loadWeight();
       studySessions = await store.loadStudySessions();
@@ -812,6 +813,7 @@ class AppState extends ChangeNotifier {
       _habitOrder = await store.loadHabitOrder();
       _taskOrder  = await store.loadTaskOrder();
       ankiCards = await store.loadFlashcards();
+      await _syncKeywordNames(notes); // after cards are loaded: it may save them
       flashcardDecks = await store.loadFlashcardDecks();
       weightEntries = await store.loadWeight();
       studySessions = await store.loadStudySessions();
@@ -1694,6 +1696,7 @@ class AppState extends ChangeNotifier {
     final before = notes.length;
     notes.removeWhere((n) => !onDisk.contains(n.id) && n.modified.isBefore(cutoff));
     if (notes.length != before) changed = true;
+    if (changed) await _syncKeywordNames(notes);
     if (changed) {
       notes.sort((a, b) => b.modified.compareTo(a.modified));
       notesRev++;
@@ -1782,7 +1785,35 @@ class AppState extends ChangeNotifier {
     }
     notes.sort((a, b) => b.modified.compareTo(a.modified));
     await store.saveNote(n);
+    await _syncKeywordNames([n]);
     notifyListeners();
+  }
+
+  /// A keyword's name follows the marked text in its note: retyping
+  /// <kw>Process Table</kw> as <kw>process table</kw> renames the keyword (and
+  /// its flashcard, unless the card has its own question). Matched ignoring case.
+  Future<void> _syncKeywordNames(Iterable<Note> ns) async {
+    final kwRe = RegExp(r'<kw>(.+?)</kw>');
+    var changed = false, cardsChanged = false;
+    for (final n in ns) {
+      final marked = {for (final m in kwRe.allMatches(n.body)) m.group(1)!.trim().toLowerCase(): m.group(1)!.trim()};
+      if (marked.isEmpty) continue;
+      for (final k in keywords.where((k) => k.noteId == n.id)) {
+        final now = marked[k.word.trim().toLowerCase()];
+        if (now == null || now == k.word) continue;
+        k.word = now;
+        changed = true;
+        if (k.front == null || k.front!.trim().isEmpty) {
+          for (final c in ankiCards.where((c) => c.id == 'kw_${k.id}')) {
+            c.front = now;
+            cardsChanged = true;
+          }
+        }
+      }
+    }
+    if (!changed) return;
+    await store.saveKeywords(keywords);
+    if (cardsChanged) await store.saveFlashcards(ankiCards);
   }
 
   /// All distinct folder paths, sorted. Empty string excluded (root).
