@@ -5077,6 +5077,17 @@ function _prettyBrand(b) {
   if (b !== b.toLowerCase()) return b;
   return b.replace(/-s$/, "'s").replace(/-s-/g, "'s ").replace(/-/g, ' ').replace(/(^|\s)\w/g, c => c.toUpperCase());
 }
+// Same as tidyFoodName in core/calories.dart: "Milbona CHEESE SINGLES" -> "Milbona Cheese Singles".
+function tidyFoodName(n) {
+  const out = [];
+  for (let w of n.trim().split(/\s+/)) {
+    if (w.length >= 3 && w === w.toUpperCase() && /[A-Z]{3}/.test(w) && !['BBQ', 'UHT', 'XL'].includes(w)) w = w[0] + w.slice(1).toLowerCase();
+    if (/^[a-z]/.test(w) && w === w.toLowerCase() && (!out.length || !['and', 'with', 'of', 'in', 'or', 'a', 'the', 'for'].includes(w))) w = w[0].toUpperCase() + w.slice(1);
+    if (out.length && out[out.length - 1].toLowerCase() === w.toLowerCase()) continue;
+    out.push(w);
+  }
+  return out.join(' ');
+}
 function _offHit(h) {
   let name = (h.product_name || h.product_name_en || '').trim();
   if (!name || /[^\u0000-\u024F]/.test(name)) return null;
@@ -5085,16 +5096,18 @@ function _offHit(h) {
   let kj = null;
   const comps = (h.nutriscore_data || {}).components || {};
   for (const c of [...(comps.negative || []), ...(comps.positive || [])]) if (c.id === 'energy') kj = c.value;
-  return { name, code: h.code, kcal: kj ? Math.round(kj / 4.184) : null, off: true };
+  if (!kj) return null; // only products with known calories
+  return { name: tidyFoodName(name), code: h.code, kcal: Math.round(kj / 4.184), off: true };
 }
 async function _offQuery(q) {
-  const u = 'https://search.openfoodfacts.org/search?' + new URLSearchParams({ q, page_size: '40',
+  // UK products only (mixing countries made results feel foreign and scrappy).
+  const u = 'https://search.openfoodfacts.org/search?' + new URLSearchParams({ q: `(${q}) countries:"en:united-kingdom"`, page_size: '40',
     fields: 'code,countries,product_name,product_name_en,brands,nutriscore_data' });
   const r = await fetch(u);
   if (!r.ok) throw new Error('search ' + r.status);
   const hits = (await r.json()).hits || [];
   const uk = h => (h.countries || []).includes('en:united-kingdom');
-  return [...hits.filter(uk), ...hits.filter(h => !uk(h))];
+  return hits.filter(uk);
 }
 async function searchOFF(raw) {
   let q = ' ' + raw.toLowerCase().replace(/[‘’]/g, "'") + ' ', tag = null;
@@ -5111,7 +5124,8 @@ async function searchOFF(raw) {
   const key = fz + '|' + tag;
   if (_offCache[key]) return _offCache[key];
   const seen = new Set(), out = [];
-  const add = hits => { for (const h of hits) if (!seen.has(h.code)) { seen.add(h.code); const x = _offHit(h); if (x) out.push(x); } };
+  const names = new Set();
+  const add = hits => { for (const h of hits) if (!seen.has(h.code)) { seen.add(h.code); const x = _offHit(h); if (x && !names.has(x.name.toLowerCase())) { names.add(x.name.toLowerCase()); out.push(x); } } };
   if (tag) add(await _offQuery(`${fz} (brands:"xx:${tag}" OR brands:"${tag}")`));
   add(await _offQuery(fz));
   if (out.length < 5) add(await _offQuery(fz.split(' ').join(' OR ')));

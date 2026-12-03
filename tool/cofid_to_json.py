@@ -14,14 +14,26 @@ def num(v):
     if s in ('Tr', 'tr'): return 0.0
     try: return round(float(s), 1)
     except ValueError: return None
-out = []
+import re
+def tidy(name):
+    """Plainer names: drop wording that doesn't change what you'd pick."""
+    n = name.strip().replace('`', "'")
+    n = re.sub(r'boiled in (un)?salted water', 'boiled', n)
+    for phrase in ('flesh only', 'average', 'retail', 'meat only'):
+        n = re.sub(r',\s*' + phrase + r'(?=,|$)', '', n)
+    n = re.sub(r'\s+,', ',', n)
+    return re.sub(r'\s{2,}', ' ', n).strip(' ,')
+
+out, seen = [], set()
 for r in rows[3:]:
     name = r[ix['Food Name']]
     if not name: continue
     kcal = num(r[ix['Energy (kcal) (kcal)']])
     if kcal is None: continue
     p, f, c = num(r[ix['Protein (g)']]), num(r[ix['Fat (g)']]), num(r[ix['Carbohydrate (g)']])
-    out.append([str(name).strip(), kcal, p or 0, c or 0, f or 0, str(r[ix['Group']] or '')])
+    shown = tidy(str(name))
+    if shown.lower() in seen: continue   # e.g. boiled in salted / unsalted water
+    seen.add(shown.lower())
+    out.append([shown, kcal, p or 0, c or 0, f or 0, str(r[ix['Group']] or '')])
 json.dump(out, open(sys.argv[2], 'w'), ensure_ascii=False, separators=(',', ':'))
 print(len(out), 'foods')
-for x in out[:3] + [o for o in out if o[0].lower().startswith('potatoes, old, boiled')][:2]: print(x)

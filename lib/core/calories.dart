@@ -1884,8 +1884,9 @@ Future<List<(String, OffProduct?)>?> _saSearch(String lucene) async {
   final client = HttpClient();
   client.connectionTimeout = const Duration(seconds: 6);
   try {
+    // UK products only: mixing in other countries made results feel foreign and scrappy.
     final uri = Uri.https('search.openfoodfacts.org', '/search', {
-      'q': lucene, 'page_size': '60',
+      'q': '($lucene) countries:"en:united-kingdom"', 'page_size': '60',
       'fields': 'code,countries,product_name,product_name_en,brands,images,nutriscore_data,serving_size,lang',
     });
     final req = await client.getUrl(uri);
@@ -1895,9 +1896,13 @@ Future<List<(String, OffProduct?)>?> _saSearch(String lucene) async {
     if (res.statusCode != 200) return null;
     final hits = ((jsonDecode(body) as Map<String, dynamic>)['hits'] as List?) ?? [];
     bool uk(dynamic h) => ((h['countries'] as List?) ?? const []).contains('en:united-kingdom');
+    // Only UK products with known calories, each name once.
+    final seen = <String>{};
     return [
-      for (final h in hits) if (uk(h)) (h['code'] as String, _lightProduct(h as Map<String, dynamic>)),
-      for (final h in hits) if (!uk(h)) (h['code'] as String, _lightProduct(h as Map<String, dynamic>)),
+      for (final h in hits)
+        if (uk(h))
+          if (_lightProduct(h as Map<String, dynamic>) case final p? when p.kcalPer100g > 0 && seen.add(p.name.toLowerCase()))
+            (h['code'] as String, p),
     ];
   } catch (_) {
     return null;
@@ -1915,7 +1920,7 @@ OffProduct? _lightProduct(Map<String, dynamic> h) {
     for (final b in (h['brands'] as List?) ?? const []) _prettyBrand((b as String).replaceFirst(RegExp(r'^xx:'), '')),
   ];
   final brands = brandList.isEmpty ? null : brandList.join(', ');
-  name = _withBrand(name, brands);
+  name = tidyFoodName(_withBrand(name, brands));
   double? kj, prot;
   final comps = (h['nutriscore_data'] as Map?)?['components'] as Map?;
   for (final side in const ['negative', 'positive']) {
@@ -1937,6 +1942,26 @@ OffProduct? _lightProduct(Map<String, dynamic> h) {
     protein: prot, code: code, needsDetails: true,
     servingGrams: _parseServingGrams(servingRaw), servingName: _parseServingName(servingRaw),
   );
+}
+
+/// Product names as people write them: "Milbona CHEESE SINGLES" -> "Milbona Cheese
+/// Singles", repeated words ("Creamfields Creamfields Singles") once, spaces tidied.
+String tidyFoodName(String n) {
+  final words = n.trim().split(RegExp(r'\s+'));
+  final out = <String>[];
+  for (var w in words) {
+    if (w.length >= 3 && w == w.toUpperCase() && RegExp(r'[A-Z]{3}').hasMatch(w) && !const {'BBQ', 'UHT', 'XL'}.contains(w)) {
+      w = w[0] + w.substring(1).toLowerCase();
+    }
+    // Title case, so "hovis soft white bread" reads like "Hovis Granary".
+    if (w == w.toLowerCase() && w.isNotEmpty && RegExp(r'^[a-z]').hasMatch(w) &&
+        (out.isEmpty || !const {'and', 'with', 'of', 'in', 'or', 'a', 'the', 'for'}.contains(w))) {
+      w = w[0].toUpperCase() + w.substring(1);
+    }
+    if (out.isNotEmpty && out.last.toLowerCase() == w.toLowerCase()) continue;
+    out.add(w);
+  }
+  return out.join(' ');
 }
 
 /// "sainsbury-s" -> "Sainsbury's", "walkers" -> "Walkers"; leaves "M&S Food" alone.
