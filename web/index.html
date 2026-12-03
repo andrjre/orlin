@@ -319,6 +319,13 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
 .part-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 .part-chip { font-size: 11px; padding: 3px 9px; border-radius: 14px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .part-chip.on { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.food-sec { font-size: 11px; letter-spacing: 1.6px; color: var(--muted); font-weight: 600; margin: 14px 2px 6px; }
+.food-row { display: flex; align-items: center; gap: 10px; padding: 9px 6px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.food-row.on { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.food-tick { width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; border: 1.5px solid var(--muted); background: none; color: var(--bg); font-size: 13px; font-weight: 700; padding: 0; }
+.food-row.on .food-tick { background: var(--accent); border-color: var(--accent); }
+.food-add-ticked { position: sticky; bottom: 0; margin-top: 10px; }
+.food-meal-add { margin-left: 10px; background: none; border: 1px solid var(--line); color: var(--accent); border-radius: 50%; width: 24px; height: 24px; font-size: 16px; line-height: 1; padding: 0; cursor: pointer; }
 .goal-row { padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
 .goal-row:first-of-type { border-top: none; }
 .goal-bar { height: 5px; border-radius: 3px; background: var(--line); margin: 6px 0 4px; overflow: hidden; }
@@ -4744,7 +4751,7 @@ function renderFood() {
     if (!list.length) continue;
     const mk = list.reduce((s,e) => s + (e.kcal||0) * (e.qty ?? 1), 0);
     const allOn = list.every(e => foodSel.has(e.id));
-    html += `<div class="food-meal"><div class="food-meal-head" ${foodManaging ? `onclick="foodSelMeal('${key}')" style="cursor:pointer"` : ''}>${foodManaging ? `<span class="food-sel${allOn ? ' on' : ''}">${allOn ? '✓' : ''}</span>` : ''}${esc(label)} <span class="food-meal-kcal">${Math.round(mk)} kcal</span></div>`;
+    html += `<div class="food-meal"><div class="food-meal-head" ${foodManaging ? `onclick="foodSelMeal('${key}')" style="cursor:pointer"` : ''}>${foodManaging ? `<span class="food-sel${allOn ? ' on' : ''}">${allOn ? '✓' : ''}</span>` : ''}${esc(label)} <span class="food-meal-kcal">${Math.round(mk)} kcal</span>${foodManaging ? '' : `<button class="food-meal-add" onclick="showFoodModal('${key}')" aria-label="Add to ${esc(label)}">+</button>`}</div>`;
     for (const e of list) {
       const on = foodSel.has(e.id);
       html += foodManaging
@@ -4941,8 +4948,83 @@ async function deleteFood(id) {
 }
 
 // ── food modal ─────────────────────────────────────────────────────────────────
-function showFoodModal() {
+// ── Log food, Nutracheck-style (3 Dec): usual foods per meal, tick and add;
+// instant search over your foods + common + UK foods (CoFID), products below.
+let _foodMeal = null;
+let _usual = null;          // { breakfast: [...], lunch: [...], '*': [...] } from /api/foods/usual
+let _ukFoods = null;        // [{ name, kcal, protein, carbs, fat, unit: 'g', serving: 100 }]
+const _ticked = new Set();
+const _MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
+async function _loadUsual(force) {
+  if (_usual && !force) return _usual;
+  try { _usual = await fetchJSON('/api/foods/usual'); } catch (_) { _usual = _usual || {}; }
+  return _usual;
+}
+async function _loadUk() {
+  if (_ukFoods) return _ukFoods;
+  try {
+    const raw = await fetchJSON('/foods_uk.json');
+    _ukFoods = raw.map(r => ({ name: r[0], kcal: r[1], protein: r[2], carbs: r[3], fat: r[4], unit: 'g', serving: 100 }));
+  } catch (_) { _ukFoods = []; }
+  return _ukFoods;
+}
+// A usual food as the picker expects it: kcal/macros for `serving` units.
+const _usualAsFood = u => ({ name: u.name, unit: u.unit, serving: u.qty || 1, kcal: (u.kcal || 0) * (u.qty || 1),
+  protein: (u.p || 0) * (u.qty || 1), carbs: (u.c || 0) * (u.qty || 1), fat: (u.f || 0) * (u.qty || 1), yours: true });
+function _foodScore(name, words, q) {
+  const n = name.toLowerCase();
+  const tokens = n.split(/[^a-z0-9]+/).filter(Boolean);
+  if (!words.every(w => tokens.some(t => t.startsWith(w)))) return 0;
+  let s = 10;
+  if (n.startsWith(q)) s += 20;
+  if (tokens.length && tokens[0].startsWith(words[0])) s += 10;
+  return Math.max(1, s - Math.floor(tokens.length / 2));
+}
+function _rank(list, words, q, max) {
+  return list.map(f => [f, _foodScore(f.name, words, q)]).filter(x => x[1] > 0)
+    .sort((a, b) => b[1] - a[1]).slice(0, max).map(x => x[0]);
+}
+function setFoodMeal(m) {
+  _foodMeal = m; _ticked.clear();
+  document.querySelectorAll('#food-meal-chips button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  renderUsual();
+}
+function renderUsual() {
+  const el = document.getElementById('food-usual');
+  if (!el) return;
+  const q = (document.getElementById('food-search-input')?.value || '').trim();
+  if (q) { el.innerHTML = ''; return; }
+  const list = ((_usual || {})[_foodMeal] || []).slice(0, 20);
+  const label = _MEALS.find(m => m[0] === _foodMeal)[1].toUpperCase();
+  const total = list.filter((u, i) => _ticked.has(i)).reduce((s, u) => s + (u.kcal || 0) * (u.qty || 1), 0);
+  el.innerHTML = (list.length ? `<div class="food-sec">USUAL FOR ${label}</div>` +
+    list.map((u, i) => `<div class="food-row${_ticked.has(i) ? ' on' : ''}" onclick="selectFood(_usualAsFood(_usual[_foodMeal][${i}]))">
+      <button class="food-tick" onclick="event.stopPropagation();_ticked.has(${i})?_ticked.delete(${i}):_ticked.add(${i});renderUsual()">${_ticked.has(i) ? '✓' : ''}</button>
+      <span class="grow">${esc(u.name)}<br><span class="small muted">${esc(_qtyLabel(u))}</span></span>
+      <span class="small muted">${Math.round((u.kcal || 0) * (u.qty || 1))} kcal</span></div>`).join('') : '') +
+    (_ticked.size ? `<button class="food-log-btn food-add-ticked" onclick="addTickedFoods()">Add ${_ticked.size} · ${Math.round(total)} kcal</button>` : '');
+}
+const _qtyLabel = u => u.unit === 'g' || u.unit === 'ml' ? `${fmtNum(u.qty)}${u.unit}` : u.unit === 'serving' ? (u.qty == 1 ? '1 serving' : `${fmtNum(u.qty)} servings`) : `${fmtNum(u.qty)} ${u.unit}`;
+async function addTickedFoods() {
+  const list = (_usual[_foodMeal] || []).filter((u, i) => _ticked.has(i));
+  const now = Date.now();
+  const entries = list.map((u, i) => ({ id: `${now}_${i}`, date: foodDate, name: u.name, meal: _foodMeal,
+    kcal: u.kcal, qty: u.qty, unit: u.unit, p: u.p || 0, c: u.c || 0, f: u.f || 0 }));
+  _ticked.clear();
+  foodEntries.push(...entries);
+  renderFood();
+  closeFoodModal();
+  for (const e of entries) {
+    try { await postJSON('/api/calories/add', e); } catch (err) { alert('Could not save ' + e.name); await loadFood(); return; }
+  }
+}
+
+function showFoodModal(meal) {
   _foodSelected = null;
+  _foodMeal = meal || _guessMeal();
+  _ticked.clear();
+  _loadUsual(true).then(renderUsual);
+  _loadUk();
   document.getElementById('food-modal-overlay').classList.add('open');
   document.body.classList.add('modal-open');
   foodTab('search');
@@ -4961,9 +5043,10 @@ function foodTab(tab) {
   document.getElementById('ftab-barcode').classList.toggle('active', tab === 'barcode');
   if (tab === 'search') {
     document.getElementById('food-tab-body').innerHTML =
-      `<input class="food-search-input" id="food-search-input" type="text" placeholder="Search food…" autocomplete="off"><div id="food-favs">${renderFavourites()}</div><div id="food-search-results"></div><div id="food-selected-panel"></div>`;
+      `<div class="chips" id="food-meal-chips" style="margin-bottom:10px">${_MEALS.map(([k, l]) => `<button class="chip${k === _foodMeal ? ' on' : ''}" data-m="${k}" onclick="setFoodMeal('${k}')">${l}</button>`).join('')}</div>
+      <input class="food-search-input" id="food-search-input" type="text" placeholder="Search foods" autocomplete="off"><div id="food-selected-panel"></div><div id="food-usual"></div><div id="food-favs">${renderFavourites()}</div><div id="food-search-results"></div>`;
     document.getElementById('food-search-input').addEventListener('input', onFoodSearch);
-    renderFoodSearchResults(COMMON_FOODS.slice(0, 12));
+    renderUsual();
   } else {
     const hasDetector = typeof BarcodeDetector !== 'undefined';
     document.getElementById('food-tab-body').innerHTML = `<div class="barcode-wrap">
@@ -5041,9 +5124,17 @@ function onFoodSearch() {
   clearTimeout(_offTimer);
   _offHits = [];
   const fv = document.getElementById('food-favs'); if (fv) fv.style.display = q ? 'none' : '';
-  if (!q) { renderFoodSearchResults(COMMON_FOODS.slice(0, 12)); return; }
-  const local = COMMON_FOODS.filter(f => f.name.toLowerCase().includes(q));
-  renderFoodSearchResults(local, 'Searching Open Food Facts…');
+  renderUsual();
+  if (!q) { renderFoodSearchResults([]); return; }
+  // Instant: your foods first, then common and UK foods. Products follow.
+  const words = q.split(/\s+/).filter(Boolean);
+  const yours = _rank(((_usual || {})['*'] || []).map(_usualAsFood), words, q, 8);
+  const seen = new Set(yours.map(f => f.name.toLowerCase()));
+  const uk = _rank([...COMMON_FOODS, ...(_ukFoods || [])], words, q, 14).filter(f => !seen.has(f.name.toLowerCase()) && seen.add(f.name.toLowerCase()));
+  const local = [...yours, ...uk];
+  window._foodYoursCount = yours.length;
+  renderFoodSearchResults(local, q.length >= 3 ? 'Searching products…' : '');
+  if (q.length < 3) return;
   _offTimer = setTimeout(async () => {
     let note = '';
     try { _offHits = await searchOFF(raw); if (!_offHits.length) note = 'Nothing on Open Food Facts'; }
@@ -5058,10 +5149,12 @@ function renderFoodSearchResults(list, note) {
   if (!el) return;
   const row = (f, i, src) => `<div class="food-search-result" onclick="pickFood('${src}',${i})">`+
       `<span class="food-search-name">${esc(f.name)}</span>`+
-      `<span class="food-search-meta">${f.off ? (f.kcal ? f.kcal + ' kcal/100g' : 'kcal on tap') : `${f.kcal} kcal/${f.serving}${f.unit}`}</span></div>`;
-  window._foodLocalList = list.slice(0, 20);
-  el.innerHTML = _foodLocalList.map((f, i) => row(f, i, 'local')).join('') +
-    (_offHits.length ? `<div class="small muted" style="margin:10px 2px 4px">Open Food Facts</div>` + _offHits.slice(0, 30).map((f, i) => row(f, i, 'off')).join('') : '') +
+      `<span class="food-search-meta">${f.off ? (f.kcal ? f.kcal + ' kcal/100g' : '') : `${Math.round(f.kcal)} kcal · ${_qtyLabel({ qty: f.serving, unit: f.unit })}`}</span></div>`;
+  window._foodLocalList = list.slice(0, 22);
+  const ny = window._foodYoursCount || 0;
+  el.innerHTML = (ny ? '<div class="food-sec">YOUR FOODS</div>' : '') +
+    _foodLocalList.map((f, i) => (i === ny ? '<div class="food-sec">UK FOODS</div>' : '') + row(f, i, 'local')).join('') +
+    (_offHits.length ? `<div class="food-sec">PRODUCTS</div>` + _offHits.slice(0, 30).map((f, i) => row(f, i, 'off')).join('') : '') +
     (note ? `<div class="small muted" style="margin:10px 2px">${esc(note)}</div>` : '');
 }
 
@@ -5117,7 +5210,7 @@ function _renderSelectedPanel(food, panelId) {
       <span class="food-unit-label">${esc(food.unit)}</span>
       <select class="food-meal-select" id="food-meal-sel">
         ${['breakfast','lunch','dinner','snack'].map(m =>
-          `<option value="${m}"${m===_guessMeal()?' selected':''}>${m[0].toUpperCase()+m.slice(1)}</option>`
+          `<option value="${m}"${m===(_foodMeal || _guessMeal())?' selected':''}>${m[0].toUpperCase()+m.slice(1)}</option>`
         ).join('')}
       </select>
     </div>
@@ -5177,6 +5270,7 @@ async function logFood() {
   foodEntries.push(entry);
   renderFood();
   closeFoodModal();
+  _usual = null;
   try {
     await fetch('/api/calories/add', {
       method:'POST', headers:{'Content-Type':'application/json'},

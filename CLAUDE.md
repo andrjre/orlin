@@ -310,3 +310,16 @@ Known loose ends:
   - Row actions (pin, delete, edit) appear on hover (`HoverBuilder`); state markers (pinned, suspended) stay.
   - Status colour on icons only (Focus rows), not tinted boxes. Only the main action is a filled button.
   - No example, "(optional)" or helper text (see memory: Andre dislikes it).
+- Food logging (3 Dec), Nutracheck-style. Mac: the + on each meal opens `ui/food_add.dart` (FoodAddDialog): meal
+  tabs, search box, and with no search "USUAL FOR <meal>" (your most-logged foods for that meal, newest version of
+  each) plus Favourites, with tick circles and "Add N · kcal" to log several at once. Typing ranks YOUR FOODS
+  (history, favourites, custom), then UK FOODS (built-in common list + `assets/foods_uk.json`), then PRODUCTS (Open
+  Food Facts, debounced, with photos) instantly. Picking opens a portion step (amount, gram/serving chips, live kcal and
+  macros); Enter adds and returns to search. The old inline search box in the Calories panel is no longer opened.
+  `assets/foods_uk.json` is CoFID 2021 (McCance and Widdowson, PHE, Open Government Licence v3.0), 2,854 foods per
+  100 g, built by `tool/cofid_to_json.py`. Nutracheck itself has no public database or API; don't scrape it.
+  Phone: same idea in the Log food sheet (meal chips, usual foods with ticks, instant search); `/api/foods/usual`
+  (per meal and '*') and `/foods_uk.json` (copy in web/, deploy it with index.html). A + on each meal header opens
+  the sheet for that meal.
+- The Habit-app import controls were removed (Andre only uses Orlin now). importLatest still runs if habits.json is
+  ever empty.

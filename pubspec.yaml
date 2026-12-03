@@ -12,3 +12,7 @@ dev_dependencies:
     sdk: flutter
 flutter:
   uses-material-design: true
+  assets:
+    # UK foods per 100 g: McCance and Widdowson's CoFID 2021, Public Health England,
+    # Open Government Licence v3.0. Rebuilt by tool/cofid_to_json.py.
+    - assets/foods_uk.json

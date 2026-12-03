@@ -16,6 +16,7 @@ import '../core/weight.dart';
 import 'charts.dart';
 import '../core/exercise_catalog.dart';
 import 'exercise_art.dart';
+import 'food_add.dart';
 import 'theme.dart';
 import 'workout_mode.dart';
 
@@ -2812,11 +2813,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               entries: entries.where((e) => e.meal == mealKey).toList(),
               isActive: _activeMeal == mealKey,
               hasYesterday: yesterdayEntries.isNotEmpty,
-              onAdd: () => setState(() {
-                _activeMeal = _activeMeal == mealKey ? null : mealKey;
-                _pending = null; _results = []; _searchCtrl.clear();
-                _manualMode = false; _barcodeMode = false;
-              }),
+              onAdd: () => showFoodAdd(context, widget.state, date: activeDate, meal: mealKey),
               onCopyYesterday: () async {
                 final now = DateTime.now().millisecondsSinceEpoch;
                 final copied = yesterdayEntries.asMap().entries.map((kv) => FoodEntry(

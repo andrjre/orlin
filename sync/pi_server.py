@@ -641,6 +641,9 @@ class Handler(BaseHTTPRequestHandler):
             self._file(WEB_DIR / 'index.html', 'text/html')
         elif path == '/manifest.json':
             self._file(WEB_DIR / 'manifest.json', 'application/manifest+json')
+        elif path == '/foods_uk.json':
+            # Bundled UK foods (CoFID 2021, Open Government Licence v3.0).
+            self._file(WEB_DIR / 'foods_uk.json', 'application/json')
         elif path == '/zxing.min.js':
             # ZXing barcode reader (MIT), used to read barcodes from photos on iPhone
             self._file(WEB_DIR / 'zxing.min.js', 'text/javascript')
@@ -706,6 +709,30 @@ class Handler(BaseHTTPRequestHandler):
                 if date_filter:
                     entries = [e for e in entries if e.get('date') == date_filter]
                 self._json(entries)
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/foods/usual':
+            # Foods you log most, per meal and overall (newest version of each),
+            # for the phone's Log food sheet (Mac: food_add.dart _yours()).
+            try:
+                latest, count = {}, {}
+                for e in _load_calories():
+                    if not e.get('name'): continue
+                    for scope in (e.get('meal') or 'snack', '*'):
+                        k = (scope, e['name'].lower(), e.get('unit', 'serving'))
+                        count[k] = count.get(k, 0) + 1
+                        cur = latest.get(k)
+                        if cur is None or e.get('date', '') >= cur.get('date', ''):
+                            latest[k] = e
+                out = {}
+                for k, e in latest.items():
+                    item = {'name': e['name'], 'kcal': e.get('kcal', 0), 'qty': e.get('qty', 1),
+                            'unit': e.get('unit', 'serving'), 'p': e.get('p'), 'c': e.get('c'), 'f': e.get('f'),
+                            'count': count[k]}
+                    out.setdefault(k[0], []).append(item)
+                for v in out.values():
+                    v.sort(key=lambda x: -x['count'])
+                self._json({m: v[:40] for m, v in out.items()})
             except Exception as e:
                 self._err(500, str(e))
         elif path == '/api/health_settings':

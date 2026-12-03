@@ -483,12 +483,6 @@ class _TopBarState extends State<_TopBar> {
         children: [
           Text(widget.title, style: Theme.of(context).textTheme.headlineSmall),
           const Spacer(),
-          if (widget.title == 'Habits' && widget.state.lastImport != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: Text(widget.state.lastImport!,
-                  style: const TextStyle(fontSize: 11, color: Palette.muted)),
-            ),
           IconButton(
             tooltip: 'Reload all data from disk',
             icon: _refreshing
@@ -506,29 +500,6 @@ class _TopBarState extends State<_TopBar> {
                     if (mounted) setState(() => _refreshing = false);
                   },
           ),
-          // Habit-app import lives on Habits only; other pages just get refresh.
-          if (widget.title == 'Habits') ...[
-            IconButton(
-              tooltip: 'Open imports folder',
-              icon: const Icon(Icons.folder_open, color: Palette.muted),
-              onPressed: widget.state.openImportsFolder,
-            ),
-            const SizedBox(width: 4),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.sync, size: 18),
-              label: const Text('Import latest export'),
-              onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                try {
-                  final msg = await widget.state.importLatest();
-                  messenger.showSnackBar(SnackBar(content: Text(msg)));
-                } catch (e) {
-                  messenger.showSnackBar(
-                      SnackBar(content: Text('Import failed: $e')));
-                }
-              },
-            ),
-          ],
         ],
       ),
     );
