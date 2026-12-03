@@ -625,6 +625,30 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
           ),
       ]),
       for (final x in r.products) _row(x),
+      // Not there (not every product is in Open Food Facts): add it once from the pack.
+      if (!_loadingProducts) ...[
+        const SizedBox(height: 8),
+        InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() {
+            _mName.text = tidyFoodName(_search.text.trim());
+            _manual = true;
+            _picked = null;
+          }),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            child: Row(children: [
+              const Icon(Icons.add, size: 18, color: Palette.accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text('Add “${_search.text.trim()}” yourself',
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, color: Palette.accent)),
+              ),
+            ]),
+          ),
+        ),
+      ],
     ]);
   }
 

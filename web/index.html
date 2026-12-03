@@ -5083,7 +5083,7 @@ function foodTab(tab) {
   document.getElementById('ftab-manual').classList.toggle('active', tab === 'manual');
   if (tab === 'manual') {
     // A food typed from its label; it joins "Your foods" once logged.
-    const q = (document.getElementById('food-search-input')?.value || '').trim();
+    const q = tidyFoodName((document.getElementById('food-search-input')?.value || '').trim());
     document.getElementById('food-tab-body').innerHTML = `
       <div class="chips" style="margin-bottom:10px">${_MEALS.map(([k, l]) => `<button class="chip${k === _foodMeal ? ' on' : ''}" onclick="_foodMeal='${k}';this.parentNode.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b===this))">${l}</button>`).join('')}</div>
       ${_inp('mf-name', 'Name', q)}
@@ -5229,7 +5229,10 @@ function renderFoodSearchResults(list, note) {
   el.innerHTML = (ny ? '<div class="food-sec">YOUR FOODS</div>' : '') +
     _foodLocalList.map((f, i) => (i === ny ? '<div class="food-sec">UK FOODS</div>' : '') + row(f, i, 'local')).join('') +
     (_offHits.length ? `<div class="food-sec">PRODUCTS</div>` + _offHits.slice(0, 30).map((f, i) => row(f, i, 'off')).join('') : '') +
-    (note ? `<div class="small muted" style="margin:10px 2px">${esc(note)}</div>` : '');
+    (note ? `<div class="small muted" style="margin:10px 2px">${esc(note)}</div>` : '') +
+    // Not every product is in Open Food Facts: add it once from the pack (name filled in).
+    ((document.getElementById('food-search-input')?.value || '').trim()
+      ? `<div class="food-search-result" onclick="foodTab('manual')" style="color:var(--accent)">+ Add “${esc(document.getElementById('food-search-input').value.trim())}” yourself</div>` : '');
 }
 
 async function pickFood(src, i) {
