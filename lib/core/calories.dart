@@ -1722,6 +1722,10 @@ List<String> barcodeCandidates(String raw) {
     d,
     if (d.length == 14 && d.startsWith('0')) d.substring(1),
     if (d.length == 12) '0$d',
+    // EAN-8 (supermarket own brands) padded to 13 digits by some scanners:
+    // 0000001760224 is EAN-8 01760224. And the other way round.
+    if (d.length == 13 && d.startsWith('00000')) d.substring(5),
+    if (d.length == 8) '00000$d',
   }.toList();
 }
 

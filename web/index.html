@@ -2978,6 +2978,14 @@ function renderMoney() {
         <td class="num">${fmtH(hours(e))}</td>${rate ? `<td class="num">${gbp(hours(e) * rate)}</td>` : ''}</tr>`).join('')}
         <tr><td><b>Total</b></td><td></td><td class="num"><b>${fmtH(totalH)}</b></td>${rate ? `<td class="num"><b>${gbp(cexEst)}</b></td>` : ''}</tr></table>`
         : '<div class="small muted">No shifts this month.</div>'}</div>
+    ${(() => {
+      const t = todayUTC();
+      const rl = tasks.filter(x => /^Relist /.test(x.title) && (!x.doneOn || x.doneOn === t));
+      if (!rl.length) return '';
+      return `<div class="card"><div class="card-head"><span class="card-title">Relists</span><span class="small muted">${rl.filter(x => !x.doneOn).length}</span></div>
+        ${rl.map(x => `<div class="task-row${x.doneOn ? ' done' : ''}" onclick="tickTask(${esc(JSON.stringify(x.id))}).then(renderMoney)">
+          <div class="task-check"><div class="task-check-mark"></div></div><div class="task-title">${esc(x.title.replace(/^Relist /, ''))}</div></div>`).join('')}</div>`;
+    })()}
     <div class="card"><div class="card-head"><span class="card-title">Paychecks</span></div>
       ${pays.length ? `<table class="tbl">${pays.map(p => `<tr onclick="openPaycheck(${esc(JSON.stringify(p.id))})" style="cursor:pointer"><td style="white-space:nowrap">${prettyKey(p.date)}</td><td class="muted">${esc(p.notes || '')}</td>
         <td class="num">${gbp(p.amount)}</td><td class="num"><button class="btn small" onclick="event.stopPropagation();deletePaycheck(${esc(JSON.stringify(p.id))})">×</button></td></tr>`).join('')}</table>`
@@ -3273,7 +3281,8 @@ function renderHabits() {
 function renderTasks() {
   const today = todayUTC();
   if (taskTagFilter && !allTaskTags().includes(taskTagFilter)) taskTagFilter = '';
-  const visible = tasks.filter(t => (!t.doneOn || t.doneOn === today) && (!taskTagFilter || (t.tags || []).includes(taskTagFilter)));
+  // Relist reminders live on the Money tab, not in the task list.
+  const visible = tasks.filter(t => !/^Relist /.test(t.title) && (!t.doneOn || t.doneOn === today) && (!taskTagFilter || (t.tags || []).includes(taskTagFilter)));
   const el = document.getElementById('tasks-list');
   if (!visible.length) {
     el.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:4px 0">No tasks for today.</div>';
@@ -3418,7 +3427,7 @@ async function _loadKeywords() {
 }
 
 async function openNote(id) {
-  _loadKeywords();
+  await _loadKeywords(); // before drawing, so keyword words are highlighted
   try {
     noteCur = await fetchJSON('/api/note?id=' + encodeURIComponent(id));
   } catch (e) { alert('Could not open the note.'); return; }
@@ -3636,7 +3645,7 @@ function _inlineCore(s) {
   const re = /\*\*(.+?)\*\*(?!\*)|\*(.+?)\*|`(.+?)`|<u>(.+?)<\/u>|~~(.+?)~~|<kw>(.+?)<\/kw>|\[\[(.+?)\]\]/g;
   let out = '', last = 0, m;
   while ((m = re.exec(s))) {
-    out += esc(s.slice(last, m.index));
+    out += _plainKw(s.slice(last, m.index));
     if (m[1] != null) out += `<b>${_inlineCore(m[1])}</b>`;
     else if (m[2] != null) out += `<i>${_inlineCore(m[2])}</i>`;
     else if (m[3] != null) {
@@ -3649,7 +3658,26 @@ function _inlineCore(s) {
     else if (m[7] != null) out += `<span class="nlink" onclick="openLinkedNote(${esc(JSON.stringify(m[7]))})">${esc(m[7])}</span>`;
     last = m.index + m[0].length;
   }
-  return out + esc(s.slice(last));
+  return out + _plainKw(s.slice(last));
+}
+// Keyword words anywhere in a note (defined in this or another note) get the
+// keyword look and tap-to-define, like Mac's KeywordHighlight. Text is not changed.
+let _kwRe = null, _kwSig = '';
+function _plainKw(t) {
+  const words = Object.keys(noteKeywords || {}).filter(w => w.length >= 2).sort((a, b) => b.length - a.length);
+  const sig = words.join('|');
+  if (sig !== _kwSig) {
+    _kwSig = sig;
+    _kwRe = words.length ? new RegExp('(?<![A-Za-z0-9])(?:' + words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![A-Za-z0-9])', 'gi') : null;
+  }
+  if (!_kwRe || !t) return esc(t);
+  let out = '', at = 0, m;
+  _kwRe.lastIndex = 0;
+  while ((m = _kwRe.exec(t))) {
+    out += esc(t.slice(at, m.index)) + _kwHtml(m[0]);
+    at = m.index + m[0].length;
+  }
+  return out + esc(t.slice(at));
 }
 function _kwHtml(w) {
   return `<span class="kw" onclick="showKeyword(${esc(JSON.stringify(w))})">${esc(w)}</span>`;
@@ -5425,15 +5453,28 @@ async function lookupBarcode() {
   if (!barcode) { _barcodeStatus('Enter a barcode number first', 'var(--warn)'); return; }
   _barcodeStatus('Looking up product…');
   try {
-    const food = await offProduct(barcode);
-    if (food === 'busy') { _barcodeStatus('Open Food Facts is busy. Try again in a minute.', 'var(--warn)'); return; }
+    // Same forms as barcodeCandidates on the Mac: as scanned, 14→13, UPC-A→EAN-13,
+    // and EAN-8 own-brand codes padded to 13 digits (0000001760224 = 01760224).
+    const cands = [...new Set([barcode,
+      barcode.length === 14 && barcode[0] === '0' ? barcode.slice(1) : null,
+      barcode.length === 12 ? '0' + barcode : null,
+      barcode.length === 13 && barcode.startsWith('00000') ? barcode.slice(5) : null,
+      barcode.length === 8 ? '00000' + barcode : null].filter(Boolean))];
+    let food = null;
+    for (const c of cands) {
+      food = await offProduct(c);
+      if (food === 'busy') { _barcodeStatus('Open Food Facts is busy. Try again in a minute.', 'var(--warn)'); return; }
+      if (food) break;
+    }
     if (!food) {
-      _barcodeStatus('Product not found (or it has no calories). Try searching by name.', 'var(--warn)');
+      // Not in Open Food Facts: type it in from the pack.
+      foodTab('manual');
+      const st = document.getElementById('food-tab-body');
+      if (st) st.insertAdjacentHTML('afterbegin', '<div class="small" style="color:var(--warn);margin-bottom:8px">Not in Open Food Facts. Type it in from the pack.</div>');
       return;
     }
     _barcodeStatus('');
-    _foodSelected = food;
-    _renderSelectedPanel(food, 'food-selected-panel');
+    selectFood(food);
   } catch(e) {
     _barcodeStatus('Lookup failed: ' + e.message, 'var(--warn)');
   }

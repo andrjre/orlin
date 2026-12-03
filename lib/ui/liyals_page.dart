@@ -43,6 +43,8 @@ class _LiyalsPageState extends State<LiyalsPage> {
                 icon: Icons.local_shipping_outlined),
           if (s.liyalsNotice != null)
             _Banner(text: s.liyalsNotice!, onClose: s.dismissLiyalsNotice, icon: Icons.drive_file_move_outline),
+          // Relist reminders live here, next to the items, not in Today's tasks.
+          if (s.relistTasks.isNotEmpty) _RelistPanel(state: s),
           const SizedBox(height: 4),
           Expanded(child: TrackerTable(
             state: s,
@@ -65,6 +67,61 @@ class _LiyalsPageState extends State<LiyalsPage> {
     );
   }
 
+}
+
+/// Open relist reminders ("Relist <item>: 15% off"), ticked off here.
+class _RelistPanel extends StatelessWidget {
+  const _RelistPanel({required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = state.relistTasks;
+    final open = items.where((t) => !t.done).length;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+      decoration: BoxDecoration(
+        color: Palette.panel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Palette.line),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('RELISTS  ·  $open', style: Txt.label),
+        const SizedBox(height: 4),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 150),
+          child: ListView(shrinkWrap: true, children: [
+            for (final t in items)
+              InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: () => state.toggleTask(t),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(children: [
+                    Icon(t.done ? Icons.check_circle : Icons.radio_button_unchecked,
+                        size: 17, color: t.done ? Palette.accent : Palette.muted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        t.title.replaceFirst('Relist ', ''),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: t.done ? Palette.muted : Palette.text,
+                          decoration: t.done ? TextDecoration.lineThrough : null,
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+          ]),
+        ),
+      ]),
+    );
+  }
 }
 
 /// Add item and refresh, shown at the end of the spreadsheet toolbar.

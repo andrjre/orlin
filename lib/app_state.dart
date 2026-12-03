@@ -1081,8 +1081,15 @@ class AppState extends ChangeNotifier {
 
   // ---------------------------------------------------------------- tasks
 
+  /// Relist reminders ("Relist <item>: 15% off"): open ones plus those ticked
+  /// today. They live on Finances › Spreadsheet, not in the task list.
+  List<Task> get relistTasks =>
+      tasks.where((t) => t.isRelist && t.visibleOn(todayKey)).toList()
+        ..sort((a, b) => (a.done ? 1 : 0).compareTo(b.done ? 1 : 0));
+
   List<Task> get todayTasks {
-    final base = tasks.where((t) => t.visibleOn(todayKey)).toList();
+    // Relists are kept out of the task list, Focus and event linking.
+    final base = tasks.where((t) => !t.isRelist && t.visibleOn(todayKey)).toList();
     final undone = base.where((t) => !t.done).toList();
     final done   = base.where((t) =>  t.done).toList();
     // Newest first: ids carry the creation time in microseconds.

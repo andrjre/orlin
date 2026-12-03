@@ -342,6 +342,11 @@ class DataStore {
           isLocal: true,
           perServing: (j['perServing'] as bool?) ?? false,
           imageUrl: j['imageUrl'] as String?,
+          protein: (j['p'] as num?)?.toDouble(),
+          carbs: (j['c'] as num?)?.toDouble(),
+          fat: (j['f'] as num?)?.toDouble(),
+          servingName: j['servingName'] as String?,
+          code: j['code'] as String?,
         ),
     ];
   }
@@ -358,7 +363,13 @@ class DataStore {
     await _write(_customFoods, [
       for (final f in foods)
         {'name': f.name, 'kcal': f.kcalPer100g, 'perServing': f.perServing,
-          if (f.imageUrl != null) 'imageUrl': f.imageUrl},
+          if (f.imageUrl != null) 'imageUrl': f.imageUrl,
+          if (f.protein != null) 'p': f.protein,
+          if (f.carbs != null) 'c': f.carbs,
+          if (f.fat != null) 'f': f.fat,
+          if (f.servingName != null) 'servingName': f.servingName,
+          // A barcode typed in by hand (not in Open Food Facts): scanning it finds this food.
+          if (f.code != null) 'code': f.code},
     ]);
   }
 

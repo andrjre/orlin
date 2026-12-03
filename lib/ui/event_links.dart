@@ -189,7 +189,7 @@ class _EventTasksState extends State<EventTasks> {
           final s = widget.state;
           final mine = s.tasksForEvent(widget.event.uid)..sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0));
           final done = mine.where((t) => t.done).length;
-          final others = s.tasks.where((t) => !t.done && !mine.contains(t)).toList();
+          final others = s.tasks.where((t) => !t.done && !t.isRelist && !mine.contains(t)).toList();
           return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Row(children: [
               const Text('TASKS', style: Txt.label),

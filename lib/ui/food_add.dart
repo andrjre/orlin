@@ -70,7 +70,7 @@ class _Item {
 
   static _Item fromProduct(OffProduct x) {
     if (x.perServing) {
-      return _Item(name: x.name, kcal: x.kcalPer100g, unit: 'serving', qty: 1,
+      return _Item(name: x.name, kcal: x.kcalPer100g, unit: x.servingName ?? 'serving', qty: 1,
           p: x.protein, c: x.carbs, f: x.fat, image: x.imageUrl);
     }
     return _Item(
@@ -184,6 +184,7 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
   final _barcodeCtrl = TextEditingController();
   // Manual entry: a food typed from its label; it joins "Your foods" once logged.
   bool _manual = false;
+  String? _manualBarcode; // set when a scanned barcode wasn't found
   final _mName = TextEditingController(), _mKcal = TextEditingController(), _mP = TextEditingController(),
       _mC = TextEditingController(), _mF = TextEditingController(), _mUnit = TextEditingController(text: 'serving'),
       _mQty = TextEditingController(text: '1');
@@ -365,6 +366,15 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
     await widget.state.addFoodEntries([
       _entry(_Item(name: name, kcal: kcal, unit: unit, qty: qty, p: n(_mP), c: n(_mC), f: n(_mF)), qty, 0),
     ]);
+    // Typed in after a barcode wasn't found: remember it, so the next scan finds this food.
+    final code = _manualBarcode;
+    if (code != null) {
+      await widget.state.saveCustomFood(OffProduct(
+        name: name, kcalPer100g: kcal, perServing: true, servingName: unit,
+        protein: n(_mP), carbs: n(_mC), fat: n(_mF), code: code,
+      ));
+      _manualBarcode = null;
+    }
     for (final c in [_mName, _mKcal, _mP, _mC, _mF]) {
       c.clear();
     }
@@ -417,6 +427,14 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
   Future<void> _lookupBarcode() async {
     final code = _barcodeCtrl.text.trim();
     if (code.isEmpty) return;
+    // Your own foods first: products you typed in after a scan wasn't found.
+    final cands = barcodeCandidates(code);
+    final mine = widget.state.customFoods.where((f) => f.code != null && cands.contains(f.code)).firstOrNull;
+    if (mine != null) {
+      setState(() => _barcode = false);
+      await _pick(_Item.fromProduct(mine));
+      return;
+    }
     setState(() {
       _fetching = true;
       _problem = null;
@@ -425,7 +443,17 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
     if (!mounted) return;
     setState(() => _fetching = false);
     if (r.product == null) {
-      setState(() => _problem = r.problem ?? 'Not found.');
+      // Not found: type it in from the pack once, remembered under this barcode.
+      setState(() {
+        _problem = r.problem?.startsWith("Couldn't reach") == true
+            ? r.problem
+            : 'Not in Open Food Facts. Type it in from the pack once; scanning it again will find it.';
+        if (r.problem?.startsWith("Couldn't reach") != true) {
+          _barcode = false;
+          _manual = true;
+          _manualBarcode = cands.last.length == 8 ? cands.last : cands.first;
+        }
+      });
       return;
     }
     setState(() => _barcode = false);

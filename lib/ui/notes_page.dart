@@ -36,6 +36,41 @@ class _TabEntry {
   Timer? saveTimer;
 }
 
+/// Every keyword's word, so a keyword defined in one note is also highlighted
+/// wherever the word appears in other notes (and unmarked in its own note).
+/// Only the drawing changes: the note text is never rewritten.
+class KeywordHighlight {
+  static String _sig = '';
+  static RegExp? _re;
+
+  static void update(Iterable<String> words) {
+    final ws = {for (final w in words) if (w.trim().length >= 2) w.trim().toLowerCase()}.toList()
+      ..sort((a, b) => b.length.compareTo(a.length)); // longest first: "process table" before "process"
+    final sig = ws.join('|');
+    if (sig == _sig) return;
+    _sig = sig;
+    _re = ws.isEmpty
+        ? null
+        : RegExp('(?<![A-Za-z0-9])(?:${ws.map(RegExp.escape).join('|')})(?![A-Za-z0-9])', caseSensitive: false);
+  }
+
+  /// Adds [text] to [spans], with keyword words in [kw] style and the rest in [style].
+  static void add(String text, TextStyle? style, TextStyle kw, List<InlineSpan> spans) {
+    final re = _re;
+    if (re == null || text.isEmpty) {
+      if (text.isNotEmpty) spans.add(TextSpan(text: text, style: style));
+      return;
+    }
+    var at = 0;
+    for (final m in re.allMatches(text)) {
+      if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start), style: style));
+      spans.add(TextSpan(text: m[0], style: kw));
+      at = m.end;
+    }
+    if (at < text.length) spans.add(TextSpan(text: text.substring(at), style: style));
+  }
+}
+
 class NotesPage extends StatefulWidget {
   const NotesPage({super.key, required this.state, this.onFullscreenChange});
   final AppState state;
@@ -1697,6 +1732,7 @@ end try''';
   @override
   Widget build(BuildContext context) {
     final s = widget.state;
+    KeywordHighlight.update(s.keywords.map((k) => k.word));
     if (s.notesRev != _seenNotesRev) {
       _seenNotesRev = s.notesRev;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -4781,8 +4817,15 @@ class _MdController extends TextEditingController {
     // fontSize 0.001 makes markers take essentially zero layout width.
     final ghost = base.copyWith(color: _hide, fontSize: 0.001);
     var last = 0;
+    // Keyword words anywhere in plain text get the keyword look (no markers added).
+    final kwLook = base.copyWith(
+      color: _accent,
+      decoration: TextDecoration.underline,
+      decorationColor: _accent.withValues(alpha: 0.6),
+      decorationStyle: TextDecorationStyle.dotted,
+    );
     for (final m in re.allMatches(s)) {
-      if (m.start > last) spans.add(TextSpan(text: s.substring(last, m.start), style: base));
+      if (m.start > last) KeywordHighlight.add(s.substring(last, m.start), base, kwLook, spans);
       if (m.group(1) != null) {
         // Recurse so nested markers (e.g. <u> inside **) are also processed.
         final inner = base.copyWith(fontWeight: FontWeight.bold);
@@ -4867,7 +4910,7 @@ class _MdController extends TextEditingController {
       }
       last = m.end;
     }
-    if (last < s.length) spans.add(TextSpan(text: s.substring(last), style: base));
+    if (last < s.length) KeywordHighlight.add(s.substring(last), base, kwLook, spans);
   }
 }
 
@@ -5138,9 +5181,16 @@ class _MarkdownViewState extends State<_MarkdownView> {
   List<InlineSpan> _inlineSpans(String s, double size) {
     final spans = <InlineSpan>[];
     final re = RegExp(r'\*\*(.+?)\*\*(?!\*)|\*(.+?)\*|`(.+?)`|<u>(.+?)</u>|~~(.+?)~~|<kw>(.+?)</kw>|\[\[(.+?)\]\]');
+    final kwLook = TextStyle(
+      color: Palette.accent,
+      decoration: TextDecoration.underline,
+      decorationColor: Palette.accent.withValues(alpha: 0.6),
+      decorationStyle: TextDecorationStyle.dotted,
+      fontSize: size,
+    );
     var last = 0;
     for (final m in re.allMatches(s)) {
-      if (m.start > last) spans.add(TextSpan(text: s.substring(last, m.start)));
+      if (m.start > last) KeywordHighlight.add(s.substring(last, m.start), null, kwLook, spans);
       if (m.group(1) != null) {
         spans.add(TextSpan(text: m.group(1), style: const TextStyle(fontWeight: FontWeight.w700)));
       } else if (m.group(2) != null) {
@@ -5192,7 +5242,7 @@ class _MarkdownViewState extends State<_MarkdownView> {
       }
       last = m.end;
     }
-    if (last < s.length) spans.add(TextSpan(text: s.substring(last)));
+    if (last < s.length) KeywordHighlight.add(s.substring(last), null, kwLook, spans);
     return spans;
   }
 }

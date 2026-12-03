@@ -342,3 +342,13 @@ Known loose ends:
 - Keys (3 Dec): 1-8 open the side-nav pages in order (Today, Habits, Food, Exercise, Notes, Cards, Calendar,
   Finances), 9 Settings. Plain digits only when no text field has focus; Cmd+digit always. Ignored while a dialog is
   open or a note is full screen. The sidebar tooltip shows each page's number.
+- Relists (3 Dec): tasks titled "Relist …" are kept out of Today's task list, Focus, event linking and the phone's
+  task list (`todayTasks` excludes them). They show in a RELISTS panel on Finances › Spreadsheet (`relistTasks`,
+  `_RelistPanel` in liyals_page.dart) and a Relists card on the phone's Money tab. The Today Relists tab is gone.
+- Keywords across notes (3 Dec): `KeywordHighlight` (notes_page.dart) draws every keyword word (whole words, any
+  case, longest first) with the keyword look wherever it appears in any note, in the editor and preview, without
+  changing the text. Phone: `_plainKw` in index.html, tap shows the definition; openNote waits for keywords.
+- Barcodes (3 Dec): `barcodeCandidates` also tries EAN-8 codes padded to 13 digits (0000001760224 -> 01760224) and
+  the reverse. Not found on the Mac: opens Manual; what you type is saved as a custom food with that barcode
+  (custom_foods.json now keeps p/c/f/servingName/code), and the next scan finds it first. Phone: same candidates;
+  not found opens the Manual tab (no barcode memory on the phone yet).
