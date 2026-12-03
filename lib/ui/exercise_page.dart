@@ -33,7 +33,7 @@ class ExercisePage extends StatefulWidget {
 class _ExercisePageState extends State<ExercisePage> {
   String? lift;
   bool showAll = false;
-  int _tab = 0; // 0 = Overview, 1 = Exercises
+  int _tab = 0; // 0 = Workout, 1 = Exercises (library)
 
   @override
   Widget build(BuildContext context) => Column(
@@ -42,7 +42,7 @@ class _ExercisePageState extends State<ExercisePage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(28, 10, 28, 0),
             child: Row(children: [
-              PageTab(label: 'Overview', selected: _tab == 0, onTap: () => setState(() => _tab = 0)),
+              PageTab(label: 'Workout', selected: _tab == 0, onTap: () => setState(() => _tab = 0)),
               const SizedBox(width: 8),
               PageTab(label: 'Exercises', selected: _tab == 1, onTap: () => setState(() => _tab = 1)),
             ]),
@@ -61,73 +61,79 @@ class _ExercisePageState extends State<ExercisePage> {
     final sel = (lift != null && progress.containsKey(lift)) ? lift : (keys.isEmpty ? null : keys.first);
     final sessions = showAll ? s.gym : s.gym.take(4).toList();
 
-    final rightChildren = <Widget>[
-              _RotaCard(state: s, lastDate: plan.lastDate, daysSince: plan.daysSince),
-              if (sel != null) ...[
-                const SizedBox(height: 20),
-                _Progress(
-                  points: progress[sel]!,
-                  keys: keys,
-                  names: names,
-                  selected: sel,
-                  onChanged: (k) => setState(() => lift = k),
-                ),
-              ],
-              const SizedBox(height: 24),
-              _WeightSection(state: s),
-              const SizedBox(height: 24),
-              const SectionTitle('Recent sessions'),
-              if (s.gym.isEmpty)
-                const Text('No sessions yet. Log your first one above.',
-                    style: TextStyle(color: Palette.muted)),
-              for (final g in sessions)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: _SessionTile(key: ValueKey(g.id), session: g, state: s),
-                ),
-              if (s.gym.length > 4)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: () => setState(() => showAll = !showAll),
-                    child: Text(showAll ? 'Show fewer' : 'Show all ${s.gym.length}'),
-                  ),
-                ),
+    final sideChildren = <Widget>[
+      if (sel != null) ...[
+        _Progress(
+          points: progress[sel]!,
+          keys: keys,
+          names: names,
+          selected: sel,
+          onChanged: (k) => setState(() => lift = k),
+        ),
+        const SizedBox(height: 24),
+      ],
+      _WeightSection(state: s),
+      const SizedBox(height: 24),
+      const SectionTitle('Recent sessions'),
+      for (final g in sessions)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _SessionTile(key: ValueKey(g.id), session: g, state: s),
+        ),
+      if (s.gym.length > 4)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => setState(() => showAll = !showAll),
+            child: Text(showAll ? 'Show fewer' : 'Show all ${s.gym.length}'),
+          ),
+        ),
     ];
-    // Side by side when there is room; in a narrow window one column
-    // (two columns squeezed the workout card to a sliver).
+    final rota = _RotaCard(state: s, lastDate: plan.lastDate, daysSince: plan.daysSince);
+    // Today's workout on the left, progress / weight / sessions on the right;
+    // one column in a narrow window. Food has its own tab (FoodPage).
     return LayoutBuilder(builder: (context, box) {
       if (box.maxWidth < 900) {
         return ListView(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
-          children: [_CaloriesPanel(state: s), const SizedBox(height: 28), ...rightChildren],
+          children: [rota, const SizedBox(height: 28), ...sideChildren],
         );
       }
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Calories (left, wider) ──────────────────────────────────
           Expanded(
             flex: 5,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 24, 16, 40),
-              child: _CaloriesPanel(state: s),
-            ),
+            child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(24, 24, 16, 40), child: rota),
           ),
           const VerticalDivider(width: 1, color: Palette.line),
-          // ── Exercise (right) ────────────────────────────────────────
           Expanded(
             flex: 4,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 24, 24, 40),
-              children: rightChildren,
-            ),
+            child: ListView(padding: const EdgeInsets.fromLTRB(20, 24, 24, 40), children: sideChildren),
           ),
         ],
       );
     });
   }
 
+}
+
+/// The food log on its own page (its own tab in the side nav).
+class FoodPage extends StatelessWidget {
+  const FoodPage({super.key, required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 900),
+            child: _CaloriesPanel(state: state),
+          ),
+        ),
+      );
 }
 
 String _ago(int? days) => switch (days) {
@@ -495,7 +501,8 @@ class _SessionTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Palette.line),
       ),
-      child: Theme(
+      // Its own transparent Material, so the tile's tap ripple shows over the panel colour.
+      child: Material(type: MaterialType.transparency, child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
           tilePadding: const EdgeInsets.symmetric(horizontal: 16),
@@ -540,7 +547,7 @@ class _SessionTile extends StatelessWidget {
               ),
           ],
         ),
-      ),
+      )),
     );
   }
 }

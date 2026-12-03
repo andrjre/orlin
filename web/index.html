@@ -187,7 +187,7 @@ a.btn { text-decoration: none; display: inline-block; }
 .howto-note { color: var(--warn, #C9B48F); font-size: 13px; margin: 8px 0; }
 .ex-name { cursor: pointer; }
 .ex-name::after { content: ' ⓘ'; color: var(--muted); font-size: 12px; }
-body.ex-lib #sec-gym, body.ex-lib #sec-food { display: none !important; }
+body.ex-lib #sec-gym { display: none !important; }
 body:not(.ex-lib) #sec-exlib { display: none !important; }
 #sec-exsub .chip { font-size: 13px; padding: 5px 14px; }
 .exart { width: 100%; display: block; background: #15181C; border-radius: 8px; aspect-ratio: 120/84; }
@@ -1152,7 +1152,7 @@ body.modal-open { overflow: hidden; }
   </section>
 
   <section class="section" id="sec-exsub"><div class="chips">
-    <button class="chip on" id="exsub-ov" onclick="exSub(false)">Overview</button>
+    <button class="chip on" id="exsub-ov" onclick="exSub(false)">Workout</button>
     <button class="chip" id="exsub-lib" onclick="exSub(true)">Exercises</button></div></section>
   <section class="section" id="sec-exlib"><div id="ex-tiles"></div></section>
   <section class="section" id="sec-gym"><div id="gym-main"></div></section>
@@ -1193,7 +1193,7 @@ body.modal-open { overflow: hidden; }
     </div>
     <div id="food-meals"></div>
     <button class="food-add-btn" onclick="showFoodModal()">+ Log food</button>
-  </section>
+  <div id="water-card" style="margin-top:14px"></div></section>
 
 
   <section class="section" id="sec-habit-stats"><div id="habit-stats"></div></section>
@@ -1208,6 +1208,8 @@ body.modal-open { overflow: hidden; }
     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/></svg>Today</button>
   <button data-tab="habits" onclick="showTab('habits')">
     <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Habits</button>
+  <button data-tab="food" onclick="showTab('food')">
+    <svg viewBox="0 0 24 24"><path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M17 3c-2 0-3.5 2.5-3.5 6 0 2 1.2 3 2.5 3.3V21h2V3z"/></svg>Food</button>
   <button data-tab="exercise" onclick="showTab('exercise')">
     <svg viewBox="0 0 24 24"><path d="M6.5 7v10M17.5 7v10M3.5 9.5v5M20.5 9.5v5M6.5 12h11"/></svg>Exercise</button>
   <button data-tab="notes" onclick="showTab('notes')">
@@ -1232,7 +1234,7 @@ body.modal-open { overflow: hidden; }
 // ── bottom tabs ──
 const TAB_SECTIONS = {
   today: ['sec-today-top', 'sec-habits', 'sec-tasks', 'sec-study'],
-  habits: ['sec-habit-stats'], exercise: ['sec-exsub', 'sec-gym', 'sec-food', 'sec-exlib'], notes: ['sec-notes'],
+  habits: ['sec-habit-stats'], food: ['sec-food'], exercise: ['sec-exsub', 'sec-gym', 'sec-exlib'], notes: ['sec-notes'],
   cards: ['sec-cards'], calendar: ['sec-calendar'], money: ['sec-money'],
 };
 function showTab(name) {
@@ -2489,13 +2491,8 @@ function renderGym() {
     <div class="row" style="margin-top:8px"><input id="w-kg" class="inp grow" type="number" inputmode="decimal" step="0.1" placeholder="kg today">
       <button class="btn primary" onclick="logWeight()">Log</button></div></div>`;
 
-  // Water
-  const ml = (X.water || {})[today] || 0;
-  html += `<div class="card"><div class="card-head"><span class="card-title">Water</span><span class="small muted">${ml} ml today</span></div>
-    <div class="row" style="flex-wrap:wrap">
-      <button class="btn" onclick="addWater(250)">+250</button><button class="btn" onclick="addWater(500)">+500</button>
-      <button class="btn" onclick="addWater(-250)">−250</button>
-      <button class="btn" onclick="setWaterPrompt()">Set…</button></div></div>`;
+  // Water lives on the Food tab (renderWater).
+  renderWater();
 
   // Recent sessions
   const sess = X.gym || [];
@@ -2730,6 +2727,16 @@ async function logWeight() {
   X.weight = [...(X.weight || []).filter(w => w.date !== date), { date, kg }];
   renderGym();
   try { await postJSON('/api/weight/set', { date, kg }); } catch (e) { alert('Could not save: ' + e.message); }
+}
+function renderWater() {
+  const el = document.getElementById('water-card');
+  if (!el) return;
+  const ml = (X.water || {})[todayUTC()] || 0;
+  el.innerHTML = `<div class="card"><div class="card-head"><span class="card-title">Water</span><span class="small muted">${ml} ml today</span></div>
+    <div class="row" style="flex-wrap:wrap">
+      <button class="btn" onclick="addWater(250)">+250</button><button class="btn" onclick="addWater(500)">+500</button>
+      <button class="btn" onclick="addWater(-250)">−250</button>
+      <button class="btn" onclick="setWaterPrompt()">Set…</button></div></div>`;
 }
 async function setWater(ml) {
   const date = todayUTC();
@@ -3055,9 +3062,9 @@ function renderTodayTop() {
       <div class="card tap" style="grid-column:1/-1" onclick="showTab('calendar')"><div class="card-head"><span class="card-title">Today</span></div>${evHtml}</div>
       <div class="card tap" onclick="showTab('exercise')"><div class="card-head"><span class="card-title">Workout</span></div>${gym}</div>
       <div class="card tap" onclick="showTab('cards')"><div class="card-head"><span class="card-title">Flashcards</span></div>${fc}</div>
-      <div class="card tap" onclick="showTab('exercise')"><div class="card-head"><span class="card-title">Calories</span></div>
+      <div class="card tap" onclick="showTab('food')"><div class="card-head"><span class="card-title">Calories</span></div>
         <div class="td-big">${Math.round(kcal)}</div><div class="small muted">${goal ? `of ${Math.round(goal)} kcal · ${Math.max(0, Math.round(goal - kcal))} left` : 'kcal today'}</div></div>
-      <div class="card tap" onclick="showTab('exercise')"><div class="card-head"><span class="card-title">Water</span></div>
+      <div class="card tap" onclick="showTab('food')"><div class="card-head"><span class="card-title">Water</span></div>
         <div class="td-big">${ml}</div><div class="small muted">ml today</div></div>
     </div>`;
 }
@@ -4991,19 +4998,9 @@ function setFoodMeal(m) {
   renderUsual();
 }
 function renderUsual() {
+  // No "usual" list any more: your foods come first in search instead.
   const el = document.getElementById('food-usual');
-  if (!el) return;
-  const q = (document.getElementById('food-search-input')?.value || '').trim();
-  if (q) { el.innerHTML = ''; return; }
-  const list = ((_usual || {})[_foodMeal] || []).slice(0, 20);
-  const label = _MEALS.find(m => m[0] === _foodMeal)[1].toUpperCase();
-  const total = list.filter((u, i) => _ticked.has(i)).reduce((s, u) => s + (u.kcal || 0) * (u.qty || 1), 0);
-  el.innerHTML = (list.length ? `<div class="food-sec">USUAL FOR ${label}</div>` +
-    list.map((u, i) => `<div class="food-row${_ticked.has(i) ? ' on' : ''}" onclick="selectFood(_usualAsFood(_usual[_foodMeal][${i}]))">
-      <button class="food-tick" onclick="event.stopPropagation();_ticked.has(${i})?_ticked.delete(${i}):_ticked.add(${i});renderUsual()">${_ticked.has(i) ? '✓' : ''}</button>
-      <span class="grow">${esc(u.name)}<br><span class="small muted">${esc(_qtyLabel(u))}</span></span>
-      <span class="small muted">${Math.round((u.kcal || 0) * (u.qty || 1))} kcal</span></div>`).join('') : '') +
-    (_ticked.size ? `<button class="food-log-btn food-add-ticked" onclick="addTickedFoods()">Add ${_ticked.size} · ${Math.round(total)} kcal</button>` : '');
+  if (el) el.innerHTML = '';
 }
 const _qtyLabel = u => u.unit === 'g' || u.unit === 'ml' ? `${fmtNum(u.qty)}${u.unit}` : u.unit === 'serving' ? (u.qty == 1 ? '1 serving' : `${fmtNum(u.qty)} servings`) : `${fmtNum(u.qty)} ${u.unit}`;
 async function logManualFood() {
@@ -5172,7 +5169,9 @@ function onFoodSearch() {
   if (!q) { renderFoodSearchResults([]); return; }
   // Instant: your foods first, then common and UK foods. Products follow.
   const words = q.split(/\s+/).filter(Boolean);
-  const yours = _rank(((_usual || {})['*'] || []).map(_usualAsFood), words, q, 8);
+  // Foods you've logged first, most-logged first, from the first letter you type.
+  const yours = ((_usual || {})['*'] || []).filter(u => _foodScore(u.name, words, q) > 0)
+    .sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 8).map(_usualAsFood);
   const seen = new Set(yours.map(f => f.name.toLowerCase()));
   const uk = _rank([...COMMON_FOODS, ...(_ukFoods || [])], words, q, 14).filter(f => !seen.has(f.name.toLowerCase()) && seen.add(f.name.toLowerCase()));
   const local = [...yours, ...uk];

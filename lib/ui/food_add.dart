@@ -269,7 +269,18 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
       return [for (final s in scored.take(max)) s.$1];
     }
 
-    final yours = rank([..._yours(), ..._favourites, for (final c in widget.state.customFoods) _Item.fromProduct(c)], 8);
+    // Foods you've logged come first, most-logged first (any word starting with what
+    // you typed counts), so a food you eat often is there after a letter or two.
+    final mine = <String, _Item>{};
+    for (final x in [..._yours(), ..._favourites, for (final c in widget.state.customFoods) _Item.fromProduct(c)]) {
+      mine.putIfAbsent(x.key, () => x);
+    }
+    final yours = mine.values.where((x) => _score(x.name, words, q) > 0).toList()
+      ..sort((a, b) {
+        final c = b.count.compareTo(a.count);
+        return c != 0 ? c : _score(b.name, words, q).compareTo(_score(a.name, words, q));
+      });
+    if (yours.length > 8) yours.removeRange(8, yours.length);
     final seen = {for (final y in yours) y.name.toLowerCase()};
     final common = [for (final c in searchLocal(q)) _Item.fromProduct(c)];
     final uk = rank([...common, ..._uk], 12).where((x) => seen.add(x.name.toLowerCase())).toList();
@@ -545,18 +556,13 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
     if (_fetching) return const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
     final typing = _search.text.trim().isNotEmpty && !_barcode;
     if (!typing) {
-      final frequent = _yours(meal: _meal).take(20).toList();
-      final favs = _favourites.where((f) => !frequent.any((x) => x.key == f.key)).toList();
-      final pool = [...frequent, ...favs];
+      // No "usual" list: an empty search shows only your favourites (if any).
+      final favs = _favourites;
+      final pool = favs;
       return Column(mainAxisSize: MainAxisSize.min, children: [
         Flexible(
           child: ListView(padding: const EdgeInsets.fromLTRB(14, 10, 14, 10), shrinkWrap: true, children: [
-            if (frequent.isNotEmpty) ...[
-              _label('USUAL FOR ${_meals.firstWhere((m) => m.$1 == _meal).$2.toUpperCase()}'),
-              for (final x in frequent) _row(x, tick: true),
-            ],
             if (favs.isNotEmpty) ...[
-              const SizedBox(height: 10),
               _label('FAVOURITES'),
               for (final x in favs) _row(x, tick: true),
             ],

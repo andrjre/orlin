@@ -332,3 +332,7 @@ Known loose ends:
 - Manual food entry (3 Dec): Mac pencil button in the add-food screen, phone Manual tab: name, portion name,
   calories and P/C/F per portion, how many. Logged as unit = portion; it then appears under "Your foods". Text already
   typed in search becomes the name.
+- Tabs (3 Dec): Food has its own tab (Mac `FoodPage` in exercise_page.dart, phone `food` tab with water at the
+  bottom). Health is now Exercise: Workout (today's rota card left; progress, body weight, recent sessions right)
+  and Exercises (library). No "Usual for <meal>" list any more: an empty search shows favourites only, and while
+  typing, foods you've logged come first, most-logged first.
