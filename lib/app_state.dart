@@ -910,10 +910,41 @@ class AppState extends ChangeNotifier {
   Future<void> setOn(Habit h, double value, String dk) async {
     _checkpoint('Change ${h.name.trim()}', {UndoPart.habits});
     final old = h.entries[dk];
+    // A habit with parts: a full tick ticks every part, clearing clears them.
+    var parts = old?.parts ?? const <String>[];
+    if (usesParts(h, dk)) {
+      if (value <= 0) {
+        parts = const [];
+      } else if (value >= h.parts.length) {
+        parts = List.of(h.parts);
+      } else {
+        parts = parts.take(value.toInt()).toList();
+      }
+    }
     if (value <= 0 && (old == null || old.memo.isEmpty)) {
       h.entries.remove(dk);
     } else {
-      h.entries[dk] = HabitEntry(value < 0 ? 0 : value, old?.memo ?? '');
+      h.entries[dk] = HabitEntry(value < 0 ? 0 : value, old?.memo ?? '', parts);
+    }
+    await store.saveHabits(habits);
+    notifyListeners();
+  }
+
+  /// Whether [h] is split into parts on day [dk] (days before the parts were
+  /// added are plain ticks).
+  bool usesParts(Habit h, String dk) => h.parts.isNotEmpty && identical(h.asOf(dk), h);
+
+  /// Ticks or unticks one part of [h] on day [dk]; the value is the parts done.
+  Future<void> togglePart(Habit h, String part, String dk) async {
+    _checkpoint('${h.name.trim()}: $part', {UndoPart.habits});
+    final old = h.entries[dk];
+    final done = {...?old?.parts};
+    if (!done.remove(part)) done.add(part);
+    final ordered = [for (final p in h.parts) if (done.contains(p)) p];
+    if (ordered.isEmpty && (old == null || old.memo.isEmpty)) {
+      h.entries.remove(dk);
+    } else {
+      h.entries[dk] = HabitEntry(ordered.length.toDouble(), old?.memo ?? '', ordered);
     }
     await store.saveHabits(habits);
     notifyListeners();
@@ -966,13 +997,32 @@ class AppState extends ChangeNotifier {
   /// Change a habit's name, emoji and daily goal. Renaming carries its
   /// history, order, pin and archive state over to the new name.
   /// Returns false if the new name is empty or already taken.
-  Future<bool> editHabit(Habit h, {required String name, required String emoji, double? goal, String? unit}) async {
+  Future<bool> editHabit(Habit h,
+      {required String name, required String emoji, double? goal, String? unit, List<String>? parts}) async {
     _checkpoint('Edit ${h.name.trim()}', {UndoPart.habits, UndoPart.settings});
     final n = name.trim();
     if (n.isEmpty || (n != h.name && habits.containsKey(n))) return false;
     final old = h.name;
     h.emoji = emoji.trim();
-    final hasAmount = h.kind != HabitKind.check || (unit != null && unit.trim().isNotEmpty);
+    if (parts != null) {
+      // Parts set the goal: one per part, no unit. Removing them makes it a tick habit again.
+      final ps = [for (final p in parts) if (p.trim().isNotEmpty) p.trim()].toSet().toList();
+      if (!sameParts(ps, h.parts)) {
+        if (ps.isNotEmpty) {
+          goal = ps.length.toDouble();
+          unit = '';
+        } else if (h.parts.isNotEmpty) {
+          goal = 1;
+          unit = '';
+        }
+        h.parts
+          ..clear()
+          ..addAll(ps);
+      }
+    }
+    // A tick habit becomes a count habit by giving it a goal above 1 (e.g. 2 a day).
+    final hasAmount = h.kind != HabitKind.check || (unit != null && unit.trim().isNotEmpty) ||
+        (goal != null && goal != (h.goal ?? 1)) || h.parts.isNotEmpty;
     if (goal != null && goal > 0 && hasAmount) {
       var u = unit?.trim() ?? h.unit;
       if (const {'mins', 'minute', 'minutes'}.contains(u.toLowerCase())) u = 'min';

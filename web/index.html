@@ -316,6 +316,9 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
   white-space: nowrap; overflow: hidden; text-overflow: clip; }
 .mo-more { font-size: 9.5px; color: var(--muted); padding-left: 3px; }
 
+.part-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.part-chip { font-size: 11px; padding: 3px 9px; border-radius: 14px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.part-chip.on { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .goal-row { padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
 .goal-row:first-of-type { border-top: none; }
 .goal-bar { height: 5px; border-radius: 3px; background: var(--line); margin: 6px 0 4px; overflow: hidden; }
@@ -3187,6 +3190,19 @@ function renderHabits() {
       statusText = kind === 'check' ? '' : `0 / ${h.goal ?? 1}${h.unit ? ' '+h.unit : ''}`;
     }
 
+    if (hUsesParts(h, today)) {
+      const got = new Set((entry && entry.p) || []);
+      const all = got.size === h.parts.length;
+      return `<div class="habit-card${all ? ' done' : ''}" role="article" aria-label="${esc(h.name)}">
+        <div class="habit-emoji">${h.emoji || '●'}</div>
+        <div class="habit-body">
+          <div class="habit-name">${esc(h.name)}</div>
+          <div class="habit-status">${got.size} of ${h.parts.length} done</div>
+          <div class="part-chips">${h.parts.map(pt => `<button class="part-chip${got.has(pt) ? ' on' : ''}"
+            onclick="tickPart(${esc(JSON.stringify(h.name))}, ${esc(JSON.stringify(pt))})">${got.has(pt) ? '✓ ' : ''}${esc(pt)}</button>`).join('')}</div>
+        </div>
+      </div>`;
+    }
     if (kind === 'check') {
       return `<div class="habit-card tappable${done?' done':''}"
         onclick="tickHabit(${esc(JSON.stringify(h.name))})"
@@ -4086,14 +4102,17 @@ function openHabitEdit(name) {
       <div style="flex:1;min-width:0">${_inp('he-goal', h.quit ? 'Limit per day' : 'Daily goal', h.goal ?? '', 'number', 'inputmode="decimal"')}</div>
       <div style="flex:1;min-width:0">${_inp('he-unit', 'Unit (e.g. min, pages)', h.unit || '')}</div>
     </div>
-    <div class="small muted" style="margin:-4px 0 14px">${kind === 'check' ? 'Leave the goal empty for a simple tick habit.' : 'A new goal or unit applies from today; earlier days keep theirs.'}</div>
+    <div class="small muted" style="margin:-4px 0 14px">Goal 1 is a simple tick; more makes it a count (e.g. 2 a day). A new goal or unit applies from today; earlier days keep theirs.</div>
+    ${_inp('he-parts', 'Parts (optional, comma-separated, e.g. Vitamin D3, Fish oil)', (h.parts || []).join(', '))}
+    <div class="small muted" style="margin:-4px 0 14px">With parts, each is ticked on its own and the habit is done when all are.</div>
     <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveHabitEdit(${esc(JSON.stringify(name))})">Save</button>
     <button class="btn" style="width:100%;color:var(--warn)" onclick="deleteHabitWeb(${esc(JSON.stringify(name))})">Delete habit</button>`);
 }
 async function saveHabitEdit(name) {
   const newName = _val('he-name');
   if (!newName) { alert('The habit needs a name.'); return; }
-  const r = await _post('/api/habit/edit', { name, newName, emoji: _val('he-emoji'), goal: _val('he-goal'), unit: _val('he-unit'), today: todayUTC() });
+  const parts = _val('he-parts').split(',').map(x => x.trim()).filter(Boolean);
+  const r = await _post('/api/habit/edit', { name, newName, emoji: _val('he-emoji'), goal: parts.length ? '' : _val('he-goal'), unit: parts.length ? '' : _val('he-unit'), parts, today: todayUTC() });
   if (!r) return;
   await _reloadAll();
   closeSheet();
@@ -4348,6 +4367,29 @@ async function tickHabit(name) {
     const data = await r.json();
     if (!data.ok) throw new Error(data.error);
   } catch (e) { console.error('tick error:', e); await loadData(); }
+}
+
+// Habit with parts (Habit.parts on the Mac): days since the parts were added.
+function hUsesParts(h, k) {
+  if (!h.parts || !h.parts.length) return false;
+  const hist = h.history || [];
+  return !hist.length || k >= hist[hist.length - 1].until;
+}
+async function tickPart(name, part) {
+  const today = todayUTC();
+  for (const list of [habits, (typeof X !== 'undefined' && X.habits) || []]) {
+    const h = list.find(x => x.name === name);
+    if (!h) continue;
+    h.entries = h.entries || {};
+    const e = h.entries[today] || { v: 0 };
+    const got = new Set(e.p || []);
+    if (got.has(part)) got.delete(part); else got.add(part);
+    const p = h.parts.filter(x => got.has(x));
+    if (!p.length && !e.m) delete h.entries[today]; else h.entries[today] = { ...e, v: p.length, p };
+  }
+  renderHabits(); try { renderTodayTop(); renderHabitStats(); } catch (_) {}
+  try { await postJSON('/api/habit/part', { name, date: today, part }); }
+  catch (err) { alert('Could not save: ' + err.message); await loadData(); }
 }
 
 async function stepHabit(name, delta) {

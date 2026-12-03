@@ -28,22 +28,38 @@ enum HabitKind {
 }
 
 class HabitEntry {
-  const HabitEntry(this.value, [this.memo = '']);
+  const HabitEntry(this.value, [this.memo = '', this.parts = const []]);
 
   final double value;
   final String memo;
 
-  Map<String, dynamic> toJson() => {'v': value, if (memo.isNotEmpty) 'm': memo};
+  /// For a habit with parts (Habit.parts): the parts done that day. The value
+  /// is then the number of parts done.
+  final List<String> parts;
 
-  factory HabitEntry.fromJson(Map<String, dynamic> j) =>
-      HabitEntry((j['v'] as num).toDouble(), (j['m'] as String?) ?? '');
+  Map<String, dynamic> toJson() =>
+      {'v': value, if (memo.isNotEmpty) 'm': memo, if (parts.isNotEmpty) 'p': parts};
+
+  factory HabitEntry.fromJson(Map<String, dynamic> j) => HabitEntry(
+        (j['v'] as num).toDouble(),
+        (j['m'] as String?) ?? '',
+        [for (final x in (j['p'] as List?) ?? const []) x as String],
+      );
 
   @override
   bool operator ==(Object other) =>
-      other is HabitEntry && other.value == value && other.memo == memo;
+      other is HabitEntry && other.value == value && other.memo == memo && sameParts(other.parts, parts);
 
   @override
-  int get hashCode => Object.hash(value, memo);
+  int get hashCode => Object.hash(value, memo, Object.hashAll(parts));
+}
+
+bool sameParts(List<String> a, List<String> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
 
 /// A habit's unit and goal before a change. They applied to every day
@@ -69,8 +85,16 @@ class Habit {
     this.emoji = '',
     SplayTreeMap<String, HabitEntry>? entries,
     List<GoalPeriod>? history,
+    List<String>? parts,
   })  : entries = entries ?? SplayTreeMap<String, HabitEntry>(),
-        history = history ?? [];
+        history = history ?? [],
+        parts = parts ?? [];
+
+  /// Sub-habits that make up this one (e.g. Vitamin D3, Fish oil). Empty for a
+  /// plain habit. With parts, the goal is the number of parts (set through
+  /// changeGoal, so days before keep their old goal) and a day is done when
+  /// every part is ticked.
+  final List<String> parts;
 
   String name;
 
@@ -129,6 +153,9 @@ class Habit {
     history
       ..clear()
       ..addAll(other.history);
+    parts
+      ..clear()
+      ..addAll(other.parts);
     _views.clear();
   }
 
@@ -158,6 +185,7 @@ class Habit {
         'emoji': emoji,
         'entries': {for (final e in entries.entries) e.key: e.value.toJson()},
         if (history.isNotEmpty) 'history': [for (final p in history) p.toJson()],
+        if (parts.isNotEmpty) 'parts': parts,
       };
 
   factory Habit.fromJson(Map<String, dynamic> j) {
@@ -175,6 +203,7 @@ class Habit {
       history: [
         for (final p in (j['history'] as List?) ?? const []) GoalPeriod.fromJson(p as Map<String, dynamic>),
       ],
+      parts: [for (final x in (j['parts'] as List?) ?? const []) x as String],
     );
   }
 }

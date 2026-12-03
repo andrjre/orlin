@@ -45,8 +45,9 @@ ImportResult mergeHabitCsv(
     // A unit changed in Orlin (h.history) wins over the Habit app's.
     if (unit.isNotEmpty && h.history.isEmpty) h.unit = unit;
 
-    final entry = HabitEntry(value, r[cMemo].trim());
     final old = h.entries[date];
+    // Keep parts ticked in Orlin (the Habit app has no parts).
+    final entry = HabitEntry(value, r[cMemo].trim(), old?.parts ?? const []);
     // Never let an empty Habit-app row wipe a tick made in the dashboard.
     if (old != null && old.value > 0 && value == 0 && entry.memo.isEmpty) continue;
     if (old == null) {

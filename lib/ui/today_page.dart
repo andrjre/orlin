@@ -224,8 +224,9 @@ class _TodayPageState extends State<TodayPage> {
                     for (var i = 0; i < habits.length; i += cols)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        // Same height side by side (a habit with parts is taller).
+                        child: IntrinsicHeight(child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Expanded(child: _HabitTile(key: ValueKey(habits[i].name), habit: habits[i], state: s, editing: false, dateKey: _viewKey)),
                             if (cols > 1) ...[
@@ -237,7 +238,7 @@ class _TodayPageState extends State<TodayPage> {
                               ),
                             ],
                           ],
-                        ),
+                        )),
                       ),
                   ]);
                 }),
@@ -689,12 +690,15 @@ class _HabitTile extends StatelessWidget {
     final full = completion(v, e) >= 1;
     final tone = completionStrength(completion(v, e));
     final streak = currentStreak(h, state.today);
-    final hasGoal = v.kind == HabitKind.count || v.kind == HabitKind.time;
+    final withParts = state.usesParts(h, dateKey);
+    final doneParts = {...?e?.parts};
+    final hasGoal = !withParts && (v.kind == HabitKind.count || v.kind == HabitKind.time);
     final g = v.goal;
     final progress = (g != null && g > 0) ? (value / g).clamp(0.0, 1.0) : (done ? 1.0 : 0.0);
     final unit = v.kind == HabitKind.time ? ' min' : (v.unit.isEmpty ? '' : ' ${v.unit}');
 
     final subtitle = switch (v.kind) {
+      _ when withParts => '${doneParts.length} of ${h.parts.length} done',
       HabitKind.measure => value > 0 ? '${fmtNum(value)}$unit logged' : 'Tap to log',
       _ when hasGoal => '${fmtNum(value)} / ${fmtNum(v.goal ?? 1)}$unit',
       _ => streak > 0 ? '$streak day streak' : 'Start a streak today',
@@ -760,6 +764,17 @@ class _HabitTile extends StatelessWidget {
                         ),
                       ),
                     ],
+                    if (withParts && !editing) ...[
+                      const SizedBox(height: 7),
+                      Wrap(spacing: 5, runSpacing: 5, children: [
+                        for (final p in h.parts) _PartChip(
+                          label: p,
+                          done: doneParts.contains(p),
+                          color: color,
+                          onTap: () => state.togglePart(h, p, dateKey),
+                        ),
+                      ]),
+                    ],
                   ],
                 ),
               ),
@@ -801,6 +816,39 @@ class _HabitTile extends StatelessWidget {
       return;
     }
     await state.toggleOn(habit, dateKey);
+  }
+}
+
+/// One part of a habit with parts: tap to tick it on its own.
+class _PartChip extends StatelessWidget {
+  const _PartChip({required this.label, required this.done, required this.color, required this.onTap});
+  final String label;
+  final bool done;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.fromLTRB(6, 3, 9, 3),
+          decoration: BoxDecoration(
+            color: done ? color.withValues(alpha: 0.16) : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: done ? color.withValues(alpha: 0.6) : Palette.line),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(done ? Icons.check_circle : Icons.radio_button_unchecked, size: 13, color: done ? color : Palette.muted),
+            const SizedBox(width: 5),
+            Text(label, style: TextStyle(fontSize: 11, color: done ? Palette.text : Palette.muted)),
+          ]),
+        ),
+      ),
+    );
   }
 }
 

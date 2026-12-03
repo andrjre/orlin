@@ -247,6 +247,8 @@ def _toggle_habit(name: str, date: str) -> None:
                 unit = (h.get('unit') or '').lower()
                 is_check = (goal <= 1) and not unit
                 entries[date] = {'v': 1.0 if is_check else float(goal)}
+                if _uses_parts(h, date):  # a full tick ticks every part
+                    entries[date] = {'v': float(len(h['parts'])), 'p': list(h['parts'])}
             break
     _save_habits(habits)
     _sync_file_to_mac('habits.json')
@@ -269,12 +271,15 @@ def _step_habit(name: str, date: str, delta: float) -> None:
     for h in habits:
         if h.get('name') == name:
             entries = h.setdefault('entries', {})
-            current = (entries.get(date) or {}).get('v', 0.0)
-            new_val = max(0.0, current + delta)
-            if new_val == 0.0:
+            old = entries.get(date) or {}
+            new_val = max(0.0, old.get('v', 0.0) + delta)
+            if new_val == 0.0 and not old.get('m'):
                 entries.pop(date, None)
             else:
-                entries[date] = {'v': new_val}
+                e = {'v': new_val}
+                if old.get('m'): e['m'] = old['m']
+                if old.get('p'): e['p'] = old['p']
+                entries[date] = e
             break
     _save_habits(habits)
     _sync_file_to_mac('habits.json')
@@ -525,6 +530,37 @@ def _set_workout_habit(date: str, logged: bool) -> None:
     _update_json('habits.json', [], fn)
 
 
+def _uses_parts(h: dict, date: str) -> bool:
+    """Whether habit h is split into parts on date (days before the parts were
+    added are plain ticks; Habit.asOf / AppState.usesParts on the Mac)."""
+    if not h.get('parts'):
+        return False
+    hist = h.get('history') or []
+    return not hist or date >= hist[-1].get('until', '')
+
+
+def _toggle_part(name: str, date: str, part: str) -> None:
+    def fn(habits):
+        for h in habits:
+            if h.get('name') != name:
+                continue
+            entries = h.setdefault('entries', {})
+            old = entries.get(date) or {}
+            done = set(old.get('p') or [])
+            done.symmetric_difference_update({part})
+            ordered = [p for p in h.get('parts') or [] if p in done]
+            if not ordered and not old.get('m'):
+                entries.pop(date, None)
+            else:
+                e = {'v': float(len(ordered))}
+                if old.get('m'): e['m'] = old['m']
+                if ordered: e['p'] = ordered
+                entries[date] = e
+            h['entries'] = dict(sorted(entries.items()))
+        return habits
+    _update_json('habits.json', [], fn)
+
+
 def _set_habit_value(name: str, date: str, value: float) -> None:
     def fn(habits):
         for h in habits:
@@ -537,6 +573,12 @@ def _set_habit_value(name: str, date: str, value: float) -> None:
                     e = {'v': max(0.0, float(value))}
                     if old.get('m'):
                         e['m'] = old['m']
+                    if _uses_parts(h, date):
+                        n = int(e['v'])
+                        e['p'] = list(h['parts']) if n >= len(h['parts']) else (old.get('p') or [])[:n]
+                        if not e['p']: e.pop('p')
+                    elif old.get('p'):
+                        e['p'] = old['p']
                     entries[date] = e
                 # keep entries in date order, like the app writes them
                 h['entries'] = dict(sorted(entries.items()))
@@ -1207,6 +1249,16 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError(f'There is already a habit called "{new}".')
                     if 'emoji' in body: h['emoji'] = (body.get('emoji') or '').strip()
                     goal = body.get('goal')
+                    if 'parts' in body:
+                        ps = []
+                        for x in body.get('parts') or []:
+                            x = str(x).strip()
+                            if x and x not in ps: ps.append(x)
+                        if ps != (h.get('parts') or []):
+                            if ps: goal, body['unit'] = len(ps), ''
+                            elif h.get('parts'): goal, body['unit'] = 1, ''
+                            if ps: h['parts'] = ps
+                            else: h.pop('parts', None)
                     if goal not in (None, '') and float(goal) > 0:
                         goal = float(goal)
                         unit = (body.get('unit') if body.get('unit') is not None else h.get('unit') or '').strip()
@@ -1234,6 +1286,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({'ok': True})
             except ValueError as e:
                 self._err(400, str(e))
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/habit/part':
+            name = body.get('name') or ''; date = body.get('date') or ''; part = body.get('part') or ''
+            if not name or not part or not _re.match(r'^\d{4}-\d{2}-\d{2}$', date):
+                self._err(400, 'name, date and part required'); return
+            try:
+                _toggle_part(name, date, part)
+                self._json({'ok': True})
             except Exception as e:
                 self._err(500, str(e))
         elif path == '/api/habit/delete':

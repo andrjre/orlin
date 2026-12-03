@@ -166,9 +166,14 @@ class HabitCard extends StatelessWidget {
 Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) async {
   final name = TextEditingController(text: h.name.trim());
   final emoji = TextEditingController(text: h.emoji);
-  final hasGoal = h.kind != HabitKind.check && !h.quit;
+  // Every habit except quit ones has a daily goal: 1 is a simple tick, more makes
+  // it a count (e.g. post 2 items a day).
+  final hasGoal = !h.quit;
   final unitCtrl = TextEditingController(text: h.unit);
-  final goal = TextEditingController(text: h.goal == null ? '' : fmtNum(h.goal!));
+  final goal = TextEditingController(text: fmtNum(h.goal ?? 1));
+  // Parts (sub-habits): the habit is done when all are ticked.
+  final parts = [for (final p in h.parts) TextEditingController(text: p)];
+  bool hasParts() => parts.any((c) => c.text.trim().isNotEmpty);
   final today = state.todayKey;
   String? error;
   await showDialog<void>(
@@ -177,9 +182,11 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
       builder: (ctx, setS) {
         Future<void> save() async {
           final g = double.tryParse(goal.text.trim());
-          if (hasGoal && (g == null || g <= 0)) return setS(() => error = 'Enter a goal above 0.');
+          if (hasGoal && !hasParts() && (g == null || g <= 0)) return setS(() => error = 'Enter a goal above 0.');
           final ok = await state.editHabit(h,
-              name: name.text, emoji: emoji.text, goal: g, unit: hasGoal ? unitCtrl.text : null);
+              name: name.text, emoji: emoji.text,
+              goal: hasParts() ? null : g, unit: hasGoal && !hasParts() ? unitCtrl.text : null,
+              parts: [for (final c in parts) c.text]);
           if (!ok) return setS(() => error = 'That name is empty or already used.');
           if (ctx.mounted) Navigator.pop(ctx);
         }
@@ -187,19 +194,19 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
           backgroundColor: Palette.panelHi,
           title: const Text('Edit habit'),
           content: SizedBox(
-            width: 320,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
+            width: 360,
+            child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
                 SizedBox(
                   width: 56,
                   child: TextField(controller: emoji, textAlign: TextAlign.center,
-                      decoration: const InputDecoration(labelText: 'Emoji', isDense: true)),
+                      decoration: const InputDecoration(hintText: 'Icon', isDense: true)),
                 ),
                 const SizedBox(width: 12),
                 Expanded(child: TextField(controller: name, autofocus: true,
                     decoration: const InputDecoration(labelText: 'Name', isDense: true))),
               ]),
-              if (hasGoal) ...[
+              if (hasGoal && !hasParts()) ...[
                 const SizedBox(height: 14),
                 Row(children: [
                   Expanded(
@@ -208,7 +215,8 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       onChanged: (_) => setS(() {}),
                       onSubmitted: (_) => save(),
-                      decoration: const InputDecoration(labelText: 'Daily goal', isDense: true),
+                      decoration: const InputDecoration(
+                          labelText: 'Daily goal', helperText: '1 = a simple tick', isDense: true),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -219,7 +227,7 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
                       onChanged: (_) => setS(() {}),
                       onSubmitted: (_) => save(),
                       decoration: const InputDecoration(
-                          labelText: 'Unit', hintText: 'pages, min', isDense: true),
+                          labelText: 'Unit', hintText: 'items, min', helperText: 'optional', isDense: true),
                     ),
                   ),
                 ]),
@@ -240,11 +248,54 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
                   );
                 }),
               ],
+              if (!h.quit) ...[
+                const SizedBox(height: 18),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('PARTS', style: TextStyle(fontSize: 11, color: Palette.muted, letterSpacing: 0.8, fontWeight: FontWeight.w600)),
+                ),
+                const SizedBox(height: 4),
+                Align(alignment: Alignment.centerLeft, child: Text(
+                  textAlign: TextAlign.left,
+                  hasParts()
+                      ? 'Done when all ${parts.where((c) => c.text.trim().isNotEmpty).length} are ticked. Each is ticked on its own.'
+                      : 'Optional. Split this habit into things you tick separately, e.g. Vitamin D3 and Fish oil.',
+                  style: const TextStyle(fontSize: 12, color: Palette.muted, height: 1.4),
+                )),
+                const SizedBox(height: 8),
+                for (final c in parts)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(children: [
+                      Expanded(
+                        child: TextField(
+                          controller: c,
+                          onChanged: (_) => setS(() {}),
+                          decoration: const InputDecoration(hintText: 'Part', isDense: true),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Remove part',
+                        icon: const Icon(Icons.close, size: 16),
+                        color: Palette.muted,
+                        onPressed: () => setS(() => parts.remove(c)),
+                      ),
+                    ]),
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => setS(() => parts.add(TextEditingController())),
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('Add part'),
+                  ),
+                ),
+              ],
               if (error != null) ...[
                 const SizedBox(height: 10),
                 Text(error!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
               ],
-            ]),
+            ])),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -255,6 +306,9 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
     ),
   );
   name.dispose(); emoji.dispose(); goal.dispose(); unitCtrl.dispose();
+  for (final c in parts) {
+    c.dispose();
+  }
 }
 
 class HabitDetailPage extends StatefulWidget {

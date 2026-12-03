@@ -293,3 +293,11 @@ Known loose ends:
   another (deleteTask -> deleteLocalEvent) undoes in one go. Last 40 steps, in memory only. The key handler in
   `_ShellState._onKey` skips Cmd+Z while a text field has focus. Not covered: notes (text fields have their own
   undo), changes made on the phone, the timer. New user actions should get a `_checkpoint` line.
+- Count habits and parts (3 Dec): Edit habit always shows a daily goal (not for quit habits); 1 is a tick, more makes
+  a tick habit a count (kind comes from goal/unit), via changeGoal so earlier days keep goal 1. `Habit.parts`
+  (JSON `parts`) splits a habit into sub-habits; the goal becomes the number of parts, and each day's entry lists
+  the parts done (`HabitEntry.parts`, JSON `p`, value = count). `AppState.usesParts(h, day)` is false for days
+  before the parts were added (asOf view), so old days stay plain ticks. `togglePart` ticks one; a full tick
+  (setOn >= goal) ticks all parts, 0 clears them. Today tiles show part chips instead of +/-. The Habit-app import
+  keeps `p`. Pi: `/api/habit/part`, `_uses_parts`, toggle/step/set keep `p`, `/api/habit/edit` takes `parts`;
+  phone tiles show part chips, the phone Edit habit sheet has a comma-separated Parts field.
