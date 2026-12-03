@@ -367,6 +367,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> addPaycheck(Paycheck p) async {
+    _checkpoint('Add paycheck', {UndoPart.paychecks});
     paychecks.add(p);
     paychecks.sort((a, b) => b.date.compareTo(a.date));
     await store.savePaychecks(paychecks);
@@ -374,6 +375,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deletePaycheck(String id) async {
+    _checkpoint('Delete paycheck', {UndoPart.paychecks});
     paychecks.removeWhere((p) => p.id == id);
     await store.savePaychecks(paychecks);
     notifyListeners();
@@ -399,6 +401,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> addFoodEntry(FoodEntry e) async {
+    _checkpoint('Log food', {UndoPart.food, UndoPart.habits});
     e.meal ??= guessMeal();
     foodLog.add(e);
     await store.saveCalories(foodLog);
@@ -407,6 +410,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteFoodEntry(String id) async {
+    _checkpoint('Delete food', {UndoPart.food, UndoPart.habits});
     final date = foodLog.firstWhere((e) => e.id == id, orElse: () => throw StateError('not found')).date;
     foodLog.removeWhere((e) => e.id == id);
     await store.saveCalories(foodLog);
@@ -416,6 +420,7 @@ class AppState extends ChangeNotifier {
 
   /// Moves entries [ids] to [date]. [meal] null keeps each entry's own meal.
   Future<void> moveFoodEntries(Set<String> ids, String date, {String? meal}) async {
+    _checkpoint('Move food', {UndoPart.food, UndoPart.habits});
     final touched = <String>{date};
     for (final e in foodLog.where((e) => ids.contains(e.id))) {
       touched.add(e.date);
@@ -429,6 +434,7 @@ class AppState extends ChangeNotifier {
 
   /// Copies entries [ids] to [date]. [meal] null keeps each entry's own meal.
   Future<void> copyFoodEntries(Set<String> ids, String date, {String? meal}) async {
+    _checkpoint('Copy food', {UndoPart.food, UndoPart.habits});
     final now = DateTime.now().millisecondsSinceEpoch;
     var i = 0;
     final copies = [
@@ -446,6 +452,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteFoodEntries(Set<String> ids) async {
+    _checkpoint('Delete food', {UndoPart.food, UndoPart.habits});
     final dates = foodLog.where((e) => ids.contains(e.id)).map((e) => e.date).toSet();
     foodLog.removeWhere((e) => ids.contains(e.id));
     await store.saveCalories(foodLog);
@@ -460,6 +467,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> editFoodEntry(String id, double newQty) async {
+    _checkpoint('Change amount', {UndoPart.food, UndoPart.habits});
     final entry = foodLog.firstWhere((e) => e.id == id, orElse: () => throw StateError('not found'));
     entry.quantity = newQty;
     await store.saveCalories(foodLog);
@@ -495,6 +503,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> addFoodEntries(List<FoodEntry> entries) async {
+    _checkpoint('Log food', {UndoPart.food, UndoPart.habits});
     for (final e in entries) {
       e.meal ??= guessMeal();
     }
@@ -545,12 +554,14 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> addWater(String date, int ml) async {
+    _checkpoint('Add water', {UndoPart.water});
     waterLog[date] = (waterLog[date] ?? 0) + ml;
     await store.saveWater(waterLog);
     notifyListeners();
   }
 
   Future<void> removeWater(String date, int ml) async {
+    _checkpoint('Remove water', {UndoPart.water});
     final cur = waterLog[date] ?? 0;
     final next = (cur - ml).clamp(0, 99999);
     if (next == 0) waterLog.remove(date); else waterLog[date] = next;
@@ -560,12 +571,14 @@ class AppState extends ChangeNotifier {
 
   // Goals
   Future<void> addGoal(Goal g) async {
+    _checkpoint('Add goal', {UndoPart.goals});
     goals.add(g);
     await store.saveGoals(goals);
     notifyListeners();
   }
 
   Future<void> updateGoal(Goal g) async {
+    _checkpoint('Edit goal', {UndoPart.goals});
     final i = goals.indexWhere((x) => x.id == g.id);
     if (i >= 0) goals[i] = g;
     await store.saveGoals(goals);
@@ -573,6 +586,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteGoal(String id) async {
+    _checkpoint('Delete goal', {UndoPart.goals});
     goals.removeWhere((g) => g.id == id);
     await store.saveGoals(goals);
     notifyListeners();
@@ -666,6 +680,119 @@ class AppState extends ChangeNotifier {
     }
     loading = false;
     notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- undo (Cmd+Z)
+
+  /// Undo for changes made in the app (not typing in a text field, which has its
+  /// own undo). Each user action records a snapshot of the data it touches
+  /// before changing it; undo puts that snapshot back and saves it. Actions that
+  /// call other actions (deleting a task also deletes its deadline event) land in
+  /// one step: snapshots taken within 400 ms join the same step.
+  final List<_UndoStep> _undo = [];
+  DateTime? _undoOpenUntil;
+  bool get canUndo => _undo.isNotEmpty;
+  String? get undoLabel => _undo.isEmpty ? null : _undo.last.label;
+
+  void _checkpoint(String label, Set<UndoPart> parts) {
+    if (_undoing || loading) return;
+    final now = DateTime.now();
+    final open = _undoOpenUntil != null && now.isBefore(_undoOpenUntil!) && _undo.isNotEmpty;
+    _undoOpenUntil = now.add(const Duration(milliseconds: 400));
+    if (open) {
+      final step = _undo.last;
+      for (final part in parts) {
+        step.data.putIfAbsent(part, () => _dump(part));
+      }
+      return;
+    }
+    _undo.add(_UndoStep(label, {for (final part in parts) part: _dump(part)}));
+    if (_undo.length > 40) _undo.removeAt(0);
+  }
+
+  bool _undoing = false;
+
+  /// Reverts the last action. Returns its label, or null if there was nothing to undo.
+  Future<String?> undo() async {
+    if (_undo.isEmpty) return null;
+    final step = _undo.removeLast();
+    _undoOpenUntil = null;
+    _undoing = true;
+    try {
+      for (final e in step.data.entries) {
+        await _restore(e.key, e.value);
+      }
+    } finally {
+      _undoing = false;
+    }
+    notifyListeners();
+    return step.label;
+  }
+
+  String _dump(UndoPart part) => jsonEncode(switch (part) {
+        UndoPart.habits => [for (final h in habits.values) h.toJson()],
+        UndoPart.tasks => [for (final t in tasks) t.toJson()],
+        UndoPart.food => [for (final e in foodLog) e.toJson()],
+        UndoPart.gym => [for (final g in gym) g.toJson()],
+        UndoPart.events => [for (final e in localEvents) e.toJson()],
+        UndoPart.paychecks => [for (final x in paychecks) x.toJson()],
+        UndoPart.water => waterLog,
+        UndoPart.weight => [for (final w in weightEntries) w.toJson()],
+        UndoPart.cards => [for (final c in ankiCards) c.toJson()],
+        UndoPart.goals => [for (final g in goals) g.toJson()],
+        UndoPart.settings => settings.toJson(),
+      });
+
+  Future<void> _restore(UndoPart part, String json) async {
+    final j = jsonDecode(json);
+    List<Map<String, dynamic>> rows() => [for (final x in j as List) x as Map<String, dynamic>];
+    switch (part) {
+      case UndoPart.habits:
+        // In place, so screens holding a Habit stay live (as on reload).
+        final fresh = [for (final r in rows()) Habit.fromJson(r)];
+        final next = <String, Habit>{};
+        for (final f in fresh) {
+          final cur = habits[f.name];
+          if (cur != null) {
+            cur.refreshFrom(f);
+            next[f.name] = cur;
+          } else {
+            next[f.name] = f;
+          }
+        }
+        habits = next;
+        await store.saveHabits(habits);
+      case UndoPart.tasks:
+        tasks = [for (final r in rows()) Task.fromJson(r)];
+        await store.saveTasks(tasks);
+      case UndoPart.food:
+        foodLog = [for (final r in rows()) FoodEntry.fromJson(r)];
+        await store.saveCalories(foodLog);
+      case UndoPart.gym:
+        gym = [for (final r in rows()) GymSession.fromJson(r)];
+        await store.saveGym(gym);
+      case UndoPart.events:
+        localEvents = [for (final r in rows()) LocalEvent.fromJson(r)];
+        await store.saveLocalEvents(localEvents);
+      case UndoPart.paychecks:
+        paychecks = [for (final r in rows()) Paycheck.fromJson(r)];
+        await store.savePaychecks(paychecks);
+      case UndoPart.water:
+        waterLog = {for (final e in (j as Map<String, dynamic>).entries) e.key: (e.value as num).toInt()};
+        await store.saveWater(waterLog);
+      case UndoPart.weight:
+        weightEntries = [for (final r in rows()) WeightEntry.fromJson(r)];
+        await store.saveWeight(weightEntries);
+      case UndoPart.cards:
+        ankiCards = [for (final r in rows()) Flashcard.fromJson(r)];
+        await store.saveFlashcards(ankiCards);
+      case UndoPart.goals:
+        goals = [for (final r in rows()) Goal.fromJson(r)];
+        await store.saveGoals(goals);
+      case UndoPart.settings:
+        settings = Settings.fromJson(j as Map<String, dynamic>);
+        await store.saveSettings(settings);
+    }
   }
 
   // ---------------------------------------------------------------- refresh
@@ -781,6 +908,7 @@ class AppState extends ChangeNotifier {
   HabitEntry? entryOn(Habit h, String dk) => h.entries[dk];
 
   Future<void> setOn(Habit h, double value, String dk) async {
+    _checkpoint('Change ${h.name.trim()}', {UndoPart.habits});
     final old = h.entries[dk];
     if (value <= 0 && (old == null || old.memo.isEmpty)) {
       h.entries.remove(dk);
@@ -818,6 +946,7 @@ class AppState extends ChangeNotifier {
     double? goal,
     required int color,
   }) async {
+    _checkpoint('New habit', {UndoPart.habits, UndoPart.settings});
     final n = name.trim();
     if (n.isEmpty || habits.containsKey(n)) return;
     habits[n] = Habit(
@@ -838,6 +967,7 @@ class AppState extends ChangeNotifier {
   /// history, order, pin and archive state over to the new name.
   /// Returns false if the new name is empty or already taken.
   Future<bool> editHabit(Habit h, {required String name, required String emoji, double? goal, String? unit}) async {
+    _checkpoint('Edit ${h.name.trim()}', {UndoPart.habits, UndoPart.settings});
     final n = name.trim();
     if (n.isEmpty || (n != h.name && habits.containsKey(n))) return false;
     final old = h.name;
@@ -871,6 +1001,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> archive(Habit h) async {
+    _checkpoint('Archive ${h.name.trim()}', {UndoPart.settings});
     settings.archived.add(h.name);
     settings.pinned.remove(h.name);
     await store.saveSettings(settings);
@@ -878,6 +1009,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> unarchive(Habit h) async {
+    _checkpoint('Unarchive ${h.name.trim()}', {UndoPart.settings});
     settings.archived.remove(h.name);
     settings.pinned.add(h.name);
     await store.saveSettings(settings);
@@ -886,6 +1018,7 @@ class AppState extends ChangeNotifier {
 
   /// Removes the habit and its history from the dashboard. A later Habit-app import would bring it back.
   Future<void> deleteHabit(Habit h) async {
+    _checkpoint('Delete ${h.name.trim()}', {UndoPart.habits, UndoPart.settings});
     habits.remove(h.name);
     settings.archived.remove(h.name);
     settings.pinned.remove(h.name);
@@ -946,6 +1079,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> editTask(Task t, String newTitle) async {
+    _checkpoint('Edit task', {UndoPart.tasks});
     final s = newTitle.trim();
     if (s.isEmpty || s == t.title) return;
     t.title = s;
@@ -961,6 +1095,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> addTask(String title) async {
+    _checkpoint('Add task', {UndoPart.tasks});
     final t = title.trim();
     if (t.isEmpty) return;
     tasks.add(Task(id: 't${DateTime.now().microsecondsSinceEpoch}', title: t, created: todayKey));
@@ -972,6 +1107,7 @@ class AppState extends ChangeNotifier {
 
   /// Links [t] to calendar event [e] (null unlinks).
   Future<void> linkTaskToEvent(Task t, CalendarEvent? e) async {
+    _checkpoint('Link task', {UndoPart.tasks});
     // "Due by" the old event: its deadline was that event, so it goes too.
     if (t.deadline != null && t.deadlineEventId == null && t.eventStart != null && t.deadline == t.eventStart) {
       t.deadline = e?.start;
@@ -986,6 +1122,7 @@ class AppState extends ChangeNotifier {
   /// Adds a task for event [e]. With [dueByEvent] the task's deadline is the
   /// event's start (no separate deadline event, the event itself is the date).
   Future<Task?> addTaskForEvent(CalendarEvent e, String title, {bool dueByEvent = false}) async {
+    _checkpoint('Add task', {UndoPart.tasks, UndoPart.events});
     final tt = title.trim();
     if (tt.isEmpty) return null;
     final t = Task(id: 't${DateTime.now().microsecondsSinceEpoch}', title: tt, created: todayKey,
@@ -1032,6 +1169,7 @@ class AppState extends ChangeNotifier {
 
   /// A deadline made in the calendar also becomes a task, tied to that event.
   Future<void> addDeadlineWithTask(LocalEvent deadlineEvent) async {
+    _checkpoint('New deadline', {UndoPart.tasks, UndoPart.events});
     await createLocalEvent(deadlineEvent);
     tasks.add(Task(id: 't${DateTime.now().microsecondsSinceEpoch}', title: deadlineEvent.title,
         created: todayKey, deadline: deadlineEvent.start, deadlineEventId: deadlineEvent.id));
@@ -1040,6 +1178,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> toggleTask(Task t) async {
+    _checkpoint(t.done ? 'Untick task' : 'Tick task', {UndoPart.tasks, UndoPart.events});
     t.doneOn = t.done ? null : todayKey;
     if (t.done) {
       // A finished task no longer has a deadline: drop it and its calendar/Focus event.
@@ -1052,6 +1191,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteTask(Task t) async {
+    _checkpoint('Delete task', {UndoPart.tasks, UndoPart.events, UndoPart.settings});
     if (t.deadlineEventId != null) await deleteLocalEvent(t.deadlineEventId!);
     tasks.removeWhere((x) => x.id == t.id);
     settings.deletedTaskIds.add(t.id); // tombstone prevents Pi re-sync
@@ -1072,6 +1212,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> addTagToTask(Task t, String tag) async {
+    _checkpoint('Add tag', {UndoPart.tasks, UndoPart.settings});
     final tg = tag.trim().toLowerCase();
     if (tg.isEmpty || t.tags.contains(tg)) return;
     t.tags.add(tg);
@@ -1082,6 +1223,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> removeTagFromTask(Task t, String tag) async {
+    _checkpoint('Remove tag', {UndoPart.tasks});
     t.tags.remove(tag);
     await store.saveTasks(tasks);
     notifyListeners();
@@ -1104,6 +1246,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setTaskDeadline(Task t, DateTime? deadline) async {
+    _checkpoint('Change deadline', {UndoPart.tasks, UndoPart.events});
     if (deadline == null) {
       if (t.deadlineEventId != null) {
         await deleteLocalEvent(t.deadlineEventId!);
@@ -1173,6 +1316,7 @@ class AppState extends ChangeNotifier {
   // ---------------------------------------------------------------- gym
 
   Future<void> addSession(GymSession s) async {
+    _checkpoint('Log session', {UndoPart.gym, UndoPart.habits});
     gym.add(s);
     gym.sort((a, b) => b.date.compareTo(a.date));
     await store.saveGym(gym);
@@ -1181,6 +1325,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteSession(String id) async {
+    _checkpoint('Delete session', {UndoPart.gym, UndoPart.habits});
     final gone = gym.where((s) => s.id == id).map((s) => s.date).toSet();
     gym.removeWhere((s) => s.id == id);
     await store.saveGym(gym);
@@ -1928,12 +2073,14 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> suspendCard(Flashcard card, {bool? value}) async {
+    _checkpoint('Suspend card', {UndoPart.cards});
     card.suspended = value ?? !card.suspended;
     await store.saveFlashcards(ankiCards);
     notifyListeners();
   }
 
   Future<void> buryCard(Flashcard card) async {
+    _checkpoint('Bury card', {UndoPart.cards});
     card.buriedUntil = Flashcard.todayUtc();
     await store.saveFlashcards(ankiCards);
     notifyListeners();
@@ -2015,6 +2162,7 @@ class AppState extends ChangeNotifier {
   // ---------------------------------------------------------------- weight
 
   Future<void> logWeight(String date, double kg) async {
+    _checkpoint('Log weight', {UndoPart.weight});
     final i = weightEntries.indexWhere((e) => e.date == date);
     if (i >= 0) {
       weightEntries[i].kg = kg;
@@ -2027,6 +2175,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteWeightEntry(String date) async {
+    _checkpoint('Delete weight', {UndoPart.weight});
     weightEntries.removeWhere((e) => e.date == date);
     await store.saveWeight(weightEntries);
     notifyListeners();
@@ -2042,6 +2191,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteFlashcard(Flashcard card) async {
+    _checkpoint('Delete card', {UndoPart.cards});
     ankiCards.removeWhere((c) => c.id == card.id);
     await store.saveFlashcards(ankiCards);
     notifyListeners();
@@ -2104,12 +2254,14 @@ class AppState extends ChangeNotifier {
       ];
 
   Future<void> createLocalEvent(LocalEvent e) async {
+    _checkpoint('New event', {UndoPart.events});
     localEvents.add(e);
     await store.saveLocalEvents(localEvents);
     notifyListeners();
   }
 
   Future<void> updateLocalEvent(LocalEvent e) async {
+    _checkpoint('Edit event', {UndoPart.events, UndoPart.tasks});
     final idx = localEvents.indexWhere((x) => x.id == e.id);
     if (idx >= 0) {
       localEvents[idx] = e;
@@ -2123,6 +2275,7 @@ class AppState extends ChangeNotifier {
 
   /// Drop one occurrence of a repeating event (uid "<id>@<yyyy-mm-dd>").
   Future<void> skipOccurrence(String uid) async {
+    _checkpoint('Skip event', {UndoPart.events});
     final at = uid.indexOf('@');
     if (at < 0) return;
     final e = localEvents.where((x) => x.id == uid.substring(0, at)).firstOrNull;
@@ -2134,6 +2287,7 @@ class AppState extends ChangeNotifier {
 
   /// Tick or untick a repeating event for the day [dayKey] (yyyy-mm-dd).
   Future<void> toggleLocalEventDone(String id, String dayKey) async {
+    _checkpoint('Tick event', {UndoPart.events});
     final e = localEvents.where((x) => x.id == id).firstOrNull;
     if (e == null) return;
     if (!e.doneDates.remove(dayKey)) e.doneDates.add(dayKey);
@@ -2142,6 +2296,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteLocalEvent(String id) async {
+    _checkpoint('Delete event', {UndoPart.events, UndoPart.tasks});
     localEvents.removeWhere((e) => e.id == id);
     await store.saveLocalEvents(localEvents);
     // Tasks keep their date but lose the link to the deleted event.
@@ -2308,4 +2463,13 @@ class AppState extends ChangeNotifier {
   Future<void> openPath(String path) async {
     if (Platform.isMacOS) await Process.run('open', [path]);
   }
+}
+
+/// Which data an undo step snapshots.
+enum UndoPart { habits, tasks, food, gym, events, paychecks, water, weight, cards, goals, settings }
+
+class _UndoStep {
+  _UndoStep(this.label, this.data);
+  final String label;
+  final Map<UndoPart, String> data;
 }

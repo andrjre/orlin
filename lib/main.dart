@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import 'app_state.dart';
 import 'core/liyals_files.dart';
@@ -18,7 +19,8 @@ import 'ui/welcome.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  final state = AppState(DataStore.standard(), LiyalsFolders.standard())..init();
+  final state = AppState(DataStore.standard(), LiyalsFolders.standard())
+    ..init();
   runApp(OrlinApp(state: state));
 }
 
@@ -60,7 +62,8 @@ class _RootState extends State<_Root> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              ExcludeFocus(excluding: !entered, child: Shell(state: widget.state)),
+              ExcludeFocus(
+                  excluding: !entered, child: Shell(state: widget.state)),
               if (!entered)
                 WelcomeScreen(
                   state: widget.state,
@@ -112,7 +115,8 @@ class _GlowCursorState extends State<_GlowCursor> {
     }
     final targetRadius = _clickable ? 17.0 : 11.0;
     final nextRadius = _radius + (targetRadius - _radius) * 0.25;
-    if ((nextPos - _pos).distance > 0.3 || (nextRadius - _radius).abs() > 0.05) {
+    if ((nextPos - _pos).distance > 0.3 ||
+        (nextRadius - _radius).abs() > 0.05) {
       setState(() {
         _pos = nextPos;
         _radius = nextRadius;
@@ -125,12 +129,14 @@ class _GlowCursorState extends State<_GlowCursor> {
   bool _hitTestClickable() {
     try {
       final result = HitTestResult();
-      RendererBinding.instance.renderViews.first.hitTest(result, position: _target);
+      RendererBinding.instance.renderViews.first
+          .hitTest(result, position: _target);
       for (final entry in result.path) {
         final t = entry.target;
         if (t is RenderMouseRegion) {
           final c = t.cursor;
-          if (c == SystemMouseCursors.click || c == SystemMouseCursors.text) return true;
+          if (c == SystemMouseCursors.click || c == SystemMouseCursors.text)
+            return true;
         }
       }
     } catch (_) {}
@@ -150,7 +156,11 @@ class _GlowCursorState extends State<_GlowCursor> {
       behavior: HitTestBehavior.translucent,
       onPointerHover: (e) {
         _target = e.position;
-        if (!_visible) setState(() { _visible = true; _pos = e.position; });
+        if (!_visible)
+          setState(() {
+            _visible = true;
+            _pos = e.position;
+          });
       },
       child: Stack(
         children: [
@@ -192,14 +202,20 @@ class _CirclePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero);
     // soft outer glow scales with radius
-    canvas.drawCircle(c, radius + 5, Paint()
-      ..color = Palette.accent.withValues(alpha: 0.15)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9));
+    canvas.drawCircle(
+        c,
+        radius + 5,
+        Paint()
+          ..color = Palette.accent.withValues(alpha: 0.15)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9));
     // crisp ring
-    canvas.drawCircle(c, radius, Paint()
-      ..color = Palette.accent.withValues(alpha: 0.85)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5);
+    canvas.drawCircle(
+        c,
+        radius,
+        Paint()
+          ..color = Palette.accent.withValues(alpha: 0.85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5);
   }
 
   @override
@@ -221,6 +237,49 @@ class _ShellState extends State<Shell> {
   bool _notesFullscreen = false;
   // GlobalKey keeps NotesPage state alive when it moves between fullscreen and normal positions.
   final _notesPageKey = GlobalKey();
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  /// Cmd+Z undoes the last change (AppState.undo). Not while typing: a text
+  /// field keeps Cmd+Z for its own text.
+  bool _onKey(KeyEvent e) {
+    if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.keyZ)
+      return false;
+    final kb = HardwareKeyboard.instance;
+    if (!kb.isMetaPressed ||
+        kb.isShiftPressed ||
+        kb.isControlPressed ||
+        kb.isAltPressed) return false;
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx != null &&
+        (ctx.widget is EditableText ||
+            ctx.findAncestorStateOfType<EditableTextState>() != null))
+      return false;
+    _undo();
+    return true;
+  }
+
+  Future<void> _undo() async {
+    final label = await widget.state.undo();
+    final m = _messenger.currentState;
+    if (m == null) return;
+    m.hideCurrentSnackBar();
+    m.showSnackBar(SnackBar(
+      duration: const Duration(seconds: 2),
+      content: Text(label == null ? 'Nothing to undo' : 'Undone: $label'),
+    ));
+  }
 
   static const _mainDests = [
     (Icons.check_circle_outline, 'Today'),
@@ -238,31 +297,34 @@ class _ShellState extends State<Shell> {
     final title = index < _mainDests.length ? _mainDests[index].$2 : 'Settings';
     final settingsIndex = _mainDests.length; // 8
 
-    return ListenableBuilder(
-      listenable: s,
-      builder: (context, _) => Scaffold(
-        body: _notesFullscreen
-            ? _body(s)
-            : Row(
-                children: [
-                  _SideNav(
-                    index: index,
-                    onSelect: (i) => setState(() => index = i),
-                    dests: _mainDests,
-                    settingsIndex: settingsIndex,
-                  ),
-                  const VerticalDivider(width: 1, color: Palette.line),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        _TopBar(title: title, state: s),
-                        const Divider(height: 1, color: Palette.line),
-                        Expanded(child: _body(s)),
-                      ],
+    return ScaffoldMessenger(
+      key: _messenger,
+      child: ListenableBuilder(
+        listenable: s,
+        builder: (context, _) => Scaffold(
+          body: _notesFullscreen
+              ? _body(s)
+              : Row(
+                  children: [
+                    _SideNav(
+                      index: index,
+                      onSelect: (i) => setState(() => index = i),
+                      dests: _mainDests,
+                      settingsIndex: settingsIndex,
                     ),
-                  ),
-                ],
-              ),
+                    const VerticalDivider(width: 1, color: Palette.line),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          _TopBar(title: title, state: s),
+                          const Divider(height: 1, color: Palette.line),
+                          Expanded(child: _body(s)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+        ),
       ),
     );
   }
@@ -273,7 +335,8 @@ class _ShellState extends State<Shell> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
-          child: Text('Could not load data:\n${s.error}', style: const TextStyle(color: Colors.redAccent)),
+          child: Text('Could not load data:\n${s.error}',
+              style: const TextStyle(color: Colors.redAccent)),
         ),
       );
     }
@@ -345,7 +408,11 @@ class _SideNav extends StatelessWidget {
 }
 
 class _NavItem extends StatelessWidget {
-  const _NavItem({required this.icon, required this.label, required this.selected, required this.onTap});
+  const _NavItem(
+      {required this.icon,
+      required this.label,
+      required this.selected,
+      required this.onTap});
 
   final IconData icon;
   final String label;
@@ -363,15 +430,16 @@ class _NavItem extends StatelessWidget {
           width: 72,
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: selected ? Palette.accent.withValues(alpha: 0.1) : Colors.transparent,
+            color: selected
+                ? Palette.accent.withValues(alpha: 0.1)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(icon,
-                  size: 22,
-                  color: selected ? Palette.accent : Palette.muted),
+                  size: 22, color: selected ? Palette.accent : Palette.muted),
               const SizedBox(height: 4),
               Text(
                 label,
@@ -415,18 +483,25 @@ class _TopBarState extends State<_TopBar> {
           if (widget.state.lastImport != null)
             Padding(
               padding: const EdgeInsets.only(right: 12),
-              child: Text(widget.state.lastImport!, style: const TextStyle(fontSize: 11, color: Palette.muted)),
+              child: Text(widget.state.lastImport!,
+                  style: const TextStyle(fontSize: 11, color: Palette.muted)),
             ),
           IconButton(
             tooltip: 'Reload all data from disk',
             icon: _refreshing
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Palette.muted))
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Palette.muted))
                 : const Icon(Icons.refresh, color: Palette.muted),
-            onPressed: _refreshing ? null : () async {
-              setState(() => _refreshing = true);
-              await widget.state.refresh();
-              if (mounted) setState(() => _refreshing = false);
-            },
+            onPressed: _refreshing
+                ? null
+                : () async {
+                    setState(() => _refreshing = true);
+                    await widget.state.refresh();
+                    if (mounted) setState(() => _refreshing = false);
+                  },
           ),
           IconButton(
             tooltip: 'Open imports folder',
@@ -443,7 +518,8 @@ class _TopBarState extends State<_TopBar> {
                 final msg = await widget.state.importLatest();
                 messenger.showSnackBar(SnackBar(content: Text(msg)));
               } catch (e) {
-                messenger.showSnackBar(SnackBar(content: Text('Import failed: $e')));
+                messenger
+                    .showSnackBar(SnackBar(content: Text('Import failed: $e')));
               }
             },
           ),

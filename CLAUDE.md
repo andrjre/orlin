@@ -286,3 +286,10 @@ Known loose ends:
 - Theme (3 Dec): text fields are rounded outlined boxes (inputDecorationTheme), outlines use a quiet line colour
   (colorScheme.outline), dialogs have a 16 px radius and a thin border. Fields with `border: InputBorder.none`
   stay borderless.
+- Undo (3 Dec): Cmd+Z (Mac) undoes the last change made in the app: habit values and ticks, habits, tasks and
+  deadlines, events, food, water, weight, sessions, paychecks, goals, cards. Each action calls
+  `_checkpoint(label, parts)` first, which snapshots those parts (`UndoPart`) as JSON; `undo()` restores and saves
+  them (habits in place via `refreshFrom`). Checkpoints within 400 ms join one step, so an action that calls
+  another (deleteTask -> deleteLocalEvent) undoes in one go. Last 40 steps, in memory only. The key handler in
+  `_ShellState._onKey` skips Cmd+Z while a text field has focus. Not covered: notes (text fields have their own
+  undo), changes made on the phone, the timer. New user actions should get a `_checkpoint` line.
