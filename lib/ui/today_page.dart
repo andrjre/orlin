@@ -15,6 +15,7 @@ import '../core/suggest.dart';
 import '../core/tasks.dart';
 import 'habits_page.dart' show showEditHabitDialog;
 import 'event_links.dart';
+import 'week_review.dart';
 import 'theme.dart';
 
 const _gold = Palette.bright;
@@ -39,6 +40,7 @@ class _TodayPageState extends State<TodayPage> {
   final _taskCtl = TextEditingController();
   final _taskFocus = FocusNode();
   String? _activeTag; // tag filter for tasks
+  bool _week = false; // showing the week review instead of the day
 
   @override
   void initState() {
@@ -70,6 +72,7 @@ class _TodayPageState extends State<TodayPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_week) return WeekReview(state: widget.state, onBack: () => setState(() => _week = false));
     final s = widget.state;
     final habits = s.todayHabits;
     final done = habits.where((h) => goalHit(h.asOf(_viewKey), s.entryOn(h, _viewKey))).length;
@@ -114,6 +117,13 @@ class _TodayPageState extends State<TodayPage> {
                               onTap: _viewDate.isBefore(_tomorrow)
                                   ? () => setState(() => _viewDate = _viewDate.add(const Duration(days: 1)))
                                   : null,
+                            ),
+                            const SizedBox(width: 14),
+                            TextButton.icon(
+                              onPressed: () => setState(() => _week = true),
+                              icon: const Icon(Icons.view_week_outlined, size: 16),
+                              label: const Text('Week'),
+                              style: TextButton.styleFrom(foregroundColor: Palette.muted),
                             ),
                           ],
                         ),
