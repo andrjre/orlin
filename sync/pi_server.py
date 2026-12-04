@@ -241,16 +241,34 @@ def _toggle_habit(name: str, date: str) -> None:
     for h in habits:
         if h.get('name') == name:
             entries = h.setdefault('entries', {})
-            if date in entries:
-                del entries[date]
+            # Check habits: v=1; goal habits: v=goal (or 1 if no goal). A day
+            # part-way there is filled to the goal and remembers its value in 'b';
+            # unticking goes back to that value (like the Mac's toggleOn).
+            goal = h.get('goal') or 1
+            unit = (h.get('unit') or '').lower()
+            is_check = (goal <= 1) and not unit
+            target = 1.0 if is_check else float(goal)
+            old = entries.get(date)
+            done = old is not None and (old.get('v', 0) >= target or (h.get('quit') and old.get('v', 0) <= target))
+            if done:
+                before = old.get('b')
+                if before:
+                    entries[date] = {k: v for k, v in old.items() if k not in ('b', 'p')}
+                    entries[date]['v'] = float(before)
+                elif old.get('m'):
+                    entries[date] = {'v': 0.0, 'm': old['m']}
+                else:
+                    del entries[date]
             else:
-                # Check habits: v=1; goal habits: v=goal (or 1 if no goal)
-                goal = h.get('goal') or 1
-                unit = (h.get('unit') or '').lower()
-                is_check = (goal <= 1) and not unit
-                entries[date] = {'v': 1.0 if is_check else float(goal)}
+                new = {'v': target}
+                if old and old.get('m'):
+                    new['m'] = old['m']
+                if old and old.get('v', 0) > 0 and not is_check:
+                    new['b'] = float(old['v'])
                 if _uses_parts(h, date):  # a full tick ticks every part
-                    entries[date] = {'v': float(len(h['parts'])), 'p': list(h['parts'])}
+                    new['v'] = float(len(h['parts']))
+                    new['p'] = list(h['parts'])
+                entries[date] = new
             break
     _save_habits(habits)
     _sync_file_to_mac('habits.json')

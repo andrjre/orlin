@@ -255,4 +255,11 @@ void main() {
     expect(resolveFlagLine(old, lines), isNull);
     expect(PlacedFlag.fromJson(f.toJson()).line, 4);
   });
+
+  test('a habit entry keeps the value from before a tick', () {
+    const e = HabitEntry(60, '', [], 49);
+    final back = HabitEntry.fromJson(e.toJson());
+    expect(back.before, 49);
+    expect(HabitEntry.fromJson({'v': 1}).before, isNull);
+  });
 }

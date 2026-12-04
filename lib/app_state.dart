@@ -919,7 +919,7 @@ class AppState extends ChangeNotifier {
   HabitEntry? entryToday(Habit h) => h.entries[todayKey];
   HabitEntry? entryOn(Habit h, String dk) => h.entries[dk];
 
-  Future<void> setOn(Habit h, double value, String dk) async {
+  Future<void> setOn(Habit h, double value, String dk, {double? before}) async {
     _checkpoint('Change ${h.name.trim()}', {UndoPart.habits});
     final old = h.entries[dk];
     // A habit with parts: a full tick ticks every part, clearing clears them.
@@ -936,7 +936,7 @@ class AppState extends ChangeNotifier {
     if (value <= 0 && (old == null || old.memo.isEmpty)) {
       h.entries.remove(dk);
     } else {
-      h.entries[dk] = HabitEntry(value < 0 ? 0 : value, old?.memo ?? '', parts);
+      h.entries[dk] = HabitEntry(value < 0 ? 0 : value, old?.memo ?? '', parts, before);
     }
     await store.saveHabits(habits);
     notifyListeners();
@@ -968,10 +968,15 @@ class AppState extends ChangeNotifier {
   Future<void> toggleOn(Habit h, String dk) {
     // Part-way there: the tick completes it. Only a completed day goes back to 0.
     // Judged by the goal that applied on that day (see Habit.history).
+    // Unticking a day that a tick filled goes back to what was there before
+    // (49 min of Study stays 49 min), not to nothing.
     final v = h.asOf(dk);
-    final done = goalHit(v, entryOn(h, dk));
+    final e = entryOn(h, dk);
+    final done = goalHit(v, e);
     final target = (v.kind == HabitKind.check) ? 1.0 : (v.goal ?? 1);
-    return setOn(h, done ? 0 : target, dk);
+    if (done) return setOn(h, e?.before ?? 0, dk);
+    final now = e?.value ?? 0;
+    return setOn(h, target, dk, before: now > 0 && v.kind != HabitKind.check ? now : null);
   }
 
   /// Check habits flip between done and not done; goal habits jump to the goal or back to 0.

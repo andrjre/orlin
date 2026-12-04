@@ -28,30 +28,36 @@ enum HabitKind {
 }
 
 class HabitEntry {
-  const HabitEntry(this.value, [this.memo = '', this.parts = const []]);
+  const HabitEntry(this.value, [this.memo = '', this.parts = const [], this.before]);
 
   final double value;
   final String memo;
+
+  /// The value before a tick filled the day to its goal (minutes or a count
+  /// done part-way). Unticking goes back to it instead of wiping the day.
+  final double? before;
 
   /// For a habit with parts (Habit.parts): the parts done that day. The value
   /// is then the number of parts done.
   final List<String> parts;
 
   Map<String, dynamic> toJson() =>
-      {'v': value, if (memo.isNotEmpty) 'm': memo, if (parts.isNotEmpty) 'p': parts};
+      {'v': value, if (memo.isNotEmpty) 'm': memo, if (parts.isNotEmpty) 'p': parts, if (before != null) 'b': before};
 
   factory HabitEntry.fromJson(Map<String, dynamic> j) => HabitEntry(
         (j['v'] as num).toDouble(),
         (j['m'] as String?) ?? '',
         [for (final x in (j['p'] as List?) ?? const []) x as String],
+        (j['b'] as num?)?.toDouble(),
       );
 
   @override
   bool operator ==(Object other) =>
-      other is HabitEntry && other.value == value && other.memo == memo && sameParts(other.parts, parts);
+      other is HabitEntry && other.value == value && other.memo == memo && sameParts(other.parts, parts) &&
+      other.before == before;
 
   @override
-  int get hashCode => Object.hash(value, memo, Object.hashAll(parts));
+  int get hashCode => Object.hash(value, memo, Object.hashAll(parts), before);
 }
 
 bool sameParts(List<String> a, List<String> b) {
