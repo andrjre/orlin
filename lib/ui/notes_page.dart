@@ -1342,6 +1342,57 @@ end try''';
         onReview: (items) => _startReview([for (final i in items) i.placed!.id]),
       );
 
+  /// Study timer for the open note: start / pause, the time, and minutes studied.
+  Widget _noteTimer(Note n) {
+    final s = widget.state;
+    final mine = s.timerNote == n.id;
+    final busy = !mine && (s.studyTimerRunning || s.studyTimerSeconds > 0);
+    final total = s.noteStudyMinutes(n.id);
+    String hm(int m) => m >= 60 ? '${m ~/ 60}h ${m % 60}m' : '${m}m';
+    final sec = s.studyTimerSeconds;
+    final clock = '${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}';
+    return HoverBuilder(builder: (_, hover) {
+      final color = mine ? Palette.accent : (hover && !busy ? Palette.text : Palette.muted);
+      return Tooltip(
+        message: busy
+            ? 'The timer is busy with ${s.timerNote != null ? 'another note' : s.timerHabit}'
+            : mine
+                ? (s.studyTimerRunning ? 'Pause' : 'Resume')
+                : 'Study this note',
+        child: InkWell(
+          onTap: busy ? null : () => s.studyNote(n.id),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(6, 3, 8, 3),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: mine ? Palette.accent.withValues(alpha: 0.5) : Colors.transparent),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(mine && s.studyTimerRunning ? Icons.pause_rounded : Icons.timer_outlined, size: 15, color: color),
+              if (mine) ...[
+                const SizedBox(width: 5),
+                Text(clock, style: TextStyle(fontSize: 12, color: color, fontFeatures: const [FontFeature.tabularFigures()])),
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'Save session',
+                  child: GestureDetector(
+                    onTap: s.saveStudySession,
+                    child: const Icon(Icons.check_rounded, size: 15, color: Palette.muted),
+                  ),
+                ),
+              ],
+              if (total > 0 && !mine) ...[
+                const SizedBox(width: 5),
+                Text(hm(total), style: const TextStyle(fontSize: 11, color: Palette.muted)),
+              ],
+            ]),
+          ),
+        ),
+      );
+    });
+  }
+
   // ── going through flags one by one ──
   List<String>? _review;
   int _reviewAt = 0;
@@ -2102,6 +2153,8 @@ end try''';
                         onChanged: (_) => _scheduleSave(),
                       ),
                     ),
+                    _noteTimer(_selected!),
+                    const SizedBox(width: 10),
                     Text('$_wordCount w',
                         style: const TextStyle(fontSize: 11, color: Palette.muted)),
                     const SizedBox(width: 4),

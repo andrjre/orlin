@@ -61,6 +61,28 @@ class AppState extends ChangeNotifier {
   /// measured in minutes can be timed.
   String timerHabit = 'Study';
 
+  /// The note the timer was started from (its id), or null.
+  String? timerNote;
+
+  /// Minutes studied with the timer started from note [id], including the
+  /// timer now if it's on that note.
+  int noteStudyMinutes(String id) =>
+      studySessions.where((s) => s.note == id).fold(0, (sum, s) => sum + s.minutes) +
+      (timerNote == id ? studyTimerSeconds ~/ 60 : 0);
+
+  /// The timer button on a note: starts the Study timer for it, or pauses /
+  /// resumes it when it's already on that note.
+  void studyNote(String id) {
+    if (timerNote == id) {
+      studyTimerRunning ? pauseStudyTimer() : startStudyTimer();
+      return;
+    }
+    if (studyTimerRunning || studyTimerSeconds > 0) return; // busy with something else
+    timerHabit = 'Study';
+    timerNote = id;
+    startStudyTimer();
+  }
+
   /// Habits the timer can time: active habits measured in minutes, Study first.
   List<String> get timerHabits {
     final names = [
@@ -134,6 +156,7 @@ class AppState extends ChangeNotifier {
     _studyBase = 0;
     _studyRunningSince = null;
     _studySessionStart = null;
+    timerNote = null;
     _persistStudyTimer();
     notifyListeners();
   }
@@ -152,6 +175,7 @@ class AppState extends ChangeNotifier {
     final empty = studyTimerSeconds == 0 && !studyTimerRunning && timerHabit == 'Study';
     store.saveStudyTimer(empty && !force ? null : {
       'habit': timerHabit,
+      if (timerNote != null) 'note': timerNote,
       'seconds': studyTimerRunning ? _studyElapsed() : studyTimerSeconds,
       'running': studyTimerRunning,
       'start': (_studySessionStart ?? DateTime.now().toUtc()).toIso8601String(),
@@ -173,6 +197,7 @@ class AppState extends ChangeNotifier {
     final t = await store.loadStudyTimer();
     if (t == null) return;
     timerHabit = t['habit'] as String? ?? 'Study';
+    timerNote = t['note'] as String?;
     studyTimerSeconds = (t['seconds'] as num?)?.toInt() ?? 0;
     _studySessionStart = DateTime.tryParse(t['start'] as String? ?? '');
     studyTimerCountdown = t['countdown'] as bool? ?? studyTimerCountdown;
@@ -217,8 +242,11 @@ class AppState extends ChangeNotifier {
     final start = _studySessionStart ?? DateTime.now().toUtc();
     studyTimerSeconds = 0;
     _studySessionStart = null;
+    final note = timerNote;
+    timerNote = null;
     if (mins > 0) {
-      studySessions.add(StudySession(start: start, minutes: mins, habit: timerHabit == 'Study' ? null : timerHabit));
+      studySessions.add(StudySession(start: start, minutes: mins,
+          habit: timerHabit == 'Study' ? null : timerHabit, note: note));
       studySessions.sort((a, b) => b.start.compareTo(a.start));
       await store.saveStudySessions(studySessions);
       await _addTimedMinutesToHabit(timerHabit, mins);

@@ -1,5 +1,8 @@
 class StudySession {
-  StudySession({required this.start, required this.minutes, this.habit});
+  StudySession({required this.start, required this.minutes, this.habit, this.note});
+
+  /// The note the timer was started from, if any (its id).
+  final String? note;
 
   final DateTime start; // UTC
   final int minutes;
@@ -15,12 +18,14 @@ class StudySession {
         'start': start.toIso8601String(),
         'minutes': minutes,
         if (habit != null) 'habit': habit,
+        if (note != null) 'note': note,
       };
 
   factory StudySession.fromJson(Map<String, dynamic> j) => StudySession(
         start: DateTime.parse(j['start'] as String),
         minutes: (j['minutes'] as num).toInt(),
         habit: j['habit'] as String?,
+        note: j['note'] as String?,
       );
 }
 
