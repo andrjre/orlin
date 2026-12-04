@@ -42,9 +42,9 @@ const _cols = [
   _Col('DATE PUT UP', width: 112),
   _Col('DATE SOLD', width: 104),
   _Col('UPTIME', width: 80, right: true),
-  _Col('BOUGHT', width: 86, right: true),
-  _Col('SOLD', width: 86, right: true),
-  _Col('PROFIT', width: 90, right: true),
+  _Col('BOUGHT', width: 96, right: true),
+  _Col('SOLD', width: 100, right: true),
+  _Col('PROFIT', width: 100, right: true),
   _Col('PLATFORM', width: 98),
   _Col('MARGIN', width: 84, right: true),
 ];
@@ -364,6 +364,9 @@ class _TrackerTableState extends State<TrackerTable> {
     final sold = rows.fold(0.0, (a, r) => a + (r.price ?? 0));
     final profit = rows.where((r) => r.price != null).fold(0.0, (a, r) => a + (r.profit ?? 0));
     const bold = TextStyle(fontSize: 13, fontWeight: FontWeight.w700);
+    // Totals stay on one line; a long one shrinks a little rather than wrap.
+    Widget one(String t, TextStyle st) => FittedBox(
+        fit: BoxFit.scaleDown, child: Text(t, style: st, maxLines: 1, softWrap: false));
     return _line(
       height: 36,
       color: Palette.panelHi,
@@ -375,11 +378,11 @@ class _TrackerTableState extends State<TrackerTable> {
         const SizedBox.shrink(),
         const SizedBox.shrink(),
         const SizedBox.shrink(),
-        Text(money(bought), style: bold),
-        Text(money(sold), style: bold),
-        Text(money(profit), style: bold.copyWith(color: profit < 0 ? Palette.warn : Palette.bright)),
+        one(money(bought), bold),
+        one(money(sold), bold),
+        one(money(profit), bold.copyWith(color: profit < 0 ? Palette.warn : Palette.bright)),
         const SizedBox.shrink(),
-        Text(sold > 0 ? '${(profit / sold * 100).round()}%' : '', style: bold),
+        one(sold > 0 ? '${(profit / sold * 100).round()}%' : '', bold),
       ],
     );
   }
