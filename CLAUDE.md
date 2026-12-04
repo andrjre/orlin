@@ -403,7 +403,7 @@ Known loose ends:
     archives (no pictures) in Orlin backup/daily.
   - Cmd+P searches inside notes too (one row per matching line, "IN NOTES"); opening a hit opens the find bar on
     that match (`AppState.requestOpenNote(id, find:, index:)`).
-  - Week review: "Week" by the date on Today (`ui/week_review.dart`): habits table Mon-Sun, study per day and per
+  - Week review: the stats icon on Today's THIS WEEK panel (`ui/week_review.dart`): habits table Mon-Sun, study per day and per
     note, cards reviewed, workouts, food averages, money in; this week so far against the same days last week.
   - Exams (`core/exams.dart`, data/exams.json): name, date, deck; `examPlan` spreads new cards over the days left
     minus 3 review days; EXAMS list in the Cards sidebar (`ui/exams_ui.dart`), a Focus line on Today within 21 days,

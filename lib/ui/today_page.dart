@@ -119,13 +119,6 @@ class _TodayPageState extends State<TodayPage> {
                                   ? () => setState(() => _viewDate = _viewDate.add(const Duration(days: 1)))
                                   : null,
                             ),
-                            const SizedBox(width: 14),
-                            TextButton.icon(
-                              onPressed: () => setState(() => _week = true),
-                              icon: const Icon(Icons.view_week_outlined, size: 16),
-                              label: const Text('Week'),
-                              style: TextButton.styleFrom(foregroundColor: Palette.muted),
-                            ),
                           ],
                         ),
                         Row(
@@ -372,7 +365,7 @@ class _TodayPageState extends State<TodayPage> {
               _TaskArchive(state: s),
               if (!wide) ...[
                 const SizedBox(height: 28),
-                _WeekStrip(state: s, viewDate: _viewDate),
+                _WeekStrip(state: s, viewDate: _viewDate, onStats: () => setState(() => _week = true)),
                 const SizedBox(height: 20),
                 _EventsCard(state: s),
                 const SizedBox(height: 20),
@@ -394,7 +387,7 @@ class _TodayPageState extends State<TodayPage> {
             children: [
               _StudyTimerCard(state: s),
               const SizedBox(height: 20),
-              _WeekStrip(state: s, viewDate: _viewDate),
+              _WeekStrip(state: s, viewDate: _viewDate, onStats: () => setState(() => _week = true)),
               const SizedBox(height: 20),
               _EventsCard(state: s),
               const SizedBox(height: 20),
@@ -1285,10 +1278,12 @@ class _TaskArchive extends StatelessWidget {
 // ------------------------------------------------------------------ right column
 
 class _WeekStrip extends StatelessWidget {
-  const _WeekStrip({required this.state, required this.viewDate});
+  const _WeekStrip({required this.state, required this.viewDate, this.onStats});
 
   final AppState state;
   final DateTime viewDate;
+  /// Opens the week review.
+  final VoidCallback? onStats;
 
   @override
   Widget build(BuildContext context) {
@@ -1297,7 +1292,19 @@ class _WeekStrip extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionTitle('This week'),
+          SectionTitle('This week',
+              trailing: onStats == null
+                  ? null
+                  : MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: onStats,
+                        child: const Tooltip(
+                          message: 'Week stats',
+                          child: Icon(Icons.bar_chart, size: 18, color: Palette.muted),
+                        ),
+                      ),
+                    )),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
