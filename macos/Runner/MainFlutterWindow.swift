@@ -20,6 +20,11 @@ class MainFlutterWindow: NSWindow {
     // Small enough that half (or a third) of the screen always fits.
     self.contentMinSize = NSSize(width: 420, height: 320)
     self.minSize = NSSize(width: 420, height: 320)
+    // Title bar in the app's own near-black (Palette.bg), no title text.
+    self.appearance = NSAppearance(named: .darkAqua)
+    self.titlebarAppearsTransparent = true
+    self.titleVisibility = .hidden
+    self.backgroundColor = NSColor(srgbRed: 0x0A / 255.0, green: 0x0B / 255.0, blue: 0x0D / 255.0, alpha: 1)
 
     NotificationCenter.default.addObserver(
       self, selector: #selector(windowMoved(_:)),
