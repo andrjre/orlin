@@ -1,11 +1,12 @@
 # Orlin
 
-Andre's personal productivity app: a Flutter desktop app (macOS) with tabs for Today, Habits, Exercise, Liyals, and more to come.
-Repo: `andrjre/orlin` (private). The old planning repo `andrjre/orlin-planning` is superseded.
+Andre's personal productivity app: a Flutter macOS app (Today, Habits, Food, Exercise, Notes, Cards, Calendar,
+Finances, Settings) plus a phone web page served by a Raspberry Pi. Andre uses Orlin only (no Habit app now).
+Repo: `andrjre/orlin` (private), branch `updates-2026-11-25`. The old planning repo `andrjre/orlin-planning` is superseded.
 
-This file is a handover. Everything up to 14 Nov 2026 was written in a cloud chat session that could not
-run Flutter: the code was analysed against the Flutter sources and the pure-Dart core was run against
-Andre's real data, but the author never saw the app on screen. Andre ran it and reported back.
+Before saying something is done: `flutter analyze lib`, `flutter test` (core_test.dart, app_state_test.dart), look at
+it on screen (render it in a widget test against a scratch copy of the data, or the phone page in a browser), then
+`flutter build macos --release`. Andre reopens the built app himself.
 
 ## Run
 
@@ -39,14 +40,16 @@ After changing anything under `macos/`, do a full rebuild (`flutter clean && flu
       listing.dart       Vinted listing text from Andre's fixed template
       liyals_files.dart  photo-folder pipeline (toEdit / edited / listed)
       tracker.dart       read-only reader for liyals Tracker.xlsm, incl. in-cell pictures
-      rarity.dart        UNUSED, delete it
+      flags.dart         note flags (inline ⚑ and placed PlacedFlag), card templates
+      exams.dart         exams and their study plan
+      patch.dart         applies the Pi's record-level patches (data/inbox)
+      natural_sort.dart  "21" after "3"
     lib/ui/        pages; charts are custom-painted (charts.dart)
     lib/app_state.dart   one ChangeNotifier holding everything
     lib/main.dart        welcome overlay + navigation shell
 
 Rules that have held so far:
-- No pub dependencies beyond the Flutter SDK. Add one only when there is no reasonable alternative
-  (the phone app will need `path_provider` at least).
+- No pub dependencies beyond the Flutter SDK. Add one only when there is no reasonable alternative.
 - No database. Plain JSON in `data/`.
 - State is a plain `ChangeNotifier` (wrappable in Riverpod later).
 - Theme is neutral: near-black with one slate accent (`Palette` in `ui/theme.dart`). Andre rejected
@@ -94,64 +97,18 @@ Andre resells clothing on Vinted as "liyals". His account must not get banned.
   identical output. Andre does not want the template wording changed.
 - Photo editing lives in the separate Python app `liyals/liyals-app` ("liyals studio"); the app just opens it.
 
-## Verified vs not
-
-Verified by running:
-- Core import, stats and gym parsing against the real export (20 habits, about 3,540 entries).
-- Tracker reader and picture lookup against the live tracker (51 rows, each mapped to the right image).
-- Folder pipeline (auto-move, no overwrite, redo list) against test folders.
-- Listing builder output matches the Python version.
-
-Seen working on screen by Andre (13 Nov): Today, Habits, an earlier Exercise and an earlier Liyals tab.
-
-Never seen on screen by anyone yet (written 14 Nov):
-- Welcome screen (`ui/welcome.dart`) and the Orlin rename.
-- Exercise tab rewrite and the prefilled Log session dialog.
-- Liyals: Tracker table (`ui/tracker_table.dart`, thumbnails via `dart:ui` codec, hover preview),
-  Pipeline lanes, Sales tables, Listing page.
-- Tracker auto-refresh timer.
-
-So the first job is: run it, click through every tab, fix what is broken or ugly.
-
-Known loose ends:
-- Analysis was done against Flutter 3.50 sources. Check `flutter --version` and fix deprecations for
-  the installed version (`DropdownButtonFormField.value` is one).
-- macOS may prompt for access to Affinity's iCloud folder; if refused, auto-detection only sees `liyals/ready`.
-- No tests yet. `lib/core` is pure Dart and easy to unit test; start there.
-
-## Next, in the order agreed
-
-0. Finish fixing the unverified screens above (current work).
-
-1. **Notes tab** — markdown files stored in `data/notes/`. Each note is a `.md` file.
-   Keyword system: highlight a word in a note → it goes into a keyword inbox. Add a definition to
-   a keyword → it becomes a flashcard entry stored as plain text/JSON.
-
-2. **Calendar tab** — read-only view of Andre's Google Calendar, fed from his private iCal (.ics) feed URL.
-   No OAuth. Poll the URL periodically and cache locally.
-
-3. **iPhone app and sync** — Today, Habits, Exercise tabs on iPhone. Liyals stays desktop-only.
-   Andre uses a free Apple developer account and reinstalls weekly; no data must ever be lost.
-   Reinstall over the existing app (same bundle id) so its data survives; never ask him to delete the app.
-   Sync: Mac always holds the full copy; merges never lose an entry from either side; must work without
-   a paid Apple developer account.
-
-4. **Flashcards** (after the phone app works) — spaced repetition on desktop and phone.
-   Import from Andre's Anki decks including review history. Keyword definitions from Notes feed in.
-
-5. **Calories** (after Flashcards) — food log on the phone with Open Food Facts (no API key; send an
-   identifying User-Agent; searches limited to 10/min per IP). Barcode scan, saved custom foods for
-   home cooking, daily total feeds the existing "Calories" habit.
-
 ## Web / phone version (Raspberry Pi)
 
-`web/index.html` (one file) is served by `sync/pi_server.py` on `raspberrypi.local:8080`.
-- Data: Mac -> Pi every 30s (`sync/mac_to_pi.sh`, launchd). Pi -> Mac: the server rsyncs each file it
-  writes back to the Mac (needs the Mac in the Pi's `~/.ssh/known_hosts`; that entry was missing until 27 Nov).
-- Deploy: back up the Pi copies, `scp web/index.html andrjre@raspberrypi.local:orlin/web/` and
-  `scp sync/pi_server.py andrjre@raspberrypi.local:orlin/sync/`, then restart. The server is not under
-  systemd; restart with `pkill -f 'pi_server.py$'` (a plain `pkill -f "python3 sync/pi_server.py"` kills
-  your own ssh command) and `cd ~/orlin && setsid nohup python3 sync/pi_server.py > /tmp/orlin-server.log 2>&1 < /dev/null &`.
+`web/index.html` (one file) is served by `sync/pi_server.py`: http://raspberrypi.local:8080 and
+https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
+- Server: systemd unit `orlin` (copy in sync/orlin.service; Restart=always, log ~/orlin/server.log).
+  Deploy: back up the Pi copies, scp web/index.html and sync/pi_server.py, then `sudo systemctl restart orlin`.
+- Data: Mac -> Pi every 30s (`sync/mac_to_pi.sh`, launchd; skips data/inbox). Pi -> Mac: notes and images are
+  rsynced as files; top-level JSON data files are NOT copied over: each write leaves a record-level patch in
+  data/inbox that the Pi delivers to the Mac and deletes once delivered; the Mac app applies patches on start and
+  every 5 s (`AppState._applyInbox`, `core/patch.dart`; names applied are remembered in
+  data/cache/inbox_applied.txt so a repeat can't undo later changes). Keep `_diff` in pi_server.py and
+  `applyPatchOps` in step. A JSON file the Pi writes needs a loader in `_reloadOtherFiles` to show on the Mac.
 - The repo copies were behind the Pi until 27 Nov (the Pi had calories, the repo had the study timer);
   they were merged. Keep the repo as the source and deploy from it.
 - Notes on the web: list by folder, search, full-screen reader rendered like the app, edit as markdown,
@@ -248,8 +205,8 @@ Known loose ends:
 - Sync safety (2 Dec): Pi -> Mac pushes use --update and a failed push is kept in ~/orlin/sync/pending.json and
   retried every 30 s (`/api/pending` lists it). `mac_to_pi.sh` first pulls the pending files (so its --delete
   can't remove a phone note or photo made while the Mac slept), then pushes. /api/sync (phone Reload and its
-  5-minute pull) uses --update, so it no longer overwrites newer phone changes. Remaining gap: if the Mac app
-  saves the same file before a pending phone change arrives, the Mac's newer copy wins.
+  5-minute pull) uses --update, so it no longer overwrites newer phone changes. (4 Dec: JSON data files now go
+  Pi -> Mac as record-level patches instead, see above, which closed the gap where a Mac save beat a phone change.)
 - Backups (2 Dec): `sync/backup.sh`, daily 21:00 via ~/Library/LaunchAgents/com.andrjre.orlin.backup.plist
   (copy in sync/). Dated snapshots of data/ (no cache) in ~/Documents/orlin-backups/ and on the Pi in
   ~/orlin-backups/, hard-linked between days, last 30 kept. Log: /tmp/orlin-backup.log.
