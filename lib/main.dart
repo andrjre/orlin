@@ -287,10 +287,10 @@ class _ShellState extends State<Shell> {
       final kb = HardwareKeyboard.instance;
       if (!kb.isMetaPressed || kb.isShiftPressed || kb.isAltPressed || kb.isControlPressed) return false;
       if (!mounted || ModalRoute.of(context)?.isCurrent == false) return false;
-      showNoteSwitcher(context, widget.state).then((n) {
-        if (n == null || !mounted) return;
+      showNoteSwitcher(context, widget.state).then((p) {
+        if (p == null || !mounted) return;
         setState(() => index = 4);
-        widget.state.requestOpenNote(n.id);
+        widget.state.requestOpenNote(p.note.id, find: p.find, index: p.index);
       });
       return true;
     }

@@ -2028,12 +2028,27 @@ end try''';
     final req = s.openNoteRequest;
     if (req != null) {
       s.openNoteRequest = null;
+      final find = s.openNoteFind, at = s.openNoteFindIndex;
+      s.openNoteFind = null;
       final n = s.notes.where((x) => x.id == req).firstOrNull;
       if (n != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           setState(() => _tab = 0);
           _select(n);
+          if (find != null) {
+            // Open the find bar on that text and show the match picked.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              _findCtrl.text = find;
+              _openFind();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted || _matches.isEmpty) return;
+                setState(() => _matchIdx = at.clamp(0, _matches.length - 1));
+                _bodyEditorKey.currentState?.showFinds(_matches, _matchIdx);
+              });
+            });
+          }
         });
       }
     }

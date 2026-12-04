@@ -2108,8 +2108,13 @@ class AppState extends ChangeNotifier {
 
   /// A note to open on the Notes page (⌘P from anywhere); the page clears it.
   String? openNoteRequest;
-  void requestOpenNote(String id) {
+  /// With it: text to find in that note, and which match to show.
+  String? openNoteFind;
+  int openNoteFindIndex = 0;
+  void requestOpenNote(String id, {String? find, int index = 0}) {
     openNoteRequest = id;
+    openNoteFind = find;
+    openNoteFindIndex = index;
     notifyListeners();
   }
 
