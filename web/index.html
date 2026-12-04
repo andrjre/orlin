@@ -5458,6 +5458,7 @@ function closeFoodModal() {
 }
 
 function foodTab(tab) {
+  if (tab !== 'barcode') stopBarcodeStream(); // camera off when leaving the Barcode tab
   document.getElementById('ftab-search').classList.toggle('active', tab === 'search');
   document.getElementById('ftab-barcode').classList.toggle('active', tab === 'barcode');
   document.getElementById('ftab-manual').classList.toggle('active', tab === 'manual');
@@ -5483,9 +5484,10 @@ function foodTab(tab) {
     document.getElementById('food-search-input').addEventListener('input', onFoodSearch);
     renderUsual();
   } else {
-    const hasDetector = typeof BarcodeDetector !== 'undefined';
+    // Live camera needs https (Safari only gives the camera to secure pages).
+    const hasDetector = !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
     document.getElementById('food-tab-body').innerHTML = `<div class="barcode-wrap">
-  <p class="barcode-hint">Take a photo of the barcode, close up and flat. Or type the number printed under it.</p>
+  ${hasDetector ? '' : '<p class="barcode-hint">Take a photo of the barcode, close up and flat. Or type the number printed under it.</p>'}
   ${hasDetector ? '<div id="barcode-video-wrap"><video id="barcode-video" autoplay muted playsinline></video><div id="barcode-crosshair"></div></div>' : ''}
   <input id="barcode-num-input" type="number" inputmode="numeric" placeholder="Barcode number…" onkeydown="if(event.key===\'Enter\')lookupBarcode()">
   <div>
@@ -5496,6 +5498,7 @@ function foodTab(tab) {
   <div id="barcode-status"></div>
   <div id="food-selected-panel"></div>
 </div>`;
+    if (hasDetector) startBarcodeCamera();
   }
 }
 
@@ -5799,6 +5802,8 @@ async function startBarcodeCamera() {
         formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']
       });
       _scanLoop(video);
+    } else {
+      _zxLoop(video, await loadZxing()); // Safari: no BarcodeDetector, read frames with ZXing
     }
   } catch(e) {
     _barcodeStatus('Camera unavailable — type the number instead', 'var(--warn)');
@@ -5821,6 +5826,40 @@ async function _scanLoop(video) {
     } catch(_) {}
   }
   if (_barcodeStream) requestAnimationFrame(() => _scanLoop(video));
+}
+
+// Reads the middle of the camera picture a few times a second with ZXing.
+function _zxLoop(video, Z) {
+  const hints = new Map();
+  hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8,
+    Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.CODE_128]);
+  const reader = new Z.MultiFormatReader();
+  reader.setHints(hints);
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const tick = async () => {
+    if (!_barcodeStream) return;
+    const W = video.videoWidth, H = video.videoHeight;
+    if (W && H) {
+      // A band across the middle, where the crosshair is.
+      const bw = Math.round(W * 0.9), bh = Math.round(H * 0.5);
+      c.width = Math.min(bw, 1000); c.height = Math.round(bh * c.width / bw);
+      ctx.drawImage(video, (W - bw) / 2, (H - bh) / 2, bw, bh, 0, 0, c.width, c.height);
+      try {
+        const src = new Z.HTMLCanvasElementLuminanceSource(c);
+        const code = reader.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(src)), hints).getText();
+        if (code) {
+          stopBarcodeStream();
+          const inp = document.getElementById('barcode-num-input');
+          if (inp) inp.value = code;
+          await lookupBarcode();
+          return;
+        }
+      } catch (_) {}
+    }
+    setTimeout(tick, 250);
+  };
+  tick();
 }
 
 function stopBarcodeStream() {
