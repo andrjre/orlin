@@ -1,6 +1,7 @@
 import 'package:orlin/core/natural_sort.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orlin/core/calories.dart';
+import 'package:orlin/core/exams.dart';
 import 'package:orlin/core/flags.dart';
 import 'package:orlin/core/gym.dart';
 import 'package:orlin/core/habit_import.dart';
@@ -272,5 +273,16 @@ void main() {
     expect(e.text.substring(e.cursor), '?');
     expect(cardTemplate(FlagType.key).text, '');
     expect(plainLine('- **Basic** <kw>file</kw> system'), 'Basic file system');
+  });
+
+  test('exam plan spreads new cards over the days before the review days', () {
+    final p = examPlan(daysLeft: 13, cards: 40, newLeft: 30, due: 2);
+    expect(p.newPerDay, 3); // 30 over 10 days
+    expect(p.behind, isFalse);
+    expect(examPlan(daysLeft: 2, cards: 10, newLeft: 4, due: 0).behind, isTrue);
+    expect(examPlan(daysLeft: 6, cards: 200, newLeft: 90, due: 0).behind, isTrue); // 30 a day
+    expect(examPlan(daysLeft: 1, cards: 10, newLeft: 0, due: 3).behind, isFalse);
+    final e = Exam.fromJson(Exam(id: 'x', name: 'OS', date: '2027-01-12', deck: 'Operating Systems').toJson());
+    expect((e.name, e.date, e.deck), ('OS', '2027-01-12', 'Operating Systems'));
   });
 }

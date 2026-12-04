@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../core/flashcard.dart';
+import 'exams_ui.dart';
 import 'theme.dart';
 
 class FlashcardsPage extends StatefulWidget {
@@ -125,6 +126,8 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
               _SideAction(icon: Icons.file_upload_outlined, label: 'Import Anki', onTap: _importAnki),
             ]),
           ),
+          const Divider(height: 1, color: Palette.line),
+          ExamList(state: s, deck: _filterDeck),
           const Divider(height: 1, color: Palette.line),
           // ── deck list ─────────────────────────────────────────────
           Padding(

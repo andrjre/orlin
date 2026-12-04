@@ -9,6 +9,7 @@ import 'package:flutter/painting.dart' show Color;
 import 'core/calendar.dart';
 import 'core/calories.dart';
 import 'core/finance.dart';
+import 'core/exams.dart';
 import 'core/flags.dart';
 import 'core/flashcard.dart';
 import 'core/goals.dart';
@@ -644,6 +645,8 @@ class AppState extends ChangeNotifier {
   List<Goal> goals = [];
   /// Flags dropped on notes (data/note_flags.json).
   List<PlacedFlag> noteFlags = [];
+  /// Exams with the deck that covers each (data/exams.json).
+  List<Exam> exams = [];
 
   static const int newCardDailyLimit = 20;
 
@@ -692,6 +695,7 @@ class AppState extends ChangeNotifier {
       waterLog = await store.loadWater();
       goals = await store.loadGoals();
       noteFlags = await store.loadNoteFlags();
+      exams = await store.loadExams();
       appEntries = (await store.loadReselling()).map(TrackerRow.fromJson).toList();
       if (habits.isEmpty) await importLatest();
       await _syncDeadlineEventTitles();
@@ -886,6 +890,7 @@ class AppState extends ChangeNotifier {
       waterLog = await store.loadWater();
       goals = await store.loadGoals();
       noteFlags = await store.loadNoteFlags();
+      exams = await store.loadExams();
       await _syncCaloriesHabit();
       await _syncStudyHabit();
       await _syncWorkoutHabit(todayKey, clear: false);
@@ -1935,6 +1940,50 @@ class AppState extends ChangeNotifier {
       f = i < 0 ? '' : f.substring(0, i);
     }
     return '';
+  }
+
+  // ── exams ──
+  /// Exams from today on, soonest first.
+  List<Exam> get upcomingExams => [for (final e in exams) if (e.date.compareTo(todayKey) >= 0) e]
+    ..sort((a, b) => a.date.compareTo(b.date));
+
+  ExamPlan planFor(Exam e) {
+    final inDeck = ankiCards.where((c) => !c.suspended && e.deck.isNotEmpty &&
+        (c.deck == e.deck || c.deck.startsWith('${e.deck}::')));
+    return examPlan(
+      daysLeft: parseYmd(e.date).difference(today).inDays,
+      cards: inDeck.length,
+      newLeft: inDeck.where((c) => c.isNew).length,
+      due: inDeck.where((c) => !c.isNew && c.isDue).length,
+      dailyLimit: newCardDailyLimit,
+    );
+  }
+
+  /// Adds or updates an exam; its deadline shows on the calendar.
+  Future<void> saveExam(Exam e) async {
+    final d = parseYmd(e.date);
+    final evId = e.eventId ?? 'ex_${e.id}';
+    final ev = localEvents.where((x) => x.id == evId).firstOrNull;
+    if (ev == null) {
+      await createLocalEvent(LocalEvent(
+          id: evId, title: 'Exam: ${e.name}', start: DateTime(d.year, d.month, d.day), isDeadline: true));
+    } else {
+      ev.title = 'Exam: ${e.name}';
+      ev.start = DateTime(d.year, d.month, d.day);
+      await store.saveLocalEvents(localEvents);
+    }
+    e.eventId = evId;
+    exams.removeWhere((x) => x.id == e.id);
+    exams.add(e);
+    await store.saveExams(exams);
+    notifyListeners();
+  }
+
+  Future<void> deleteExam(Exam e) async {
+    exams.removeWhere((x) => x.id == e.id);
+    await store.saveExams(exams);
+    if (e.eventId != null) await deleteLocalEvent(e.eventId!);
+    notifyListeners();
   }
 
   /// Cards due now (reviews and learning, not new) in [deck] and its subdecks.

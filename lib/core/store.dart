@@ -5,6 +5,7 @@ import 'dart:io';
 import 'calories.dart';
 import 'finance.dart';
 import 'flashcard.dart';
+import 'exams.dart';
 import 'flags.dart';
 import 'goals.dart';
 import 'gym.dart';
@@ -396,6 +397,16 @@ class DataStore {
 
   Future<void> saveGoals(List<Goal> goals) =>
       _write(_goals, [for (final g in goals) g.toJson()]);
+
+  File get _exams => File('$root/data/exams.json');
+
+  Future<List<Exam>> loadExams() async {
+    if (!await _exams.exists()) return [];
+    final list = jsonDecode(await _exams.readAsString()) as List;
+    return [for (final j in list) Exam.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveExams(List<Exam> exams) => _write(_exams, [for (final e in exams) e.toJson()]);
 
   File get _noteFlags => File('$root/data/note_flags.json');
 

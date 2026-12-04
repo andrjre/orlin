@@ -16,6 +16,7 @@ import '../core/tasks.dart';
 import 'habits_page.dart' show showEditHabitDialog;
 import 'event_links.dart';
 import 'week_review.dart';
+import 'exams_ui.dart';
 import 'theme.dart';
 
 const _gold = Palette.bright;
@@ -2432,6 +2433,18 @@ class _FocusPanel extends StatelessWidget {
         text: '${overdueTasks.length} overdue tasks',
         priority: 20,
         tier: 4,
+      ));
+    }
+
+    // Exams in the next 3 weeks: days left and the cards to learn a day.
+    for (final e in s.upcomingExams) {
+      final p = s.planFor(e);
+      if (p.daysLeft > 21) break;
+      items.add(_FocusData(
+        icon: Icons.school_outlined,
+        text: '${e.name} exam ${examWhen(p.daysLeft)}${e.deck.isEmpty ? '' : ' · ${examAdvice(p)}'}',
+        priority: p.behind ? 19 : (p.daysLeft <= 7 ? 16 : 11),
+        tier: p.behind ? 4 : (p.daysLeft <= 7 ? 3 : 2),
       ));
     }
 
