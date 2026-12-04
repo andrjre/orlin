@@ -2011,6 +2011,24 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Keyword words (lower case) that are not linked in note [n].
+  Set<String> unlinkedWords(Note n) {
+    final pre = '${n.id}|';
+    return {for (final k in settings.kwUnlinked) if (k.startsWith(pre)) k.substring(pre.length)};
+  }
+
+  /// Stops (or restarts) [word] showing as a keyword in note [n].
+  Future<void> setKeywordLinked(Note n, String word, bool linked) async {
+    final key = '${n.id}|${word.trim().toLowerCase()}';
+    if (linked) {
+      settings.kwUnlinked.remove(key);
+    } else {
+      settings.kwUnlinked.add(key);
+    }
+    notifyListeners();
+    await store.saveSettings(settings);
+  }
+
   bool isNotePinned(Note n) => settings.pinnedNotes.contains(n.id);
 
   Future<void> toggleNotePin(Note n) async {

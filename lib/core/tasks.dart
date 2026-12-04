@@ -101,6 +101,7 @@ class Settings {
     Set<String>? relistSeen,
     Set<String>? taskTags,
     Set<String>? deletedTaskIds,
+    Set<String>? kwUnlinked,
     this.cursorGlow = true,
     this.cexHourlyRate = 0.0,
     List<CalendarFeed>? calendars,
@@ -117,6 +118,7 @@ class Settings {
         relistSeen = relistSeen ?? {},
         taskTags = taskTags ?? {},
         deletedTaskIds = deletedTaskIds ?? {},
+        kwUnlinked = kwUnlinked ?? {},
         calendars = calendars ?? [],
         extraFolders = extraFolders ?? [];
 
@@ -131,6 +133,8 @@ class Settings {
   final Set<String> taskTags;
   /// IDs of tasks deleted on this device; prevents Pi sync from re-adding them.
   final Set<String> deletedTaskIds;
+  /// "noteId|word" (word lower case): a keyword word not linked in that note.
+  final Set<String> kwUnlinked;
   bool cursorGlow;
   double cexHourlyRate; // 0 = not set
   List<CalendarFeed> calendars;
@@ -153,6 +157,7 @@ class Settings {
         'relistSeen': relistSeen.toList()..sort(),
         if (taskTags.isNotEmpty) 'taskTags': taskTags.toList()..sort(),
         if (deletedTaskIds.isNotEmpty) 'deletedTaskIds': deletedTaskIds.toList()..sort(),
+        if (kwUnlinked.isNotEmpty) 'kwUnlinked': kwUnlinked.toList()..sort(),
         'cursorGlow': cursorGlow,
         if (cexHourlyRate > 0) 'cexHourlyRate': cexHourlyRate,
         'calendars': [for (final c in calendars) c.toJson()],
@@ -183,6 +188,7 @@ class Settings {
       relistSeen: {for (final s in (j['relistSeen'] as List? ?? const [])) s as String},
       taskTags: {for (final s in (j['taskTags'] as List? ?? const [])) s as String},
       deletedTaskIds: {for (final s in (j['deletedTaskIds'] as List? ?? const [])) s as String},
+      kwUnlinked: {for (final s in (j['kwUnlinked'] as List? ?? const [])) s as String},
       cursorGlow: (j['cursorGlow'] as bool?) ?? true,
       cexHourlyRate: (j['cexHourlyRate'] as num?)?.toDouble() ?? 0.0,
       calendars: calendars,

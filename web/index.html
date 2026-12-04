@@ -3605,9 +3605,11 @@ function toggleTableTick(lineNo, col) {
   _saveBody(lines.join('\n'));
 }
 
-function showKeyword(word) {
+function showKeyword(word, auto) {
   const d = (noteKeywords || {})[word.toLowerCase()];
-  _showNotePop(`<b>${esc(word)}</b><br>${d ? esc(d) : '<span style="color:var(--muted)">No definition yet.</span>'}`);
+  const unlink = auto && noteCur && noteCur.id && !noteEditing
+    ? `<div style="margin-top:8px"><button class="btn" style="padding:4px 10px;font-size:12px" onclick="event.stopPropagation();unlinkKeyword(${esc(JSON.stringify(word))})">Unlink here</button></div>` : '';
+  _showNotePop(`<b>${esc(word)}</b><br>${d ? esc(d) : '<span style="color:var(--muted)">No definition yet.</span>'}${unlink}`);
 }
 function showFlag(text) {
   _showNotePop(`<b>⚑ Flag</b><br>${esc(text || 'Flagged')}`);
@@ -3671,16 +3673,34 @@ function _plainKw(t) {
     _kwRe = words.length ? new RegExp('(?<![A-Za-z0-9])(?:' + words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![A-Za-z0-9])', 'gi') : null;
   }
   if (!_kwRe || !t) return esc(t);
+  const off = _kwUnlinkedHere();
   let out = '', at = 0, m;
   _kwRe.lastIndex = 0;
   while ((m = _kwRe.exec(t))) {
-    out += esc(t.slice(at, m.index)) + _kwHtml(m[0]);
+    if (off.has(m[0].toLowerCase())) continue;
+    out += esc(t.slice(at, m.index)) + _kwHtml(m[0], true);
     at = m.index + m[0].length;
   }
   return out + esc(t.slice(at));
 }
-function _kwHtml(w) {
-  return `<span class="kw" onclick="showKeyword(${esc(JSON.stringify(w))})">${esc(w)}</span>`;
+function _kwHtml(w, auto) {
+  return `<span class="kw" onclick="showKeyword(${esc(JSON.stringify(w))}, ${auto ? 'true' : 'false'})">${esc(w)}</span>`;
+}
+// Keyword words unlinked in the open note (settings.kwUnlinked: "noteId|word").
+function _kwUnlinkedHere() {
+  const id = noteCur && noteCur.id, out = new Set();
+  if (!id) return out;
+  for (const k of (settings.kwUnlinked || [])) if (k.startsWith(id + '|')) out.add(k.slice(id.length + 1));
+  return out;
+}
+async function unlinkKeyword(word) {
+  _hideNotePop();
+  const value = noteCur.id + '|' + word.toLowerCase();
+  try {
+    const r = await postJSON('/api/settings/list', { key: 'kwUnlinked', value, on: true });
+    if (r.settings) { settings = r.settings; X.settings = r.settings; }
+  } catch (e) { alert('Could not unlink: ' + e.message); return; }
+  drawNote();
 }
 
 function _splitRow(line) {

@@ -348,6 +348,10 @@ Known loose ends:
 - Keywords across notes (3 Dec): `KeywordHighlight` (notes_page.dart) draws every keyword word (whole words, any
   case, longest first) with the keyword look wherever it appears in any note, in the editor and preview, without
   changing the text. Phone: `_plainKw` in index.html, tap shows the definition; openNote waits for keywords.
+  Hovering a found word shows its definition (Mac). Right-click a found word > "Unlink “x” in this note" (Mac) or tap >
+  Unlink here (phone) stops it showing in that note only; right-click again offers Link. Stored as "noteId|word" in
+  settings.kwUnlinked (`KeywordHighlight.skip` for the open note; phone `_kwUnlinkedHere`). The note's own <kw> marks
+  are never unlinked this way. Folder counts in the notes sidebar include notes in subfolders.
 - Barcodes (3 Dec): `barcodeCandidates` also tries EAN-8 codes padded to 13 digits (0000001760224 -> 01760224) and
   the reverse. Not found on the Mac: opens Manual; what you type is saved as a custom food with that barcode
   (custom_foods.json now keeps p/c/f/servingName/code), and the next scan finds it first. Phone: same candidates;

@@ -54,6 +54,23 @@ class KeywordHighlight {
         : RegExp('(?<![A-Za-z0-9])(?:${ws.map(RegExp.escape).join('|')})(?![A-Za-z0-9])', caseSensitive: false);
   }
 
+  /// Words (lower case) unlinked in the open note: drawn as plain text there.
+  static Set<String> skip = const {};
+
+  /// The keyword word under [offset] in plain [text] (as written), or null.
+  /// [skipped] is true when that word is unlinked in the open note.
+  static ({String word, bool skipped})? wordAt(String text, int offset) {
+    final re = _re;
+    if (re == null) return null;
+    for (final m in re.allMatches(text)) {
+      if (offset >= m.start && offset < m.end) {
+        return (word: m[0]!, skipped: skip.contains(m[0]!.toLowerCase()));
+      }
+      if (m.start > offset) break;
+    }
+    return null;
+  }
+
   /// Adds [text] to [spans], with keyword words in [kw] style and the rest in [style].
   static void add(String text, TextStyle? style, TextStyle kw, List<InlineSpan> spans) {
     final re = _re;
@@ -63,6 +80,7 @@ class KeywordHighlight {
     }
     var at = 0;
     for (final m in re.allMatches(text)) {
+      if (skip.contains(m[0]!.toLowerCase())) continue;
       if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start), style: style));
       spans.add(TextSpan(text: m[0], style: kw));
       at = m.end;
@@ -92,6 +110,7 @@ class _NotesPageState extends State<NotesPage> {
   bool _preview = false;
   final _bodyEditorKey = GlobalKey<_NoteBodyEditorState>();
   final _activeFormats = ValueNotifier<Set<String>>({});
+  String _kwSig = '';
 
   // ── Cmd+F find in the open note ──
   bool _findOpen = false;
@@ -1641,7 +1660,8 @@ end try''';
         .toList()..sort(naturalCompare);
     for (final folder in children) {
       final name = folder.split('/').last;
-      final folderNotes = allNotes.where((n) => n.folder == folder).toList();
+      // Counts notes in subfolders too.
+      final folderNotes = allNotes.where((n) => n.folder == folder || n.folder.startsWith('$folder/')).toList();
       final expanded = _expandedFolders.contains(folder);
       out.add(_FolderRow(
         key: ValueKey('folder:$folder'),
@@ -1733,6 +1753,18 @@ end try''';
   Widget build(BuildContext context) {
     final s = widget.state;
     KeywordHighlight.update(s.keywords.map((k) => k.word));
+    final skip = _selected == null ? const <String>{} : s.unlinkedWords(_selected!);
+    final kwSig = '${KeywordHighlight._sig}#${(skip.toList()..sort()).join('|')}';
+    KeywordHighlight.skip = skip;
+    if (kwSig != _kwSig) {
+      final first = _kwSig.isEmpty;
+      _kwSig = kwSig;
+      if (!first) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _bodyEditorKey.currentState?.redraw();
+        });
+      }
+    }
     if (s.notesRev != _seenNotesRev) {
       _seenNotesRev = s.notesRev;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1942,7 +1974,11 @@ end try''';
                         onChanged: () { _scheduleSave(); setState(() {}); },
                         onKeyEvent: _handleKey,
                         onSelectionChanged: _updateActiveFormats,
-                        keywords: _selected != null ? widget.state.keywordsFor(_selected!) : const [],
+                        keywords: widget.state.keywords,
+                        onSetLinked: (word, linked) {
+                          final n = _selected;
+                          if (n != null) widget.state.setKeywordLinked(n, word, linked);
+                        },
                         notes: widget.state.notes,
                         onOpenNote: _select,
                       ),
@@ -3131,6 +3167,7 @@ class _NoteBodyEditor extends StatefulWidget {
     this.keywords = const [],
     this.notes = const [],
     this.onOpenNote,
+    this.onSetLinked,
   });
 
   final _MdController controller;
@@ -3142,6 +3179,8 @@ class _NoteBodyEditor extends StatefulWidget {
   final List<Keyword> keywords;
   final List<Note> notes;
   final void Function(Note)? onOpenNote;
+  /// Unlinks (false) or relinks (true) a keyword word in this note.
+  final void Function(String word, bool linked)? onSetLinked;
 
   @override
   State<_NoteBodyEditor> createState() => _NoteBodyEditorState();
@@ -3182,7 +3221,9 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     if (_lastKwWord == word && _kwOverlay != null) return;
     _lastKwWord = word;
     _kwOverlay?.remove();
-    final kw = widget.keywords.where((k) => k.word == word).firstOrNull;
+    final kw = widget.keywords.where((k) => k.word.toLowerCase() == word.toLowerCase())
+        .where((k) => k.isFlashcard).firstOrNull
+        ?? widget.keywords.where((k) => k.word.toLowerCase() == word.toLowerCase()).firstOrNull;
     // Keep tooltip on screen; clamp top so it doesn't go above the window.
     final screenH = WidgetsBinding.instance.renderViews.firstOrNull?.size.height ?? 1000;
     final rawTop = globalPos.dy - 44;
@@ -3354,8 +3395,16 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     if (flag != null) { _showFlagTooltip(flag.text, globalPos); return; }
 
     final word = _kwWordAt(_ctrls[ci].text, pos.offset);
-    if (word == null) { _hideKwTooltip(); return; }
-    _showKwTooltip(word, globalPos);
+    if (word != null) { _showKwTooltip(word, globalPos); return; }
+    final auto = KeywordHighlight.wordAt(_ctrls[ci].text, pos.offset);
+    if (auto == null || auto.skipped) { _hideKwTooltip(); return; }
+    _showKwTooltip(auto.word, globalPos);
+  }
+
+  void redraw() {
+    for (final c in _ctrls) {
+      c.redraw();
+    }
   }
 
   void _onExt() {
@@ -3988,6 +4037,7 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
       onExit:  (_) => _hideKwTooltip(),
       child: Listener(
       onPointerDown: (e) {
+        if (e.buttons == kSecondaryMouseButton) _hideKwTooltip();
         _dropWholeSelection();
         _boxDown = _boxHit(ci, e.position);
       },
@@ -4008,6 +4058,7 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
           _ => TextAlign.start,
         },
         spellCheckConfiguration: const SpellCheckConfiguration.disabled(),
+        contextMenuBuilder: (ctx, es) => _contextMenu(ci, ctx, es),
         style: const TextStyle(fontSize: 13, height: 1.6, color: Palette.text),
         decoration: const InputDecoration(
           hintText: '', border: InputBorder.none,
@@ -4018,6 +4069,31 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
       ),
     ),
   );
+
+  /// The usual text menu, plus Unlink / Link for a keyword word found by
+  /// KeywordHighlight (not a <kw> mark: those are the keyword's own place).
+  Widget _contextMenu(int ci, BuildContext ctx, EditableTextState es) {
+    final items = es.contextMenuButtonItems;
+    final sel = es.textEditingValue.selection;
+    final text = es.textEditingValue.text;
+    final hit = sel.isValid && widget.onSetLinked != null && _kwWordAt(text, sel.start) == null
+        ? KeywordHighlight.wordAt(text, sel.start)
+        : null;
+    if (hit != null) {
+      items.insert(0, ContextMenuButtonItem(
+        label: hit.skipped ? 'Link “${hit.word}” as keyword' : 'Unlink “${hit.word}” in this note',
+        onPressed: () {
+          ContextMenuController.removeAny();
+          _hideKwTooltip();
+          widget.onSetLinked!(hit.word, hit.skipped);
+        },
+      ));
+    }
+    return AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: es.contextMenuAnchors,
+      buttonItems: items,
+    );
+  }
 
   Widget _buildImg(_EdImage img, int line, double maxW) {
     final file = File('${widget.imagesRoot}/images/${img.fname}');
@@ -4622,6 +4698,9 @@ String _edBlocksToBody(List<_EdBlock> blocks) =>
 //   ``` block → monospace with panel bg
 
 class _MdController extends TextEditingController {
+  /// Redraws the text (keyword words changed) without changing it.
+  void redraw() => notifyListeners();
+
   static const _accent = Palette.accent;
   static const _muted  = Palette.muted;
   static const _text   = Palette.text;

@@ -1523,7 +1523,7 @@ class Handler(BaseHTTPRequestHandler):
             # Add or remove one value in a settings list (pinned notes,
             # archived habits). Archiving unpins, unarchiving pins, as on the Mac.
             key = body.get('key'); val = body.get('value'); on = bool(body.get('on'))
-            if key not in ('pinnedNotes', 'archived') or not isinstance(val, str) or not val:
+            if key not in ('pinnedNotes', 'archived', 'kwUnlinked') or not isinstance(val, str) or not val:
                 self._err(400, 'key and value required'); return
             try:
                 def fn(st):
