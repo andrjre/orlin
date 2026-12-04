@@ -356,3 +356,12 @@ Known loose ends:
   the reverse. Not found on the Mac: opens Manual; what you type is saved as a custom food with that barcode
   (custom_foods.json now keeps p/c/f/servingName/code), and the next scan finds it first. Phone: same candidates;
   not found opens the Manual tab (no barcode memory on the phone yet).
+- Placed flags (4 Dec): small flags dropped anywhere on a note, on a layer above the text (they can cover words).
+  Drag the flag button in the note toolbar onto the note, or click it / ⌘⇧L for one just right of the cursor. A new
+  flag opens a small dialog: type (keys 1-5: General, Why, Vs, Example, Key; the last type used is the default) and an
+  optional comment. Click a flag to edit, drag to move, right-click for type / Comment / Remove; hover shows the comment.
+  Stored in data/note_flags.json (`PlacedFlag`, `FlagType` in core/flags.dart), not in the note file, because the Mac
+  and the Pi rewrite the frontmatter. Position: x = fraction of the editor width, y = px from the top of the body, so
+  a flag stays on the page and doesn't follow text that moves. Editor only (not the preview, not the phone).
+  The FLAGS panel lists placed flags in their colour and old inline ⚑ flags as General (grey); the expand icon opens
+  `FlagsBoard`, a full-screen table with type filters and counts. Deleting a note deletes its flags.

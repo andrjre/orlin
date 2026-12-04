@@ -9,6 +9,7 @@ import 'package:flutter/painting.dart' show Color;
 import 'core/calendar.dart';
 import 'core/calories.dart';
 import 'core/finance.dart';
+import 'core/flags.dart';
 import 'core/flashcard.dart';
 import 'core/goals.dart';
 import 'core/gym.dart';
@@ -613,6 +614,8 @@ class AppState extends ChangeNotifier {
   // Water log: date string → ml logged
   Map<String, int> waterLog = {};
   List<Goal> goals = [];
+  /// Flags dropped on notes (data/note_flags.json).
+  List<PlacedFlag> noteFlags = [];
 
   static const int newCardDailyLimit = 20;
 
@@ -660,6 +663,7 @@ class AppState extends ChangeNotifier {
       reviewLog = await store.loadReviewLog();
       waterLog = await store.loadWater();
       goals = await store.loadGoals();
+      noteFlags = await store.loadNoteFlags();
       appEntries = (await store.loadReselling()).map(TrackerRow.fromJson).toList();
       if (habits.isEmpty) await importLatest();
       await _syncDeadlineEventTitles();
@@ -827,6 +831,7 @@ class AppState extends ChangeNotifier {
       reviewLog = await store.loadReviewLog();
       waterLog = await store.loadWater();
       goals = await store.loadGoals();
+      noteFlags = await store.loadNoteFlags();
       await _syncCaloriesHabit();
       await _syncStudyHabit();
       await _syncWorkoutHabit(todayKey, clear: false);
@@ -2011,6 +2016,33 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ── placed flags ──
+  List<PlacedFlag> flagsOn(String noteId) => [for (final f in noteFlags) if (f.noteId == noteId) f];
+
+  Future<PlacedFlag> addNoteFlag(String noteId, double x, double y, {FlagType type = FlagType.general}) async {
+    final f = PlacedFlag(
+        id: 'f${DateTime.now().microsecondsSinceEpoch}', noteId: noteId, x: x, y: y, type: type);
+    noteFlags.add(f);
+    notifyListeners();
+    unawaited(store.saveNoteFlags(noteFlags)); // the type dialog opens straight away
+    return f;
+  }
+
+  Future<void> updateNoteFlag(PlacedFlag f, {double? x, double? y, FlagType? type, String? comment}) async {
+    if (x != null) f.x = x.clamp(0.0, 1.0);
+    if (y != null) f.y = y < 0 ? 0 : y;
+    if (type != null) f.type = type;
+    if (comment != null) f.comment = comment.trim();
+    notifyListeners();
+    await store.saveNoteFlags(noteFlags);
+  }
+
+  Future<void> removeNoteFlag(PlacedFlag f) async {
+    noteFlags.removeWhere((x) => x.id == f.id);
+    notifyListeners();
+    await store.saveNoteFlags(noteFlags);
+  }
+
   /// Keyword words (lower case) that are not linked in note [n].
   Set<String> unlinkedWords(Note n) {
     final pre = '${n.id}|';
@@ -2044,6 +2076,10 @@ class AppState extends ChangeNotifier {
   Future<void> deleteNote(Note n) async {
     notes.removeWhere((x) => x.id == n.id);
     keywords.removeWhere((k) => k.noteId == n.id);
+    if (noteFlags.any((f) => f.noteId == n.id)) {
+      noteFlags.removeWhere((f) => f.noteId == n.id);
+      await store.saveNoteFlags(noteFlags);
+    }
     await store.deleteNote(n);
     await store.saveKeywords(keywords);
     notifyListeners();

@@ -1,6 +1,7 @@
 import 'package:orlin/core/natural_sort.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orlin/core/calories.dart';
+import 'package:orlin/core/flags.dart';
 import 'package:orlin/core/gym.dart';
 import 'package:orlin/core/habit_import.dart';
 import 'package:orlin/core/habit_stats.dart';
@@ -216,5 +217,25 @@ void main() {
     final t = ['21. File Systems 2', 'OS&C Overview', '3. Introduction 3', '1. Introduction 1', '2. Introduction 2'];
     t.sort(naturalCompare);
     expect(t, ['1. Introduction 1', '2. Introduction 2', '3. Introduction 3', '21. File Systems 2', 'OS&C Overview']);
+  });
+
+  test('flag types: unknown or missing is general', () {
+    expect(FlagType.parse('why'), FlagType.why);
+    expect(FlagType.parse('eg'), FlagType.eg);
+    expect(FlagType.parse(null), FlagType.general);
+    expect(FlagType.parse('nonsense'), FlagType.general);
+  });
+
+  test('placed flags round-trip; old fields missing load as general', () {
+    final f = PlacedFlag(id: 'f1', noteId: 'n1', x: 0.25, y: 140, type: FlagType.vs, comment: 'which is which');
+    final back = PlacedFlag.fromJson(f.toJson());
+    expect((back.id, back.noteId, back.x, back.y, back.type, back.comment), ('f1', 'n1', 0.25, 140.0, FlagType.vs, 'which is which'));
+    final bare = PlacedFlag.fromJson({'id': 'f2', 'note': 'n1', 'x': 2, 'y': -5});
+    expect((bare.type, bare.comment, bare.x, bare.y), (FlagType.general, '', 1.0, 0.0));
+  });
+
+  test('old inline flags still parse', () {
+    final fs = flagsIn('text ⚑<!--flag: why this?--> more');
+    expect(fs.single.text, 'why this?');
   });
 }

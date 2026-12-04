@@ -5,6 +5,7 @@ import 'dart:io';
 import 'calories.dart';
 import 'finance.dart';
 import 'flashcard.dart';
+import 'flags.dart';
 import 'goals.dart';
 import 'gym.dart';
 import 'local_event.dart';
@@ -395,6 +396,17 @@ class DataStore {
 
   Future<void> saveGoals(List<Goal> goals) =>
       _write(_goals, [for (final g in goals) g.toJson()]);
+
+  File get _noteFlags => File('$root/data/note_flags.json');
+
+  Future<List<PlacedFlag>> loadNoteFlags() async {
+    if (!await _noteFlags.exists()) return [];
+    final list = jsonDecode(await _noteFlags.readAsString()) as List;
+    return [for (final j in list) PlacedFlag.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveNoteFlags(List<PlacedFlag> flags) =>
+      _write(_noteFlags, [for (final f in flags) f.toJson()]);
 
   File get _water => File('$root/data/water.json');
 

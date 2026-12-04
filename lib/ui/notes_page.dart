@@ -15,6 +15,7 @@ import '../core/flags.dart';
 import '../core/note_table.dart';
 import '../core/notes.dart';
 import 'flashcards_page.dart' show showNewCardDialog;
+import 'note_flags.dart';
 import 'theme.dart';
 
 String _fmtNoteDate(DateTime d) {
@@ -1181,48 +1182,33 @@ end try''';
 
   static String _lastCardDeck = '';
 
+  /// A new flag just right of the cursor (button click or ⌘⇧L).
   Future<void> _addFlag() async {
-    final ac = _activeCtrl;
-    final sel = ac.selection;
-    final at = sel.isValid ? sel.start.clamp(0, ac.text.length) : ac.text.length;
-    final ctrl = TextEditingController();
-    final note = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(children: [
-          Icon(Icons.flag, size: 18, color: Palette.warn),
-          SizedBox(width: 8),
-          Text('Flag this spot'),
-        ]),
-        content: SizedBox(
-          width: 380,
-          child: TextField(
-            controller: ctrl,
-            autofocus: true,
-            decoration: const InputDecoration(
-              hintText: "What don't you get?", isDense: true),
-            onSubmitted: (v) => Navigator.pop(ctx, v),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Flag')),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (note == null || !mounted) return;
-    final marker = flagMarker(note);
-    final text = ac.text;
-    ac.value = TextEditingValue(
-      text: text.substring(0, at) + marker + text.substring(at),
-      selection: TextSelection.collapsed(offset: at + marker.length),
-    );
-    _bodyEditorKey.currentState?.syncFromCtrl(ac);
-    _scheduleSave();
-    setState(() {});
+    final n = _selected;
+    final ed = _bodyEditorKey.currentState;
+    if (n == null || ed == null) return;
+    final at = ed.newFlagSpot();
+    await _dropFlag(null, at.x, at.y);
+  }
+
+  /// A flag dropped on the open note: moves [id], or makes a new one and asks its type.
+  Future<void> _dropFlag(String? id, double x, double y) async {
+    final s = widget.state;
+    final n = _selected;
+    if (n == null) return;
+    if (id != null) {
+      final f = s.noteFlags.where((f) => f.id == id).firstOrNull;
+      if (f != null) await s.updateNoteFlag(f, x: x, y: y);
+      return;
+    }
+    final f = await s.addNoteFlag(n.id, x, y, type: _lastFlagType);
+    if (!mounted) return;
+    await showFlagEditor(context, s, f);
+    _lastFlagType = f.type;
     _bodyEditorKey.currentState?.refocusActive();
   }
+
+  static FlagType _lastFlagType = FlagType.general;
 
   /// Current text of [n], including unsaved edits if it's the open note.
   String _liveBody(Note n) => _selected?.id == n.id ? _bodyCtrl.text : n.body;
@@ -1252,22 +1238,73 @@ end try''';
 
   bool _flagsExpanded = true;
 
-  Widget _flagsPanel() {
-    final items = <(Note, NoteFlag)>[
-      for (final n in widget.state.notes)
-        for (final f in flagsIn(_liveBody(n))) (n, f),
+  /// Every flag: placed flags (newest first), then old inline ⚑ flags as general.
+  List<FlagItem> _flagItems() {
+    final s = widget.state;
+    final byId = {for (final n in s.notes) n.id: n};
+    final placed = [for (final f in s.noteFlags) if (byId[f.noteId] != null) f]
+      ..sort((a, b) => b.created.compareTo(a.created));
+    return [
+      for (final f in placed)
+        FlagItem(note: byId[f.noteId]!, type: f.type, text: f.comment, placed: f),
+      for (final n in s.notes)
+        for (final f in flagsIn(_liveBody(n)))
+          FlagItem(note: n, type: FlagType.general, text: f.text, inlineStart: f.start),
     ];
+  }
+
+  void _openFlagItem(FlagItem i) {
+    final p = i.placed;
+    if (p == null) {
+      final f = flagsIn(_liveBody(i.note)).where((x) => x.start == i.inlineStart).firstOrNull;
+      if (f != null) _openFlag(i.note, f);
+      return;
+    }
+    if (_selected?.id != i.note.id) _select(i.note);
+    if (_preview) setState(() => _preview = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _bodyEditorKey.currentState?.revealY(p.y));
+    });
+  }
+
+  Future<void> _resolveFlagItem(FlagItem i) async {
+    final p = i.placed;
+    if (p != null) return widget.state.removeNoteFlag(p);
+    final f = flagsIn(_liveBody(i.note)).where((x) => x.start == i.inlineStart).firstOrNull;
+    if (f != null) await _resolveFlag(i.note, f);
+  }
+
+  void _openFlagsBoard() {
+    showDialog(
+      context: context,
+      builder: (_) => ListenableBuilder(
+        listenable: widget.state,
+        builder: (_, __) => FlagsBoard(items: _flagItems, onOpen: _openFlagItem, onResolve: _resolveFlagItem),
+      ),
+    );
+  }
+
+  Widget _flagsPanel() {
+    final items = _flagItems();
     if (items.isEmpty) return const SizedBox.shrink();
     return Column(mainAxisSize: MainAxisSize.min, children: [
       InkWell(
         onTap: () => setState(() => _flagsExpanded = !_flagsExpanded),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+          padding: const EdgeInsets.fromLTRB(14, 4, 10, 4),
           child: Row(children: [
-            const Icon(Icons.flag, size: 14, color: Palette.warn),
+            const Icon(Icons.flag_outlined, size: 14, color: Palette.muted),
             const SizedBox(width: 6),
             Text('FLAGS  ·  ${items.length}', style: Txt.label),
             const Spacer(),
+            IconButton(
+              icon: const Icon(Icons.open_in_full, size: 13),
+              tooltip: 'Full screen',
+              color: Palette.muted,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+              onPressed: _openFlagsBoard,
+            ),
             Icon(_flagsExpanded ? Icons.expand_less : Icons.expand_more, size: 14, color: Palette.muted),
           ]),
         ),
@@ -1276,27 +1313,34 @@ end try''';
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 220),
           child: ListView(shrinkWrap: true, children: [
-            for (final (n, f) in items)
+            for (final i in items)
               InkWell(
-                onTap: () => _openFlag(n, f),
+                onTap: () => _openFlagItem(i),
+                onSecondaryTapDown: i.placed == null
+                    ? null
+                    : (d) => showFlagMenu(context, widget.state, i.placed!, d.globalPosition),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(34, 5, 6, 5),
+                  padding: const EdgeInsets.fromLTRB(14, 5, 6, 5),
                   child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1, right: 6),
+                      child: Icon(Icons.flag, size: 13, color: flagColor(i.type)),
+                    ),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      WordText(f.text.isEmpty ? 'Flagged' : f.text,
+                      WordText(i.text.isEmpty ? i.type.label : i.text,
                           maxLines: 2, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 12, color: Palette.text)),
-                      WordText(n.title.isEmpty ? '(no title)' : n.title,
+                      WordText(i.note.title.isEmpty ? '(no title)' : i.note.title,
                           maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 10, color: Palette.muted)),
                     ])),
                     IconButton(
                       icon: const Icon(Icons.check, size: 14),
-                      tooltip: 'Got it, remove flag',
+                      tooltip: 'Remove flag',
                       color: Palette.muted,
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                      onPressed: () => _resolveFlag(n, f),
+                      onPressed: () => _resolveFlagItem(i),
                     ),
                   ]),
                 ),
@@ -1975,6 +2019,10 @@ end try''';
                         onKeyEvent: _handleKey,
                         onSelectionChanged: _updateActiveFormats,
                         keywords: widget.state.keywords,
+                        flags: _selected == null ? const [] : widget.state.flagsOn(_selected!.id),
+                        onDropFlag: _dropFlag,
+                        onFlagTap: (f) => showFlagEditor(context, widget.state, f),
+                        onFlagMenu: (f, g) => showFlagMenu(context, widget.state, f, g),
                         onSetLinked: (word, linked) {
                           final n = _selected;
                           if (n != null) widget.state.setKeywordLinked(n, word, linked);
@@ -2317,7 +2365,7 @@ class _NoteRibbon extends StatelessWidget {
         _RBtn(icon: Icons.table_chart_outlined, tip: 'Insert table',                        onTap: onTable),
         _divider(),
         _RBtn(icon: Icons.style_outlined,       tip: 'New flashcard (⌘⇧F)',                 onTap: onCard),
-        _RBtn(icon: Icons.flag_outlined,        tip: 'Flag this spot (⌘⇧L)',                onTap: onFlag),
+        NewFlagButton(onTap: onFlag),
       ]),
     );
   }
@@ -3168,6 +3216,10 @@ class _NoteBodyEditor extends StatefulWidget {
     this.notes = const [],
     this.onOpenNote,
     this.onSetLinked,
+    this.flags = const [],
+    this.onDropFlag,
+    this.onFlagTap,
+    this.onFlagMenu,
   });
 
   final _MdController controller;
@@ -3181,6 +3233,12 @@ class _NoteBodyEditor extends StatefulWidget {
   final void Function(Note)? onOpenNote;
   /// Unlinks (false) or relinks (true) a keyword word in this note.
   final void Function(String word, bool linked)? onSetLinked;
+  /// Flags placed on this note, drawn on a layer above the text.
+  final List<PlacedFlag> flags;
+  /// A flag dropped at ([x] as a fraction of the width, [y] px); id null = new.
+  final void Function(String? id, double x, double y)? onDropFlag;
+  final void Function(PlacedFlag)? onFlagTap;
+  final void Function(PlacedFlag, Offset global)? onFlagMenu;
 
   @override
   State<_NoteBodyEditor> createState() => _NoteBodyEditorState();
@@ -3196,6 +3254,9 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
   Offset? _tapPos;
   _MdController? _lastFocusedCtrl;
   OverlayEntry? _kwOverlay;
+  final _scroll = ScrollController();
+  final _layerKey = GlobalKey();
+  double _layerW = 1;
   int _gen = 0; // bumped on every rebuild so table editors reload
 
   @override
@@ -3208,6 +3269,7 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
   @override
   void dispose() {
     widget.controller.removeListener(_onExt);
+    _scroll.dispose();
     _kwOverlay?.remove();
     _kwOverlay = null;
     _clear();
@@ -3280,12 +3342,12 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
           decoration: BoxDecoration(
             color: Palette.panel,
             borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: Palette.warn.withValues(alpha: 0.5)),
+            border: Border.all(color: const Color(0xFF9AA0A6).withValues(alpha: 0.5)),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Padding(
               padding: EdgeInsets.only(top: 1, right: 6),
-              child: Icon(Icons.flag, size: 13, color: Palette.warn),
+              child: Icon(Icons.flag, size: 13, color: const Color(0xFF9AA0A6)),
             ),
             Flexible(child: Text(text.isEmpty ? 'Flagged' : text,
                 style: const TextStyle(fontSize: 12, color: Palette.text))),
@@ -3950,16 +4012,70 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
         // Spacer at the bottom so clicking below the last image focuses the last text block
         children.add(const SizedBox(height: 120));
         _scheduleReflow();
+        _layerW = maxW;
         return SingleChildScrollView(
+          controller: _scroll,
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: children,
+          child: DragTarget<FlagDrag>(
+            onAcceptWithDetails: _acceptFlag,
+            builder: (_, __, ___) => SizedBox(
+              width: maxW,
+              child: Stack(key: _layerKey, clipBehavior: Clip.none, children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: children,
+                ),
+                // Flags sit above the text and may cover it.
+                for (final f in widget.flags)
+                  Positioned(
+                    left: f.x * maxW - FlagMark.tipX,
+                    top: f.y - FlagMark.tipY,
+                    child: FlagMark(
+                      flag: f,
+                      onTap: () => widget.onFlagTap?.call(f),
+                      onMenu: (g) => widget.onFlagMenu?.call(f, g),
+                    ),
+                  ),
+              ]),
+            ),
           ),
         );
       }),
     );
+  }
+
+  // ── placed flags ──
+  void _acceptFlag(DragTargetDetails<FlagDrag> d) {
+    final box = _layerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final p = box.globalToLocal(d.offset);
+    widget.onDropFlag?.call(d.data.id, (p.dx / _layerW).clamp(0.0, 1.0), p.dy < 0 ? 0 : p.dy);
+  }
+
+  /// Where a new flag goes when made with the button or ⌘⇧L: just right of the
+  /// cursor, else the top of what's in view.
+  ({double x, double y}) newFlagSpot() {
+    final layer = _layerKey.currentContext?.findRenderObject() as RenderBox?;
+    final ci = _focusedIndex();
+    if (layer != null && ci >= 0) {
+      final ctx = _textKeys[ci].currentContext;
+      final re = ctx == null ? null : _NotesPageState._findRenderEditable(ctx);
+      final sel = _ctrls[ci].selection;
+      if (re != null && re.attached && sel.isValid) {
+        final caret = re.getLocalRectForCaret(TextPosition(offset: sel.end.clamp(0, _ctrls[ci].text.length)));
+        final p = layer.globalToLocal(re.localToGlobal(caret.topRight));
+        return (x: ((p.dx + 2) / _layerW).clamp(0.0, 1.0), y: p.dy + FlagMark.tipY - 2);
+      }
+    }
+    return (x: 0.95, y: (_scroll.hasClients ? _scroll.offset : 0) + 20);
+  }
+
+  /// Scrolls so the flag at [y] is in view.
+  void revealY(double y) {
+    if (!_scroll.hasClients) return;
+    final target = (y - 120).clamp(0.0, _scroll.position.maxScrollExtent);
+    _scroll.animateTo(target, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
   }
 
   // ── moving images by drag and drop ──────────────────────────────────────
@@ -4878,8 +4994,8 @@ class _MdController extends TextEditingController {
       for (final m in flagRe.allMatches(s)) {
         if (m.start > at) _inlineCore(s.substring(at, m.start), base, spans);
         spans.add(TextSpan(text: '⚑', style: base.copyWith(
-          color: Palette.warn, fontWeight: FontWeight.w700,
-          backgroundColor: Palette.warn.withValues(alpha: 0.15),
+          color: const Color(0xFF9AA0A6), fontWeight: FontWeight.w700,
+          backgroundColor: const Color(0xFF9AA0A6).withValues(alpha: 0.15),
         )));
         spans.add(TextSpan(text: s.substring(m.start + 1, m.end),
             style: base.copyWith(color: _hide, fontSize: 0.001)));
@@ -5245,7 +5361,7 @@ class _MarkdownViewState extends State<_MarkdownView> {
         alignment: PlaceholderAlignment.middle,
         child: Tooltip(
           message: m.group(1)!.trim(),
-          child: Icon(Icons.flag, size: size + 1, color: Palette.warn),
+          child: Icon(Icons.flag, size: size + 1, color: const Color(0xFF9AA0A6)),
         ),
       ));
       at = m.end;
