@@ -697,6 +697,8 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
   box-shadow: 0 6px 30px rgba(0,0,0,0.5);
 }
 #note-pop.open { display: block; }
+.flagged { position: relative; }
+.nflag { position: absolute; top: -4px; line-height: 0; padding: 2px; filter: drop-shadow(0 0 2px #000); }
 #note-pop b { color: var(--accent); }
 
 /* ── top bar ── */
@@ -3463,7 +3465,7 @@ async function _loadKeywords() {
 }
 
 async function openNote(id) {
-  await _loadKeywords(); // before drawing, so keyword words are highlighted
+  await Promise.all([_loadKeywords(), _loadNoteFlags()]); // before drawing: keyword words and flags
   try {
     noteCur = await fetchJSON('/api/note?id=' + encodeURIComponent(id));
   } catch (e) { alert('Could not open the note.'); return; }
@@ -3522,7 +3524,7 @@ function drawNote() {
       <button class="nv-btn" onclick="toggleNotePinWeb()">${pinned ? 'Unpin' : 'Pin'}</button>
       <button class="nv-btn primary" onclick="editNote()">Edit</button>`;
     inner.innerHTML = `<div class="nv-title">${esc(n.title || 'Untitled')}</div>
-      <div class="md" id="nv-md">${renderMd(n.body)}</div>`;
+      <div class="md" id="nv-md">${renderMd(n.body, _flagsOf(n.id))}</div>`;
     return;
   }
   const folders = [...new Set(notesIndex.map(x => x.folder).filter(Boolean))].sort();
@@ -3610,7 +3612,7 @@ async function saveNote(force) {
 async function _saveBody(body) {
   const prev = noteCur.body;
   noteCur.body = body;
-  document.getElementById('nv-md').innerHTML = renderMd(body);
+  document.getElementById('nv-md').innerHTML = renderMd(body, _flagsOf(noteCur && noteCur.id));
   const { status, j } = await _postNote({ id: noteCur.id, title: noteCur.title,
     folder: noteCur.folder, body, base: noteCur.modified });
   if (j.ok) { noteCur = j.note; notesSig = ''; return; }
@@ -3748,11 +3750,45 @@ function _splitRow(line) {
 const _isRow = l => l.trimStart().startsWith('|');
 const _isSep = l => _isRow(l) && _splitRow(l).every(c => /^:?-+:?$/.test(c));
 
-function renderMd(body) {
+// ── flags dropped on notes in the Mac app (data/note_flags.json) ──
+let noteFlagsAll = [];
+const FLAG_TYPES = {
+  general: ['General', '#9AA0A6'], why: ['Why', '#FFB020'], vs: ['Vs', '#B07CFF'],
+  eg: ['Example', '#3DDC97'], key: ['Key', '#FF5C7A'],
+};
+async function _loadNoteFlags() {
+  try { noteFlagsAll = await fetchJSON('/data/note_flags.json'); } catch { noteFlagsAll = []; }
+}
+function _flagsOf(id) { return id ? noteFlagsAll.filter(f => f.note === id) : []; }
+// Same rule as resolveFlagLine in lib/core/flags.dart.
+function _flagLine(f, lines) {
+  const l = f.line;
+  if (l == null || !lines.length) return null;
+  if (l < lines.length && lines[l].trim() === (f.anchor || '')) return l;
+  if (f.anchor) {
+    let best = null;
+    lines.forEach((t, i) => { if (t.trim() === f.anchor && (best === null || Math.abs(i - l) < Math.abs(best - l))) best = i; });
+    if (best !== null) return best;
+  }
+  return Math.min(Math.max(l, 0), lines.length - 1);
+}
+function _flagSvg(c) {
+  return `<svg viewBox="0 0 24 24" width="16" height="16"><path fill="${c}" d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg>`;
+}
+function showNoteFlag(id) {
+  const f = noteFlagsAll.find(x => x.id === id);
+  if (!f) return;
+  const [label, c] = FLAG_TYPES[f.type] || FLAG_TYPES.general;
+  _showNotePop(`<span style="color:${c};font-weight:600">${esc(label)}</span>${f.comment ? '<br>' + esc(f.comment) : ''}`);
+}
+
+function renderMd(body, flags) {
   const lines = (body || '').split('\n');
   const out = [];
+  const startOf = {}; // body line -> index in out of what that line drew
   let code = null;
   for (let i = 0; i < lines.length; i++) {
+    startOf[i] = out.length;
     const line = lines[i];
     if (line.trimStart().startsWith('```')) {
       if (code === null) { code = []; continue; }
@@ -3825,6 +3861,15 @@ function renderMd(body) {
     out.push(`<div class="ln">${_inline(line)}</div>`);
   }
   if (code !== null) out.push(`<pre>${esc(code.join('\n'))}</pre>`);
+  for (const f of flags || []) {
+    const l = _flagLine(f, lines);
+    if (l === null) continue;
+    let k = null;
+    for (let j = l; j >= 0 && k === null; j--) if (startOf[j] !== undefined && startOf[j] < out.length) k = startOf[j];
+    if (k === null) continue;
+    const c = (FLAG_TYPES[f.type] || FLAG_TYPES.general)[1];
+    out[k] = `<div class="flagged">${out[k]}<span class="nflag" style="left:calc(${(f.x * 100).toFixed(2)}% - 4px)" onclick="event.stopPropagation();showNoteFlag(${esc(JSON.stringify(f.id))})">${_flagSvg(c)}</span></div>`;
+  }
   return out.join('');
 }
 

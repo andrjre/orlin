@@ -2162,6 +2162,9 @@ end try''';
                         padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
                         child: _MarkdownView(
                           text: _bodyCtrl.text,
+                          flags: widget.state.flagsOn(_selected!.id),
+                          onFlagTap: _editFlag,
+                          onFlagMenu: (f, g) => showFlagMenu(context, widget.state, f, g),
                           imagesRoot: '${widget.state.store.root}/data/notes',
                           onUpdateText: (t) {
                             _bodyCtrl.text = t;
@@ -5422,7 +5425,14 @@ class _MarkdownView extends StatefulWidget {
     this.onUpdateText,
     this.notes = const [],
     this.onOpenNote,
+    this.flags = const [],
+    this.onFlagTap,
+    this.onFlagMenu,
   });
+  /// Flags on this note, shown beside their lines.
+  final List<PlacedFlag> flags;
+  final void Function(PlacedFlag)? onFlagTap;
+  final void Function(PlacedFlag, Offset global)? onFlagMenu;
   final String text;
   final String imagesRoot;
   final void Function(String newText)? onUpdateText;
@@ -5471,10 +5481,20 @@ class _MarkdownViewState extends State<_MarkdownView> {
     }
     final segs = _segments(widget.text);
     final widgets = <Widget>[];
+    // Flags by body line (flags without a line aren't shown in preview).
+    final bodyLines = widget.text.split('\n');
+    _flagsAt = {};
+    for (final f in widget.flags) {
+      final r = resolveFlagLine(f, bodyLines);
+      if (r != null) (_flagsAt[r] ??= []).add(f);
+    }
+    var base = 0; // body line where the current segment starts
     for (var si = 0; si < segs.length; si++) {
       final seg = segs[si];
+      final segBase = base;
+      base += '\n'.allMatches(seg is _TextSeg ? seg.text : (seg as _ImgSeg).raw).length;
       if (seg is _TextSeg) {
-        widgets.addAll(_renderText(seg.text));
+        widgets.addAll(_renderText(seg.text, segBase));
       } else if (seg is _ImgSeg) {
         // Look ahead: if next segment is text and float is left/right, do inline wrap
         final nextText = (si + 1 < segs.length && segs[si + 1] is _TextSeg)
@@ -5487,10 +5507,12 @@ class _MarkdownViewState extends State<_MarkdownView> {
               right: seg.float == 'right',
               children: [
                 _buildImage(seg, context),
-                ..._renderText(nextText.replaceFirst(RegExp(r'^\n'), '')),
+                ..._renderText(nextText.replaceFirst(RegExp(r'^\n'), ''),
+                    base + (nextText.startsWith('\n') ? 1 : 0)),
               ],
             ),
           ));
+          base += '\n'.allMatches(nextText).length;
           si++; // skip next text segment, already consumed
         } else {
           widgets.add(Center(child: _buildImage(seg, context)));
@@ -5512,10 +5534,45 @@ class _MarkdownViewState extends State<_MarkdownView> {
     );
   }
 
-  List<Widget> _renderText(String text) {
+  Map<int, List<PlacedFlag>> _flagsAt = {};
+
+  /// Puts the flags of body lines [from]..[to] on the widgets added since [mark].
+  void _flagRange(List<Widget> widgets, int mark, int from, int to) {
+    if (_flagsAt.isEmpty || mark >= widgets.length) return;
+    final fs = [for (var l = from; l <= to; l++) ...?_flagsAt[l]];
+    if (fs.isEmpty) return;
+    final part = widgets.sublist(mark);
+    widgets.removeRange(mark, widgets.length);
+    widgets.add(LayoutBuilder(builder: (_, c) {
+      final w = c.hasBoundedWidth ? c.maxWidth : 600.0;
+      return Stack(clipBehavior: Clip.none, children: [
+        SizedBox(
+          width: w,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: part),
+        ),
+        for (final f in fs)
+          Positioned(
+            left: f.x * w - FlagMark.tipX,
+            top: f.dy.clamp(-6.0, 40.0) - FlagMark.tipY,
+            child: FlagMark(
+              flag: f,
+              onTap: () => widget.onFlagTap?.call(f),
+              onMenu: (g) => widget.onFlagMenu?.call(f, g),
+            ),
+          ),
+      ]);
+    }));
+  }
+
+  List<Widget> _renderText(String text, [int base = -100000]) {
     final lines = text.split('\n');
     final widgets = <Widget>[];
+    var mark = 0, markLine = 0;
     for (var i = 0; i < lines.length; i++) {
+      // Flags of the line(s) handled in the last pass.
+      if (i > 0) _flagRange(widgets, mark, base + markLine, base + i - 1);
+      mark = widgets.length;
+      markLine = i;
       final line = lines[i];
       final am = _alignRe.firstMatch(line);
       if (am != null && am.group(1) == am.group(3)) {
@@ -5589,6 +5646,7 @@ class _MarkdownViewState extends State<_MarkdownView> {
         ));
       }
     }
+    _flagRange(widgets, mark, base + markLine, base + lines.length - 1);
     return widgets;
   }
 
