@@ -40,15 +40,16 @@ String removeFlagAt(String body, int start) {
 // is on the page: x as a fraction of the note's width, y in pixels from the top.
 
 enum FlagType {
-  general('General', 0xFF9AA0A6),
-  why('Why', 0xFFFFB020),
-  vs('Vs', 0xFFB07CFF),
-  eg('Example', 0xFF3DDC97),
-  key('Key', 0xFFFF5C7A);
+  general('General', 0xFF9AA0A6, 'Come back to this.'),
+  why('Why', 0xFFFFB020, 'A reason, cause or mechanism: why something happens.'),
+  vs('Vs', 0xFFB07CFF, 'Two things that are easy to mix up: what tells them apart.'),
+  eg('Example', 0xFF3DDC97, 'An example or worked case of an idea.'),
+  key('Key', 0xFFFF5C7A, 'Important, or likely to come up in the exam.');
 
-  const FlagType(this.label, this.argb);
+  const FlagType(this.label, this.argb, this.meaning);
   final String label;
   final int argb;
+  final String meaning;
 
   /// Unknown or missing codes are general.
   static FlagType parse(Object? code) =>

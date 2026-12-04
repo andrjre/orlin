@@ -153,6 +153,8 @@ class _FlagEditorState extends State<_FlagEditor> {
                     onTap: () => setState(() => _type = FlagType.values[i]),
                   ),
               ]),
+              const SizedBox(height: 10),
+              Text(_type.meaning, style: const TextStyle(fontSize: 12, color: Palette.muted)),
               const SizedBox(height: 14),
               Text('Comment', style: Txt.label),
               const SizedBox(height: 6),
@@ -192,7 +194,7 @@ class _TypeChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = flagColor(type);
     return Tooltip(
-      message: '$number',
+      message: '$number · ${type.meaning}',
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(14),
@@ -277,9 +279,9 @@ class _FlagsBoardState extends State<FlagsBoard> {
   Widget build(BuildContext context) {
     final all = widget.items();
     final shown = [for (final i in all) if (_filter == null || i.type == _filter) i];
-    Widget chip(String label, int n, bool on, VoidCallback tap, [Color? c]) => Padding(
+    Widget chip(String label, int n, bool on, VoidCallback tap, [Color? c, String tip = '']) => Padding(
           padding: const EdgeInsets.only(right: 6),
-          child: InkWell(
+          child: Tooltip(message: tip, child: InkWell(
             onTap: tap,
             borderRadius: BorderRadius.circular(14),
             child: Container(
@@ -294,7 +296,7 @@ class _FlagsBoardState extends State<FlagsBoard> {
                 Text('$label  $n', style: TextStyle(fontSize: 12, color: on ? Palette.text : Palette.muted)),
               ]),
             ),
-          ),
+          )),
         );
     String when(DateTime? d) {
       if (d == null) return '';
@@ -325,7 +327,7 @@ class _FlagsBoardState extends State<FlagsBoard> {
               chip('All', all.length, _filter == null, () => setState(() => _filter = null)),
               for (final t in FlagType.values)
                 chip(t.label, all.where((i) => i.type == t).length, _filter == t,
-                    () => setState(() => _filter = _filter == t ? null : t), flagColor(t)),
+                    () => setState(() => _filter = _filter == t ? null : t), flagColor(t), t.meaning),
             ]),
           ),
           const SizedBox(height: 14),
