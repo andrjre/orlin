@@ -947,8 +947,10 @@ body.modal-open { overflow: hidden; }
   display:inline-block; padding:10px 20px; border:1px solid var(--line);
   border-radius:10px; color:var(--text); font-size:14px; cursor:pointer;
   background:none; -webkit-tap-highlight-color:transparent;
-  transition:border-color .15s,color .15s; margin:0 4px 8px;
+  transition:border-color .15s,color .15s; margin:0;
 }
+.barcode-actions { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; align-items:stretch; }
+.barcode-actions .barcode-btn { display:inline-flex; align-items:center; justify-content:center; }
 .barcode-btn:active { border-color:var(--accent); color:var(--accent); }
 #barcode-num-input {
   width:100%; background:var(--bg); border:1px solid var(--line); border-radius:8px;
@@ -5679,7 +5681,7 @@ function foodTab(tab) {
   ${hasDetector ? '' : '<p class="barcode-hint">Take a photo of the barcode, close up and flat. Or type the number printed under it.</p>'}
   ${hasDetector ? '<div id="barcode-video-wrap"><video id="barcode-video" autoplay muted playsinline></video><div id="barcode-crosshair"></div></div>' : ''}
   <input id="barcode-num-input" type="number" inputmode="numeric" placeholder="Barcode number…" onkeydown="if(event.key===\'Enter\')lookupBarcode()">
-  <div>
+  <div class="barcode-actions">
     <label class="barcode-btn photo-btn">📷 Take photo<input type="file" accept="image/*" capture="environment" onchange="scanBarcodePhoto(this)"></label>
     ${hasDetector ? '<button class="barcode-btn" onclick="startBarcodeCamera()">Live scan</button>' : ''}
     <button class="barcode-btn" onclick="lookupBarcode()">🔍 Look up</button>
