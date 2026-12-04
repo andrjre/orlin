@@ -746,6 +746,7 @@ class AppState extends ChangeNotifier {
         UndoPart.cards => [for (final c in ankiCards) c.toJson()],
         UndoPart.goals => [for (final g in goals) g.toJson()],
         UndoPart.settings => settings.toJson(),
+        UndoPart.flags => [for (final f in noteFlags) f.toJson()],
       });
 
   Future<void> _restore(UndoPart part, String json) async {
@@ -797,6 +798,10 @@ class AppState extends ChangeNotifier {
       case UndoPart.settings:
         settings = Settings.fromJson(j as Map<String, dynamic>);
         await store.saveSettings(settings);
+      case UndoPart.flags:
+        noteFlags = [for (final r in rows()) PlacedFlag.fromJson(r)];
+        lastFlagChange = DateTime.now();
+        await store.saveNoteFlags(noteFlags);
     }
   }
 
@@ -2019,9 +2024,17 @@ class AppState extends ChangeNotifier {
   // ── placed flags ──
   List<PlacedFlag> flagsOn(String noteId) => [for (final f in noteFlags) if (f.noteId == noteId) f];
 
-  Future<PlacedFlag> addNoteFlag(String noteId, double x, double y, {FlagType type = FlagType.general}) async {
+  /// When a flag was last added, moved, changed or removed (the note editor's
+  /// Cmd+Z undoes the flag when that is newer than the last typing).
+  DateTime? lastFlagChange;
+  bool get undoIsFlag => _undo.isNotEmpty && _undo.last.data.keys.every((p) => p == UndoPart.flags);
+
+  Future<PlacedFlag> addNoteFlag(String noteId, double x, double y,
+      {FlagType type = FlagType.general, String comment = ''}) async {
+    _checkpoint('Add flag', {UndoPart.flags});
+    lastFlagChange = DateTime.now();
     final f = PlacedFlag(
-        id: 'f${DateTime.now().microsecondsSinceEpoch}', noteId: noteId, x: x, y: y, type: type);
+        id: 'f${DateTime.now().microsecondsSinceEpoch}', noteId: noteId, x: x, y: y, type: type, comment: comment);
     noteFlags.add(f);
     notifyListeners();
     unawaited(store.saveNoteFlags(noteFlags)); // the type dialog opens straight away
@@ -2029,6 +2042,12 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> updateNoteFlag(PlacedFlag f, {double? x, double? y, FlagType? type, String? comment}) async {
+    final moves = x != null || y != null;
+    final changes = (x != null && x != f.x) || (y != null && y != f.y) ||
+        (type != null && type != f.type) || (comment != null && comment.trim() != f.comment);
+    if (!changes) return;
+    _checkpoint(moves ? 'Move flag' : 'Edit flag', {UndoPart.flags});
+    lastFlagChange = DateTime.now();
     if (x != null) f.x = x.clamp(0.0, 1.0);
     if (y != null) f.y = y < 0 ? 0 : y;
     if (type != null) f.type = type;
@@ -2037,7 +2056,17 @@ class AppState extends ChangeNotifier {
     await store.saveNoteFlags(noteFlags);
   }
 
+  /// Adds flags converted from old inline ⚑ markers (no undo step: the markers
+  /// are gone from the note text by then).
+  Future<void> importNoteFlags(List<PlacedFlag> fs) async {
+    noteFlags.addAll(fs);
+    notifyListeners();
+    await store.saveNoteFlags(noteFlags);
+  }
+
   Future<void> removeNoteFlag(PlacedFlag f) async {
+    _checkpoint('Remove flag', {UndoPart.flags});
+    lastFlagChange = DateTime.now();
     noteFlags.removeWhere((x) => x.id == f.id);
     notifyListeners();
     await store.saveNoteFlags(noteFlags);
@@ -2608,7 +2637,7 @@ class AppState extends ChangeNotifier {
 }
 
 /// Which data an undo step snapshots.
-enum UndoPart { habits, tasks, food, gym, events, paychecks, water, weight, cards, goals, settings }
+enum UndoPart { habits, tasks, food, gym, events, paychecks, water, weight, cards, goals, settings, flags }
 
 class _UndoStep {
   _UndoStep(this.label, this.data);

@@ -344,6 +344,11 @@ class _NotesPageState extends State<NotesPage> {
       if (key == LogicalKeyboardKey.digit3) { _setHeading(3); return KeyEventResult.handled; }
       // Cmd+Shift+F: new flashcard
       if (key == LogicalKeyboardKey.keyF && shift) { _newFlashcard(); return KeyEventResult.handled; }
+      // Cmd+Z right after a flag change undoes the flag (the text keeps its own undo otherwise)
+      if (key == LogicalKeyboardKey.keyZ && !shift && _flagUndoFirst()) {
+        widget.state.undo();
+        return KeyEventResult.handled;
+      }
       // Cmd+Shift+L: flag this spot
       if (key == LogicalKeyboardKey.keyL && shift) { _addFlag(); return KeyEventResult.handled; }
       // Line alignment, like Word (Cmd+E is already inline code, so centre is Cmd+Shift+E)
@@ -1201,14 +1206,54 @@ end try''';
       if (f != null) await s.updateNoteFlag(f, x: x, y: y);
       return;
     }
-    final f = await s.addNoteFlag(n.id, x, y, type: _lastFlagType);
-    if (!mounted) return;
-    await showFlagEditor(context, s, f);
-    _lastFlagType = f.type;
-    _bodyEditorKey.currentState?.refocusActive();
+    // Put down first; click it afterwards for type and comment.
+    await s.addNoteFlag(n.id, x, y, type: _lastFlagType);
   }
 
   static FlagType _lastFlagType = FlagType.general;
+  bool _absorbQueued = false;
+
+  /// Old inline ⚑ flags in the open note become placed flags at the same spot
+  /// (General, their text as the comment), and the markers leave the text.
+  void _absorbInlineFlags() {
+    final n = _selected;
+    final ed = _bodyEditorKey.currentState;
+    if (n == null || ed == null || _preview) return;
+    final body = _bodyCtrl.text;
+    final fs = flagsIn(body);
+    if (fs.isEmpty) return;
+    final spots = [for (final f in fs) ed.spotAt(f.start)];
+    if (spots.any((p) => p == null)) return; // not laid out yet
+    widget.state.importNoteFlags([
+      for (var i = 0; i < fs.length; i++)
+        PlacedFlag(
+          id: 'f${DateTime.now().microsecondsSinceEpoch}$i',
+          noteId: n.id,
+          x: spots[i]!.x,
+          y: spots[i]!.y,
+          comment: fs[i].text,
+        ),
+    ]);
+    var next = body;
+    for (final f in fs.reversed) {
+      next = removeFlagAt(next, f.start);
+    }
+    _bodyCtrl.text = next;
+    _flush();
+    setState(() {});
+  }
+  DateTime _lastTyped = DateTime.fromMillisecondsSinceEpoch(0);
+
+  bool _flagUndoFirst() {
+    final s = widget.state;
+    final t = s.lastFlagChange;
+    return s.undoIsFlag && t != null && t.isAfter(_lastTyped);
+  }
+
+  Future<void> _editFlag(PlacedFlag f) async {
+    await showFlagEditor(context, widget.state, f);
+    _lastFlagType = f.type;
+  }
 
   /// Current text of [n], including unsaved edits if it's the open note.
   String _liveBody(Note n) => _selected?.id == n.id ? _bodyCtrl.text : n.body;
@@ -1800,6 +1845,15 @@ end try''';
     final skip = _selected == null ? const <String>{} : s.unlinkedWords(_selected!);
     final kwSig = '${KeywordHighlight._sig}#${(skip.toList()..sort()).join('|')}';
     KeywordHighlight.skip = skip;
+    if (!_absorbQueued && !_preview && _selected != null && _bodyCtrl.text.contains('⚑<!--flag:')) {
+      _absorbQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _absorbQueued = false;
+          if (mounted) _absorbInlineFlags();
+        });
+      });
+    }
     if (kwSig != _kwSig) {
       final first = _kwSig.isEmpty;
       _kwSig = kwSig;
@@ -2015,13 +2069,13 @@ end try''';
                         controller: _bodyCtrl,
                         firstFocus: _bodyFocus,
                         imagesRoot: '${widget.state.store.root}/data/notes',
-                        onChanged: () { _scheduleSave(); setState(() {}); },
+                        onChanged: () { _lastTyped = DateTime.now(); _scheduleSave(); setState(() {}); },
                         onKeyEvent: _handleKey,
                         onSelectionChanged: _updateActiveFormats,
                         keywords: widget.state.keywords,
                         flags: _selected == null ? const [] : widget.state.flagsOn(_selected!.id),
                         onDropFlag: _dropFlag,
-                        onFlagTap: (f) => showFlagEditor(context, widget.state, f),
+                        onFlagTap: _editFlag,
                         onFlagMenu: (f, g) => showFlagMenu(context, widget.state, f, g),
                         onSetLinked: (word, linked) {
                           final n = _selected;
@@ -4069,6 +4123,30 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
       }
     }
     return (x: 0.95, y: (_scroll.hasClients ? _scroll.offset : 0) + 20);
+  }
+
+  /// The layer position of body offset [offset] (the left edge of that character).
+  ({double x, double y})? spotAt(int offset) {
+    final layer = _layerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (layer == null) return null;
+    var start = 0, ci = 0;
+    for (final b in _blocks) {
+      final len = _edBlocksToBody([b]).length;
+      if (b is _EdText) {
+        if (offset >= start && offset <= start + len) {
+          final ctx = _textKeys[ci].currentContext;
+          final re = ctx == null ? null : _NotesPageState._findRenderEditable(ctx);
+          if (re == null || !re.attached) return null;
+          final o = (offset - start).clamp(0, _ctrls[ci].text.length);
+          final caret = re.getLocalRectForCaret(TextPosition(offset: o));
+          final p = layer.globalToLocal(re.localToGlobal(Offset(caret.left, caret.bottom)));
+          return (x: ((p.dx + FlagMark.tipX) / _layerW).clamp(0.0, 1.0), y: p.dy - 2);
+        }
+        ci++;
+      }
+      start += len + 1;
+    }
+    return null;
   }
 
   /// Scrolls so the flag at [y] is in view.
