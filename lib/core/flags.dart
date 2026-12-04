@@ -145,3 +145,20 @@ bool reanchorFlags(Iterable<PlacedFlag> flags, List<String> lines) {
   }
   return changed;
 }
+
+/// The question a card made from a flag starts with, and where the cursor goes.
+/// The rest is for you to write.
+({String text, int cursor}) cardTemplate(FlagType t) => switch (t) {
+      FlagType.why => (text: 'Why ?', cursor: 4),
+      FlagType.vs => (text: "What's the difference between  and ?", cursor: 30),
+      FlagType.eg => (text: 'Which idea does this show: ?', cursor: 27),
+      _ => (text: '', cursor: 0),
+    };
+
+/// A note line as plain text (markdown marks and list markers removed).
+String plainLine(String line) => line
+    .replaceAll(RegExp(r'</?(kw|u|center|right)>|\*\*|~~|`|\[\[|\]\]'), '')
+    .replaceAll(RegExp(r'⚑<!--flag:.*?-->'), '')
+    .replaceAll(RegExp(r'^\s*([-*] (\[[ xX]\] )?|#{1,6} |> |\d+\. )'), '')
+    .replaceAll('*', '')
+    .trim();

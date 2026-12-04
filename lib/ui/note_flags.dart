@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../core/flags.dart';
 import '../core/notes.dart';
+import 'flashcards_page.dart' show showNewCardDialog;
 import 'theme.dart';
 
 /// Drag data for a flag: an existing flag's id, or null for a new one.
@@ -16,8 +17,10 @@ Color flagColor(FlagType t) => Color(t.argb);
 
 /// The small flag drawn on a note. Its pole foot is the flag's point.
 class FlagMark extends StatelessWidget {
-  const FlagMark({super.key, required this.flag, this.onTap, this.onMenu});
+  const FlagMark({super.key, required this.flag, this.onTap, this.onMenu, this.active = false});
   final PlacedFlag flag;
+  /// The flag being gone through: drawn with a soft ring.
+  final bool active;
   final VoidCallback? onTap;
   final void Function(Offset global)? onMenu;
 
@@ -45,7 +48,14 @@ class FlagMark extends StatelessWidget {
           child: GestureDetector(
             onTap: onTap,
             onSecondaryTapDown: (d) => onMenu?.call(d.globalPosition),
-            child: icon(flag.type),
+            child: active
+                ? DecoratedBox(
+                    decoration: BoxDecoration(boxShadow: [
+                      BoxShadow(color: flagColor(flag.type).withValues(alpha: 0.55), blurRadius: 10, spreadRadius: 2),
+                    ], shape: BoxShape.circle),
+                    child: icon(flag.type),
+                  )
+                : icon(flag.type),
           ),
         ),
       ),
@@ -175,6 +185,16 @@ class _FlagEditorState extends State<_FlagEditor> {
               style: TextButton.styleFrom(foregroundColor: Palette.muted),
               child: const Text('Remove'),
             ),
+            TextButton(
+              onPressed: () {
+                widget.state.updateNoteFlag(widget.flag, type: _type, comment: _ctrl.text);
+                final nav = Navigator.of(context);
+                final ctx = nav.context;
+                nav.pop(true);
+                makeCardFromFlag(ctx, widget.state, widget.flag);
+              },
+              child: const Text('Make card'),
+            ),
             const SizedBox(width: 8),
             TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
             FilledButton(onPressed: _save, child: const Text('Save')),
@@ -216,7 +236,58 @@ class _TypeChip extends StatelessWidget {
   }
 }
 
-/// Right-click menu on a flag: types, Edit, Remove.
+/// A flashcard draft from a flag: the question starts from the type, the answer
+/// is the flagged line. Saving the card removes the flag. True if a card was made.
+Future<bool> makeCardFromFlag(BuildContext context, AppState state, PlacedFlag f) async {
+  final note = state.notes.where((n) => n.id == f.noteId).firstOrNull;
+  if (note == null) return false;
+  final lines = note.body.split('\n');
+  final r = resolveFlagLine(f, lines);
+  var line = r == null ? '' : plainLine(lines[r]);
+  if (line.isEmpty && r != null) {
+    // A flag on an empty line: the next line with text.
+    for (var i = r + 1; i < lines.length && line.isEmpty; i++) {
+      line = plainLine(lines[i]);
+    }
+  }
+  final t = cardTemplate(f.type);
+  final deck = state.defaultDeckForFolder(note.folder);
+  final made = await showNewCardDialog(
+    context,
+    state,
+    front: t.text,
+    frontCursor: t.cursor,
+    back: line,
+    deck: deck.isNotEmpty ? deck : lastCardDeck,
+    source: Align(
+      alignment: Alignment.centerLeft,
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.only(top: 2), child: FlagMark.icon(f.type, size: 14)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(note.title.isEmpty ? '(no title)' : note.title,
+                style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            if (f.comment.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(f.comment, style: const TextStyle(fontSize: 13, color: Palette.text)),
+              ),
+          ]),
+        ),
+      ]),
+    ),
+  );
+  if (made == null) return false;
+  lastCardDeck = made;
+  await state.removeNoteFlag(f);
+  return true;
+}
+
+/// The deck the last card made from a flag went to.
+String lastCardDeck = '';
+
+/// Right-click menu on a flag: types, Make card, Comment, Remove.
 Future<void> showFlagMenu(BuildContext context, AppState state, PlacedFlag f, Offset global) async {
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
   final choice = await showMenu<String>(
@@ -236,12 +307,17 @@ Future<void> showFlagMenu(BuildContext context, AppState state, PlacedFlag f, Of
           ]),
         ),
       const PopupMenuDivider(height: 8),
+      const PopupMenuItem(value: 'card', height: 30, child: Text('Make card…', style: TextStyle(fontSize: 13))),
       const PopupMenuItem(value: 'edit', height: 30, child: Text('Comment…', style: TextStyle(fontSize: 13))),
       const PopupMenuItem(value: 'remove', height: 30, child: Text('Remove flag', style: TextStyle(fontSize: 13))),
     ],
   );
   if (choice == null || !context.mounted) return;
   if (choice == 'remove') return state.removeNoteFlag(f);
+  if (choice == 'card') {
+    await makeCardFromFlag(context, state, f);
+    return;
+  }
   if (choice == 'edit') {
     await showFlagEditor(context, state, f);
     return;
@@ -263,7 +339,10 @@ class FlagItem {
 /// Every flag, full screen: filter by type, open, remove.
 class FlagsBoard extends StatefulWidget {
   const FlagsBoard({super.key, required this.items, required this.onOpen, required this.onResolve, this.filter,
-      this.onMenu});
+      this.onMenu, this.onMakeCard, this.onReview});
+  final void Function(FlagItem)? onMakeCard;
+  /// Go through these flags one by one.
+  final void Function(List<FlagItem>)? onReview;
   final List<FlagItem> Function() items;
   /// Right-click on a placed flag's row.
   final void Function(FlagItem, Offset global)? onMenu;
@@ -311,15 +390,25 @@ class _FlagsBoardState extends State<FlagsBoard> {
     return Padding(
         padding: const EdgeInsets.fromLTRB(28, 14, 28, 16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              chip('All', all.length, _filter == null, () => setState(() => _filter = null)),
-              for (final t in FlagType.values)
-                chip(t.label, all.where((i) => i.type == t).length, _filter == t,
-                    () => setState(() => _filter = _filter == t ? null : t), flagColor(t), t.meaning),
-            ]),
-          ),
+          Row(children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  chip('All', all.length, _filter == null, () => setState(() => _filter = null)),
+                  for (final t in FlagType.values)
+                    chip(t.label, all.where((i) => i.type == t).length, _filter == t,
+                        () => setState(() => _filter = _filter == t ? null : t), flagColor(t), t.meaning),
+                ]),
+              ),
+            ),
+            if (widget.onReview != null && shown.any((i) => i.placed != null))
+              FilledButton.icon(
+                onPressed: () => widget.onReview!([for (final i in shown) if (i.placed != null) i]),
+                icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                label: const Text('Go through'),
+              ),
+          ]),
           const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
@@ -328,7 +417,7 @@ class _FlagsBoardState extends State<FlagsBoard> {
               Expanded(flex: 5, child: Text('COMMENT', style: Txt.label)),
               Expanded(flex: 3, child: Text('NOTE', style: Txt.label)),
               SizedBox(width: 70, child: Text('ADDED', style: Txt.label)),
-              const SizedBox(width: 32),
+              const SizedBox(width: 64),
             ]),
           ),
           const Divider(height: 1, color: Palette.line),
@@ -375,6 +464,19 @@ class _FlagsBoardState extends State<FlagsBoard> {
                               SizedBox(
                                 width: 70,
                                 child: Text(when(i.created), style: const TextStyle(fontSize: 12, color: Palette.muted)),
+                              ),
+                              SizedBox(
+                                width: 32,
+                                child: i.placed == null || widget.onMakeCard == null || !hover
+                                    ? null
+                                    : IconButton(
+                                        icon: const Icon(Icons.style_outlined, size: 15),
+                                        tooltip: 'Make card',
+                                        color: Palette.muted,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                        onPressed: () => widget.onMakeCard!(i),
+                                      ),
                               ),
                               SizedBox(
                                 width: 32,

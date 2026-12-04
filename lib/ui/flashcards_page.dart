@@ -1466,12 +1466,15 @@ class _StatRow extends StatelessWidget {
 
 /// The New card dialog, usable from outside the Cards tab (e.g. the Notes
 /// ribbon). Returns the deck the card went into, or null if cancelled.
+/// [frontCursor]: where the cursor starts in the question (default: the end).
+/// [source]: shown above the fields, not saved on the card.
 Future<String?> showNewCardDialog(BuildContext context, AppState state,
-    {String front = '', String deck = ''}) async {
+    {String front = '', String back = '', int? frontCursor, Widget? source, String deck = ''}) async {
   final decks = ({...state.allDecks, if (deck.isNotEmpty) deck}.toList()..sort());
   final result = await showDialog<({String front, String back, List<String> tags, String deck})>(
     context: context,
-    builder: (_) => _CardDialog(decks: decks, defaultDeck: deck, initialFront: front),
+    builder: (_) => _CardDialog(decks: decks, defaultDeck: deck, initialFront: front,
+        initialBack: back, frontCursor: frontCursor, source: source),
   );
   if (result == null) return null;
   await state.addFlashcard(result.front, result.back, result.tags, deck: result.deck);
@@ -1480,7 +1483,11 @@ Future<String?> showNewCardDialog(BuildContext context, AppState state,
 }
 
 class _CardDialog extends StatefulWidget {
-  const _CardDialog({this.card, required this.decks, this.defaultDeck = '', this.initialFront = ''});
+  const _CardDialog({this.card, required this.decks, this.defaultDeck = '', this.initialFront = '',
+      this.initialBack = '', this.frontCursor, this.source});
+  final String initialBack;
+  final int? frontCursor;
+  final Widget? source;
   final Flashcard? card;
   final List<String> decks;
   final String defaultDeck;
@@ -1499,7 +1506,11 @@ class _CardDialogState extends State<_CardDialog> {
   void initState() {
     super.initState();
     _frontCtrl = TextEditingController(text: widget.card?.front ?? widget.initialFront);
-    _backCtrl = TextEditingController(text: widget.card?.back ?? '');
+    _backCtrl = TextEditingController(text: widget.card?.back ?? widget.initialBack);
+    final at = widget.frontCursor;
+    if (at != null && widget.card == null) {
+      _frontCtrl.selection = TextSelection.collapsed(offset: at.clamp(0, _frontCtrl.text.length));
+    }
     _deck = widget.defaultDeck;
   }
 
@@ -1524,6 +1535,7 @@ class _CardDialogState extends State<_CardDialog> {
     content: SizedBox(
       width: 440,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (widget.source != null) ...[widget.source!, const SizedBox(height: 14)],
         TextField(
           controller: _frontCtrl,
           autofocus: true,

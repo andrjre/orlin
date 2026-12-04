@@ -262,4 +262,15 @@ void main() {
     expect(back.before, 49);
     expect(HabitEntry.fromJson({'v': 1}).before, isNull);
   });
+
+  test('card templates put the cursor where the question goes on', () {
+    final w = cardTemplate(FlagType.why);
+    expect(w.text.substring(0, w.cursor), 'Why ');
+    final v = cardTemplate(FlagType.vs);
+    expect(v.text.substring(0, v.cursor), "What's the difference between ");
+    final e = cardTemplate(FlagType.eg);
+    expect(e.text.substring(e.cursor), '?');
+    expect(cardTemplate(FlagType.key).text, '');
+    expect(plainLine('- **Basic** <kw>file</kw> system'), 'Basic file system');
+  });
 }

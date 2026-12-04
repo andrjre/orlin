@@ -1338,7 +1338,106 @@ end try''';
         },
         onResolve: _resolveFlagItem,
         onMenu: (i, g) => showFlagMenu(context, widget.state, i.placed!, g),
+        onMakeCard: (i) => makeCardFromFlag(context, widget.state, i.placed!),
+        onReview: (items) => _startReview([for (final i in items) i.placed!.id]),
       );
+
+  // ── going through flags one by one ──
+  List<String>? _review;
+  int _reviewAt = 0;
+
+  PlacedFlag? get _reviewFlag {
+    final r = _review;
+    if (r == null || _reviewAt >= r.length) return null;
+    return widget.state.noteFlags.where((f) => f.id == r[_reviewAt]).firstOrNull;
+  }
+
+  void _startReview(List<String> ids) {
+    if (ids.isEmpty) return;
+    setState(() {
+      _review = ids;
+      _reviewAt = 0;
+      _tab = 0;
+    });
+    _showReviewFlag();
+  }
+
+  void _showReviewFlag() {
+    final f = _reviewFlag;
+    if (f == null) {
+      setState(() => _review = null);
+      return;
+    }
+    final note = widget.state.notes.where((n) => n.id == f.noteId).firstOrNull;
+    if (note == null) return _reviewNext();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _openFlagItem(FlagItem(note: note, type: f.type, text: f.comment, placed: f));
+    });
+  }
+
+  void _reviewNext() {
+    final r = _review;
+    if (r == null) return;
+    // Skip flags removed meanwhile.
+    var i = _reviewAt + 1;
+    while (i < r.length && !widget.state.noteFlags.any((f) => f.id == r[i])) {
+      i++;
+    }
+    setState(() => _reviewAt = i);
+    if (i >= r.length) {
+      setState(() => _review = null);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(duration: Duration(seconds: 2), content: Text('All flags gone through')));
+      return;
+    }
+    _showReviewFlag();
+  }
+
+  Widget _reviewBar() {
+    final f = _reviewFlag;
+    final r = _review;
+    if (f == null || r == null) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+      decoration: const BoxDecoration(
+        color: Palette.panelHi,
+        border: Border(top: BorderSide(color: Palette.line)),
+      ),
+      child: Row(children: [
+        FlagMark.icon(f.type, size: 15),
+        const SizedBox(width: 8),
+        Text('${f.type.label}  ·  ${_reviewAt + 1} of ${r.length}',
+            style: const TextStyle(fontSize: 12, color: Palette.muted)),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Text(f.comment, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, color: Palette.text)),
+        ),
+        TextButton(
+          onPressed: () async {
+            if (await makeCardFromFlag(context, widget.state, f)) _reviewNext();
+          },
+          child: const Text('Make card'),
+        ),
+        TextButton(
+          onPressed: () async {
+            await widget.state.removeNoteFlag(f);
+            _reviewNext();
+          },
+          child: const Text('Done'),
+        ),
+        FilledButton(onPressed: _reviewNext, child: const Text('Next')),
+        const SizedBox(width: 4),
+        IconButton(
+          icon: const Icon(Icons.close, size: 16),
+          tooltip: 'Stop',
+          color: Palette.muted,
+          onPressed: () => setState(() => _review = null),
+        ),
+      ]),
+    );
+  }
 
   Widget _flagsPanel() {
     final items = _flagItems();
@@ -2092,6 +2191,7 @@ end try''';
                         onFlagTap: _editFlag,
                         onFlagMenu: (f, g) => showFlagMenu(context, widget.state, f, g),
                         onAnchorFlags: (list) => widget.state.anchorNoteFlags(list),
+                        activeFlag: _reviewFlag?.id,
                         onSetLinked: (word, linked) {
                           final n = _selected;
                           if (n != null) widget.state.setKeywordLinked(n, word, linked);
@@ -2100,6 +2200,7 @@ end try''';
                         onOpenNote: _select,
                       ),
               ),
+              if (_review != null) _reviewBar(),
               _KeywordsDivider(
                 onDelta: (dy) => setState(() {
                   _keywordsHeight = (_keywordsHeight - dy).clamp(60.0, 400.0);
@@ -3292,6 +3393,7 @@ class _NoteBodyEditor extends StatefulWidget {
     this.onFlagTap,
     this.onFlagMenu,
     this.onAnchorFlags,
+    this.activeFlag,
   });
 
   final _MdController controller;
@@ -3313,6 +3415,7 @@ class _NoteBodyEditor extends StatefulWidget {
   final void Function(PlacedFlag, Offset global)? onFlagMenu;
   /// Old flags (no line yet) with the line each belongs to.
   final void Function(List<(PlacedFlag, ({int line, double dy, String anchor}))>)? onAnchorFlags;
+  final String? activeFlag;
 
   @override
   State<_NoteBodyEditor> createState() => _NoteBodyEditorState();
@@ -4109,6 +4212,7 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
                     top: _flagY(f, bodyLines) - FlagMark.tipY,
                     child: FlagMark(
                       flag: f,
+                      active: f.id == widget.activeFlag,
                       onTap: () => widget.onFlagTap?.call(f),
                       onMenu: (g) => widget.onFlagMenu?.call(f, g),
                     ),
