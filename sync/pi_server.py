@@ -363,12 +363,15 @@ def _add_event(title: str, start: str, end: str = '', color='', extra=None) -> d
     return ev
 
 
-def _add_study_session(start: str, minutes: int, habit: str = '') -> None:
+def _add_study_session(start: str, minutes: int, habit: str = '', note: str = '') -> None:
     """Add a timed session. habit: the minutes habit it was for; Study (the
-    default, and every older session) is stored without the key."""
+    default, and every older session) is stored without the key. note: the
+    note the timer was started from."""
     s = {'start': start, 'minutes': minutes}
     if habit and habit != 'Study':
         s['habit'] = habit
+    if note:
+        s['note'] = note
 
     def fn(sessions):
         sessions.append(s)
@@ -967,7 +970,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._err(400, 'start and minutes required')
                 return
             try:
-                _add_study_session(start2, int(minutes), str(body.get('habit') or ''))
+                _add_study_session(start2, int(minutes), str(body.get('habit') or ''), str(body.get('note') or ''))
                 self._json({'ok': True})
             except Exception as e:
                 self._err(500, str(e))

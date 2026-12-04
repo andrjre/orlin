@@ -3565,7 +3565,7 @@ async function _loadKeywords() {
 }
 
 async function openNote(id) {
-  await Promise.all([_loadKeywords(), _loadNoteFlags()]); // before drawing: keyword words and flags
+  await Promise.all([_loadKeywords(), _loadNoteFlags(), _loadStudySessions()]); // before drawing
   try {
     noteCur = await fetchJSON('/api/note?id=' + encodeURIComponent(id));
   } catch (e) { alert('Could not open the note.'); return; }
@@ -3626,6 +3626,7 @@ function drawNote() {
       <button class="nv-btn" onclick="openNoteMore()" aria-label="More">⋯</button>
       <button class="nv-btn primary" onclick="editNote()">Edit</button>`;
     inner.innerHTML = `<div class="nv-title">${esc(n.title || 'Untitled')}</div>
+      <div class="chips" id="nv-timer" style="margin:-4px 0 14px;align-items:center">${n.id ? _noteTimerHtml(n.id) : ''}</div>
       <div class="md" id="nv-md">${renderMd(n.body, _flagsOf(n.id))}</div>`;
     return;
   }
@@ -5893,6 +5894,7 @@ let timerAccum      = 0;          // seconds accumulated before this run
 let timerSessionStart = null;     // start of this session (Date)
 let countdownMins   = 25;
 let timerHabit      = 'Study';  // which minutes habit the timer is timing
+let timerNote       = null;     // the note the timer was started from (its id)
 let timerTick       = null;
 
 function _loadTimerState() {
@@ -5902,6 +5904,7 @@ function _loadTimerState() {
     timerAccum      = s.accum || 0;
     countdownMins   = s.cdMins || 25;
     timerHabit      = s.habit || 'Study';
+    timerNote       = s.note || null;
     if (s.startedAt) {
       timerStartedAt  = new Date(s.startedAt);
       timerSessionStart = s.sessionStart ? new Date(s.sessionStart) : timerStartedAt;
@@ -5912,7 +5915,7 @@ function _loadTimerState() {
 function _saveTimerState() {
   try {
     localStorage.setItem('orlin_timer', JSON.stringify({
-      mode: timerMode, accum: timerAccum, cdMins: countdownMins, habit: timerHabit,
+      mode: timerMode, accum: timerAccum, cdMins: countdownMins, habit: timerHabit, note: timerNote,
       startedAt: timerRunning && timerStartedAt ? timerStartedAt.toISOString() : null,
       sessionStart: timerRunning && timerSessionStart ? timerSessionStart.toISOString() : null,
     }));
@@ -5935,7 +5938,44 @@ function _timerDisplay() {
   const s = String(elapsed % 60).padStart(2,'0');
   return h > 0 ? `${h}:${m}:${s}` : `${m}:${s}`;
 }
+// ── study timer from a note (like the Mac's timer chip on a note) ──
+let _studySessions = null;
+async function _loadStudySessions() {
+  if (_studySessions) return;
+  try { _studySessions = await fetchJSON('/data/study_sessions.json'); } catch { _studySessions = []; }
+}
+function _noteTimerHtml(id) {
+  const el = _timerElapsed();
+  const mine = timerNote === id;
+  const busy = !mine && (timerRunning || el > 0);
+  const total = (_studySessions || []).filter(x => x.note === id).reduce((a, x) => a + (x.minutes || 0), 0)
+    + (mine ? Math.floor(el / 60) : 0);
+  const hm = m => m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
+  if (mine) {
+    const clock = `${Math.floor(el / 60)}:${String(el % 60).padStart(2, '0')}`;
+    return `<button class="chip on" onclick="studyThisNote()">${timerRunning ? '⏸' : '▶'} ${clock}</button>
+      <button class="chip" onclick="timerStop().then(() => drawNoteTimer())">Save session</button>`;
+  }
+  if (busy) return `<span class="small muted">Timer busy with ${esc(timerHabit)}</span>`;
+  return `<button class="chip" onclick="studyThisNote()">⏱ Study this note</button>${total ? ` <span class="small muted">${hm(total)} studied</span>` : ''}`;
+}
+function drawNoteTimer() {
+  const el = document.getElementById('nv-timer');
+  if (el && noteCur) el.innerHTML = _noteTimerHtml(noteCur.id);
+}
+function studyThisNote() {
+  if (!noteCur || !noteCur.id) return;
+  if (timerNote === noteCur.id) { timerStartPause(); drawNoteTimer(); return; }
+  if (timerRunning || _timerElapsed() > 0) return;
+  timerHabit = 'Study';
+  timerNote = noteCur.id;
+  if (timerMode !== 'timer') setTimerMode('timer');
+  timerStartPause();
+  drawNoteTimer();
+}
+
 function renderTimer() {
+  drawNoteTimer();
   const disp = document.getElementById('timer-display');
   const startBtn = document.getElementById('timer-start-btn');
   const stopBtn  = document.getElementById('timer-stop-btn');
@@ -6013,13 +6053,15 @@ function timerStartPause() {
 async function timerStop() {
   const mins = Math.floor(_timerElapsed() / 60);
   const sessionStart = timerSessionStart || new Date();
+  const noteOfSession = timerNote;
   _resetTimer();
   if (mins > 0) {
     try {
       await fetch('/api/study/session', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ start: sessionStart.toISOString(), minutes: mins, habit: timerHabit }),
+        body: JSON.stringify({ start: sessionStart.toISOString(), minutes: mins, habit: timerHabit, note: noteOfSession }),
       });
+      if (noteOfSession) _studySessions = null; // reload totals per note
     } catch (e) { console.error('study session save error:', e); }
     document.getElementById('timer-stat').textContent = `Saved ${mins} min to ${timerHabit}`;
     setTimeout(() => renderTimer(), 3000);
@@ -6030,11 +6072,12 @@ async function _doSave() {
   timerRunning = false;
   const mins = countdownMins;
   const sessionStart = timerSessionStart || new Date();
+  const noteOfSession = timerNote;
   _resetTimer();
   try {
     await fetch('/api/study/session', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ start: sessionStart.toISOString(), minutes: mins, habit: timerHabit }),
+      body: JSON.stringify({ start: sessionStart.toISOString(), minutes: mins, habit: timerHabit, note: noteOfSession }),
     });
   } catch {}
   document.getElementById('timer-stat').textContent = `✓ ${mins} min complete — session saved`;
@@ -6042,7 +6085,7 @@ async function _doSave() {
 }
 function _resetTimer() {
   clearInterval(timerTick); timerTick = null;
-  timerRunning = false; timerAccum = 0;
+  timerRunning = false; timerAccum = 0; timerNote = null;
   timerStartedAt = null; timerSessionStart = null;
   _saveTimerState(); renderTimer();
 }
