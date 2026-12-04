@@ -393,4 +393,8 @@ Known loose ends:
     phone checks custom foods before Open Food Facts.
   - Notes folders show cards due in their deck (`deckOfFolder`: own link or a deck with the folder's name; `dueInDeck`).
   - Macro colours are `Palette.protein/carbs/fat` (no bright cyan/orange); water buttons use the outlined theme.
+- Phone (4 Dec): hold and drag in an empty part of the Day/Week grid to make an event (mouse drags straight away);
+  `_tgSel` in index.html, snaps to 15 min, opens New event with that time; the page doesn't scroll while dragging.
+  ‹ › on the Exercise Today card change today's rota day (`shiftRotaWeb`, `/api/settings/set` key rotaStart, like
+  the Mac's shiftRota). No scroll bars anywhere on the phone page (CSS).
 

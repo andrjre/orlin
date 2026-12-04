@@ -1446,10 +1446,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._err(500, str(e))
         elif path == '/api/settings/set':
             key = body.get('key'); val = body.get('value')
-            if key not in ('cexHourlyRate', 'calendars'):
+            if key not in ('cexHourlyRate', 'calendars', 'rotaStart'):
                 self._err(400, 'key not allowed'); return
+            if key == 'rotaStart' and not (isinstance(val, str) and _re.match(r'^\d{4}-\d{2}-\d{2}$', val)):
+                self._err(400, 'bad date'); return
             try:
                 def fn(st):
+                    if key == 'rotaStart':
+                        st[key] = val
+                        st.pop('homeInstead', None)  # a different day's session: back to the gym
+                        return st
                     st[key] = float(val or 0) if key == 'cexHourlyRate' else list(val or [])
                     return st
                 st = _update_json('settings.json', {}, fn)

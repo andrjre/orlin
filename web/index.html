@@ -24,6 +24,9 @@
   --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+/* No scroll bars anywhere (pages still scroll by touch / trackpad). */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
 html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); }
 body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
 
@@ -294,6 +297,10 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
 .tg-line { position: absolute; left: -5px; right: 0; border-top: 1px solid var(--line); pointer-events: none; }
 .tg-col { flex: 1; min-width: 0; position: relative; border-right: 1px solid var(--line); -webkit-tap-highlight-color: transparent; }
 .tg-col:last-child { border-right: none; }
+.tg-col { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tg-sel { position: absolute; left: 1px; right: 1px; z-index: 3; border-radius: 6px; pointer-events: none;
+  background: rgba(147,166,183,.35); border: 1px solid var(--accent); color: var(--text);
+  font-size: 11px; font-weight: 600; padding: 3px 6px; }
 .tg-ev { position: absolute; z-index: 1; border-radius: 6px; padding: 3px 6px; overflow: hidden; color: #0B0D10; cursor: pointer;
   line-height: 1.2; box-shadow: 0 0 0 1px var(--bg); }
 .tg-t { font-size: 13px; font-weight: 600; overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
@@ -1925,7 +1932,7 @@ function renderTimeGrid(days) {
   for (let h = 1; h < 24; h++) body += `<div class="tg-line" style="top:${h * CAL_PX}px"></div>`;
   for (const d of days) {
     const key = dateKey(d);
-    body += `<div class="tg-col" onclick="calSlotTap(event,'${key}')">`;
+    body += `<div class="tg-col" data-key="${key}" onclick="calSlotTap(event,'${key}')" oncontextmenu="return false">`;
     for (const x of layoutTimed(events.filter(e => !e.allDay && eventDay(e) === key), key)) {
       const e = x.e, top = x.s * CAL_PX, h = Math.max(18, (x.en - x.s) * CAL_PX - 2), w = 100 / x.lanes;
       const end = e.end ? fmtTime(e.end) : '';
@@ -1963,6 +1970,7 @@ function renderTimeGrid(days) {
 
 // Tap an empty slot: new event there, an hour long.
 function calSlotTap(ev, key) {
+  if (_tgEatClick) return; // the end of a drag, already handled
   const r = ev.currentTarget.getBoundingClientRect();
   const h = Math.max(0, Math.min(23.5, Math.floor((ev.clientY - r.top) / CAL_PX * 2) / 2));
   showAddEvent();
@@ -2023,8 +2031,80 @@ function renderMonth() {
     if (sx == null) return;
     const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
     sx = null;
+    if (_tgSel) return; // making an event by dragging
     if (Math.abs(dx) > 70 && Math.abs(dy) < 50) navCal(dx < 0 ? 1 : -1);
   }, { passive: true });
+})();
+
+// Drag in an empty part of the day / week grid to make an event, as on the Mac:
+// press and hold (a mouse can drag straight away), drag up or down, let go.
+// The New event sheet opens with that time. Snaps to 15 minutes.
+let _tgSel = null;      // { col, key, a, b, el } while selecting (hours)
+let _tgEatClick = false;
+(() => {
+  let hold = null, start = null;
+  const hourAt = (col, y) => {
+    const r = col.getBoundingClientRect();
+    return Math.max(0, Math.min(24, Math.round((y - r.top) / CAL_PX * 4) / 4));
+  };
+  const draw = () => {
+    const a = Math.min(_tgSel.a, _tgSel.b), b = Math.max(_tgSel.a, _tgSel.b, a + 0.25);
+    _tgSel.el.style.top = (a * CAL_PX) + 'px';
+    _tgSel.el.style.height = ((b - a) * CAL_PX) + 'px';
+    const hm = x => `${pad(Math.floor(x))}:${pad(Math.round((x % 1) * 60))}`;
+    _tgSel.el.textContent = `${hm(a)} – ${hm(b)}`;
+  };
+  const begin = (col, y) => {
+    const h = hourAt(col, y);
+    const el = document.createElement('div');
+    el.className = 'tg-sel';
+    col.appendChild(el);
+    _tgSel = { col, key: col.dataset.key, a: Math.floor(h * 2) / 2, b: Math.floor(h * 2) / 2 + 0.5, el };
+    draw();
+    if (navigator.vibrate) navigator.vibrate(10);
+  };
+  const finish = () => {
+    if (!_tgSel) return;
+    const a = Math.min(_tgSel.a, _tgSel.b), b = Math.max(_tgSel.a, _tgSel.b, a + 0.25);
+    const key = _tgSel.key;
+    _tgSel.el.remove();
+    _tgSel = null;
+    _tgEatClick = true;
+    setTimeout(() => { _tgEatClick = false; }, 400);
+    const hm = x => `${pad(Math.floor(x) % 24)}:${pad(Math.round((x % 1) * 60))}`;
+    showAddEvent();
+    document.getElementById('ev-date').value = key;
+    document.getElementById('ev-start').value = hm(a);
+    document.getElementById('ev-end').value = b >= 24 ? '23:59' : hm(b);
+  };
+  const cancel = () => { clearTimeout(hold); hold = null; start = null; };
+  document.addEventListener('pointerdown', e => {
+    const col = e.target.closest && e.target.closest('.tg-col');
+    if (!col || e.target.closest('.tg-ev')) return;
+    start = { x: e.clientX, y: e.clientY, col };
+    if (e.pointerType === 'mouse') { hold = 'mouse'; return; }
+    hold = setTimeout(() => { hold = null; if (start) begin(start.col, start.y); }, 380);
+  });
+  document.addEventListener('pointermove', e => {
+    if (_tgSel) { _tgSel.b = hourAt(_tgSel.col, e.clientY); draw(); return; }
+    if (!start) return;
+    const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+    if (hold === 'mouse') {
+      if (moved > 6) { hold = null; begin(start.col, start.y); _tgSel.b = hourAt(_tgSel.col, e.clientY); draw(); }
+      return;
+    }
+    if (moved > 8) cancel(); // scrolling or swiping, not holding
+  });
+  // Touch: once selecting, the finger drags the block instead of scrolling the page.
+  document.addEventListener('touchmove', e => {
+    if (!_tgSel) return;
+    e.preventDefault();
+    _tgSel.b = hourAt(_tgSel.col, e.touches[0].clientY);
+    draw();
+  }, { passive: false });
+  document.addEventListener('pointerup', () => { cancel(); finish(); });
+  document.addEventListener('pointercancel', () => { if (!_tgSel) cancel(); });
+  document.addEventListener('touchend', () => { cancel(); finish(); });
 })();
 
 
@@ -2486,8 +2566,12 @@ function renderGym() {
     }
     html += `<div class="card">
       <div class="card-head"><span class="card-title">Today</span>${loggedToday ? '<span class="pill">logged</span>' : ''}</div>
-      <div style="font-size:18px;font-weight:700">${esc(sessLabel(s))}</div>
-      <div class="small muted" style="margin:2px 0 8px">${ld == null ? 'not logged yet' : 'last done ' + agoText(ld)}</div>
+      <div class="row" style="align-items:center;gap:6px">
+        <div style="font-size:18px;font-weight:700;flex:1;min-width:0">${esc(sessLabel(s))}</div>
+        <button class="btn" style="padding:4px 12px" onclick="shiftRotaWeb(-1)" aria-label="Previous day">‹</button>
+        <button class="btn" style="padding:4px 12px" onclick="shiftRotaWeb(1)" aria-label="Next day">›</button>
+      </div>
+      <div class="small muted" style="margin:2px 0 8px">Day ${rotaIndex((X.settings || {}).rotaStart || todayUTC(), todayUTC(), X.rota.length) + 1} of ${X.rota.length} · ${ld == null ? 'not logged yet' : 'last done ' + agoText(ld)}</div>
       <div class="row" style="flex-wrap:wrap;margin-bottom:4px">
         <button class="btn fill" onclick="startWorkout()">Start workout</button>
         <button class="btn" onclick="openLogWorkout()">Log workout</button>
@@ -2559,6 +2643,20 @@ function sparkSvg(vals) {
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
     <polyline points="${pts.join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/>
     <circle cx="${last[0]}" cy="${last[1]}" r="3" fill="var(--bright)"/></svg>`;
+}
+// Change which rota day today is (like the arrows on the Mac's rota card):
+// moves Day 1 of the rota, skipping Sundays (shiftRotaStart in core/rota.dart).
+async function shiftRotaWeb(delta) {
+  const start = (X.settings || {}).rotaStart || todayUTC();
+  let d = start, left = Math.abs(delta);
+  while (left > 0) { d = addDays(d, delta > 0 ? -1 : 1); if (weekdayUTC(d) !== 0) left--; }
+  X.settings = X.settings || {};
+  X.settings.rotaStart = d;
+  X.settings.homeInstead = null;
+  renderGym();
+  try { await postJSON('/api/settings/set', { key: 'rotaStart', value: d }); }
+  catch (e) { alert('Could not save: ' + e.message); }
+  loadExtra();
 }
 async function toggleHome() {
   const base = rotaToday();
