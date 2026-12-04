@@ -12,6 +12,7 @@ import 'ui/finances_page.dart';
 import 'ui/flashcards_page.dart';
 import 'ui/habits_page.dart';
 import 'ui/notes_page.dart';
+import 'ui/note_switcher.dart';
 import 'ui/settings_page.dart';
 import 'ui/theme.dart';
 import 'ui/today_page.dart';
@@ -276,7 +277,21 @@ class _ShellState extends State<Shell> {
       if (!kb.isMetaPressed && _typing) return false;
       if (!mounted || _notesFullscreen || ModalRoute.of(context)?.isCurrent == false) return false; // dialog open / note full screen
       final i = _digits.indexOf(e.logicalKey);
+      // In a note, Cmd+1-3 are headings.
+      if (_typing && index == 4 && i < 3) return false;
       setState(() => index = i < _mainDests.length ? i : _mainDests.length);
+      return true;
+    }
+    // Cmd+P: jump to a note from anywhere.
+    if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.keyP) {
+      final kb = HardwareKeyboard.instance;
+      if (!kb.isMetaPressed || kb.isShiftPressed || kb.isAltPressed || kb.isControlPressed) return false;
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return false;
+      showNoteSwitcher(context, widget.state).then((n) {
+        if (n == null || !mounted) return;
+        setState(() => index = 4);
+        widget.state.requestOpenNote(n.id);
+      });
       return true;
     }
     if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.keyZ)

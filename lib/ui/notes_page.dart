@@ -1969,6 +1969,18 @@ end try''';
 
   Widget _buildNotes(BuildContext context) {
     final s = widget.state;
+    final req = s.openNoteRequest;
+    if (req != null) {
+      s.openNoteRequest = null;
+      final n = s.notes.where((x) => x.id == req).firstOrNull;
+      if (n != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() => _tab = 0);
+          _select(n);
+        });
+      }
+    }
     KeywordHighlight.update(s.keywords.map((k) => k.word));
     final skip = _selected == null ? const <String>{} : s.unlinkedWords(_selected!);
     final kwSig = '${KeywordHighlight._sig}#${(skip.toList()..sort()).join('|')}';

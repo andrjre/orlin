@@ -2060,6 +2060,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A note to open on the Notes page (⌘P from anywhere); the page clears it.
+  String? openNoteRequest;
+  void requestOpenNote(String id) {
+    openNoteRequest = id;
+    notifyListeners();
+  }
+
   // ── placed flags ──
   List<PlacedFlag> flagsOn(String noteId) => [for (final f in noteFlags) if (f.noteId == noteId) f];
 
