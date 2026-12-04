@@ -1910,15 +1910,16 @@ end try''';
         .toList()..sort(naturalCompare);
     for (final folder in children) {
       final name = folder.split('/').last;
-      // Counts notes in subfolders too.
-      final folderNotes = allNotes.where((n) => n.folder == folder || n.folder.startsWith('$folder/')).toList();
+      // The folder's own notes (drawn under it) and the count, which includes subfolders.
+      final folderNotes = allNotes.where((n) => n.folder == folder).toList();
+      final countAll = allNotes.where((n) => n.folder == folder || n.folder.startsWith('$folder/')).length;
       final expanded = _expandedFolders.contains(folder);
       out.add(_FolderRow(
         key: ValueKey('folder:$folder'),
         name: name,
         fullPath: folder,
         depth: depth,
-        noteCount: folderNotes.length,
+        noteCount: countAll,
         dueDeck: widget.state.deckOfFolder(folder),
         due: widget.state.dueInDeck(widget.state.deckOfFolder(folder)),
         expanded: expanded,
