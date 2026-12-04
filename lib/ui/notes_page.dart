@@ -346,7 +346,12 @@ class _NotesPageState extends State<NotesPage> {
       if (key == LogicalKeyboardKey.keyF && shift) { _newFlashcard(); return KeyEventResult.handled; }
       // Cmd+Z right after a flag change undoes the flag (the text keeps its own undo otherwise)
       if (key == LogicalKeyboardKey.keyZ && !shift && _flagUndoFirst()) {
-        widget.state.undo();
+        widget.state.undo().then((label) {
+          if (!mounted || label == null) return;
+          final m = ScaffoldMessenger.maybeOf(context);
+          m?.hideCurrentSnackBar();
+          m?.showSnackBar(SnackBar(duration: const Duration(seconds: 2), content: Text('Undone: $label')));
+        });
         return KeyEventResult.handled;
       }
       // Cmd+Shift+L: flag this spot

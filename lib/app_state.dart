@@ -747,6 +747,10 @@ class AppState extends ChangeNotifier {
         UndoPart.goals => [for (final g in goals) g.toJson()],
         UndoPart.settings => settings.toJson(),
         UndoPart.flags => [for (final f in noteFlags) f.toJson()],
+        // Notes as their file text; restoring only brings back deleted notes and
+        // old folders (note text has the editor's own undo).
+        UndoPart.notes => {for (final n in notes) n.id: n.toFileContent()},
+        UndoPart.keywords => [for (final k in keywords) k.toJson()],
       });
 
   Future<void> _restore(UndoPart part, String json) async {
@@ -798,6 +802,23 @@ class AppState extends ChangeNotifier {
       case UndoPart.settings:
         settings = Settings.fromJson(j as Map<String, dynamic>);
         await store.saveSettings(settings);
+      case UndoPart.notes:
+        final byId = {for (final n in notes) n.id: n};
+        for (final e in (j as Map<String, dynamic>).entries) {
+          final was = Note.fromFile(e.key, e.value as String);
+          final cur = byId[e.key];
+          if (cur == null) {
+            notes.add(was);
+            await store.saveNote(was);
+          } else if (cur.folder != was.folder) {
+            cur.folder = was.folder;
+            await store.saveNote(cur);
+          }
+        }
+        notesRev++;
+      case UndoPart.keywords:
+        keywords = [for (final r in rows()) Keyword.fromJson(r)];
+        await store.saveKeywords(keywords);
       case UndoPart.flags:
         noteFlags = [for (final r in rows()) PlacedFlag.fromJson(r)];
         lastFlagChange = DateTime.now();
@@ -1935,6 +1956,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteFolder(String path) async {
+    _checkpoint('Delete folder', {UndoPart.notes, UndoPart.settings});
+    lastFlagChange = DateTime.now();
     // Remove this folder and all subfolders from the explicit list
     settings.extraFolders.removeWhere((f) => f == path || f.startsWith('$path/'));
     settings.folderDecks.removeWhere((f, _) => f == path || f.startsWith('$path/'));
@@ -2043,7 +2066,11 @@ class AppState extends ChangeNotifier {
   /// When a flag was last added, moved, changed or removed (the note editor's
   /// Cmd+Z undoes the flag when that is newer than the last typing).
   DateTime? lastFlagChange;
-  bool get undoIsFlag => _undo.isNotEmpty && _undo.last.data.keys.every((p) => p == UndoPart.flags);
+  /// The last undo step is a Notes-page action (flags, deleting a note or folder),
+  /// which the note editor's Cmd+Z should undo before its own text.
+  bool get undoIsFlag => _undo.isNotEmpty &&
+      const {'Add flag', 'Move flag', 'Edit flag', 'Remove flag', 'Delete note', 'Delete folder'}
+          .contains(_undo.last.label);
 
   Future<PlacedFlag> addNoteFlag(String noteId, double x, double y,
       {FlagType type = FlagType.general, String comment = '', int? line, double dy = 0, String anchor = ''}) async {
@@ -2142,6 +2169,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteNote(Note n) async {
+    _checkpoint('Delete note', {UndoPart.notes, UndoPart.keywords, UndoPart.flags});
+    lastFlagChange = DateTime.now();
     notes.removeWhere((x) => x.id == n.id);
     keywords.removeWhere((k) => k.noteId == n.id);
     if (noteFlags.any((f) => f.noteId == n.id)) {
@@ -2676,7 +2705,7 @@ class AppState extends ChangeNotifier {
 }
 
 /// Which data an undo step snapshots.
-enum UndoPart { habits, tasks, food, gym, events, paychecks, water, weight, cards, goals, settings, flags }
+enum UndoPart { habits, tasks, food, gym, events, paychecks, water, weight, cards, goals, settings, flags, notes, keywords }
 
 class _UndoStep {
   _UndoStep(this.label, this.data);
