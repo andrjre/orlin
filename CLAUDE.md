@@ -367,7 +367,8 @@ Known loose ends:
   and the Pi rewrite the frontmatter. Position: x = fraction of the editor width, y = px from the top of the body, so
   a flag stays on the page and doesn't follow text that moves. Editor only (not the preview, not the phone).
   The FLAGS panel lists placed flags in their colour and old inline ⚑ flags as General (grey); the expand icon opens
-  the Flags tab. Notes has two tabs (Notes / Flags, PageTab like Exercise); Flags is `FlagsBoard`, a full table with
+  the Flags tab. The expand icon in the sidebar's FLAGS header swaps the Notes page for the Flags screen (no tab row; a Notes
+  button goes back); Flags is `FlagsBoard`, a full table with
   type filters and counts (click a row to open the note at the flag, right-click for type / remove). Keyword (⌘K) and
   image are in the note toolbar; the title row keeps only full screen, preview and folder. Deleting a note deletes its flags.
 - Batch (4 Dec):

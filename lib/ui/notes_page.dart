@@ -2003,20 +2003,23 @@ end try''';
 
   @override
   Widget build(BuildContext context) {
-    if (_fullscreen) return _buildNotes(context);
-    final flags = _flagItems().length;
+    if (_tab != 1) return _buildNotes(context);
+    // Flags full screen, opened from the FLAGS header's expand icon.
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(28, 10, 28, 0),
+        padding: const EdgeInsets.fromLTRB(16, 10, 28, 0),
         child: Row(children: [
-          PageTab(label: 'Notes', selected: _tab == 0, onTap: () => setState(() => _tab = 0)),
-          const SizedBox(width: 8),
-          PageTab(label: flags == 0 ? 'Flags' : 'Flags  $flags', selected: _tab == 1,
-              onTap: () => setState(() => _tab = 1)),
+          TextButton.icon(
+            onPressed: () => setState(() => _tab = 0),
+            icon: const Icon(Icons.close_fullscreen, size: 15),
+            label: const Text('Notes'),
+            style: TextButton.styleFrom(foregroundColor: Palette.muted),
+          ),
+          const SizedBox(width: 10),
+          Text('FLAGS  ·  ${_flagItems().length}', style: Txt.label),
         ]),
       ),
-      const Divider(height: 13, color: Palette.line),
-      Expanded(child: _tab == 1 ? _flagsScreen() : _buildNotes(context)),
+      Expanded(child: _flagsScreen()),
     ]);
   }
 
