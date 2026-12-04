@@ -398,4 +398,24 @@ Known loose ends:
   `_tgSel` in index.html, snaps to 15 min, opens New event with that time; the page doesn't scroll while dragging.
   ‹ › on the Exercise Today card change today's rota day (`shiftRotaWeb`, `/api/settings/set` key rotaStart, like
   the Mac's shiftRota). No scroll bars anywhere on the phone page (CSS).
+- Batch 2 (4 Dec):
+  - Off-site backup: backup.sh also mirrors data/ to iCloud Drive/Orlin backup/current and keeps 14 daily
+    archives (no pictures) in Orlin backup/daily.
+  - Cmd+P searches inside notes too (one row per matching line, "IN NOTES"); opening a hit opens the find bar on
+    that match (`AppState.requestOpenNote(id, find:, index:)`).
+  - Week review: "Week" by the date on Today (`ui/week_review.dart`): habits table Mon-Sun, study per day and per
+    note, cards reviewed, workouts, food averages, money in; this week so far against the same days last week.
+  - Exams (`core/exams.dart`, data/exams.json): name, date, deck; `examPlan` spreads new cards over the days left
+    minus 3 review days; EXAMS list in the Cards sidebar (`ui/exams_ui.dart`), a Focus line on Today within 21 days,
+    and a deadline event `ex_<id>` on the calendar.
+  - Mac reloads note_flags.json, exams.json and custom_foods.json when the Pi writes them.
+  - Phone flags: Flag button in the note reader, then tap a line (top-level elements carry data-ln); sheet with type,
+    comment, Make card (/api/flashcards/edit, then the flag is removed); Flags list on the Notes tab.
+    Pi: /api/flags/save, /api/flags/delete. Note header is Flag / ⋯ (Keywords, Pin, Delete) / Edit so it fits.
+    Back from a sheet over a note no longer closes the note (popstate checks history.state.note).
+  - Phone study timer per note (`studyThisNote`, `timerNote`, session `note` field on the Pi).
+  - HTTPS: home CA in ~/.orlin_ca on the Mac (ca.key never leaves it); the Pi has tls/server.crt+key (valid to Mar
+    2029, SANs raspberrypi.local, 192.168.0.102, Tailscale 100.64.209.30) and serves https on 8443 next to http
+    8080. The CA downloads from http://raspberrypi.local:8080/orlin-ca.crt for the iPhone to trust. To renew,
+    re-run the openssl steps with the same CA and copy server.crt/key to ~/orlin/sync/tls.
 

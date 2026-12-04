@@ -651,7 +651,12 @@ class _ThreadingServer(ThreadingMixIn, HTTPServer):
 # cookie; the Mac app sends the password in an X-Orlin-Key header.
 PASSWORD_FILE = Path.home() / 'orlin' / 'sync' / 'password'
 _OPEN_PATHS = {'', '/index.html', '/manifest.json', '/icon.svg', '/zxing.min.js',
-               '/portions.json', '/foods_uk.json', '/api/login'}
+               '/portions.json', '/foods_uk.json', '/api/login', '/orlin-ca.crt'}
+
+# HTTPS: ~/orlin/sync/tls/server.crt + server.key (signed by the home CA made on
+# the Mac, ~/.orlin_ca). With them the server also answers https on port 8443.
+# The phone trusts it once the CA (served at /orlin-ca.crt) is installed.
+TLS_DIR = Path.home() / 'orlin' / 'sync' / 'tls'
 _login_fails: dict = {}  # ip -> [timestamps]
 
 
@@ -700,6 +705,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if path in ('', '/index.html'):
             self._file(WEB_DIR / 'index.html', 'text/html')
+        elif path == '/orlin-ca.crt':
+            self._file(TLS_DIR / 'ca.crt', 'application/x-x509-ca-cert')
         elif path == '/manifest.json':
             self._file(WEB_DIR / 'manifest.json', 'application/manifest+json')
         elif path == '/portions.json':
@@ -1749,6 +1756,16 @@ if __name__ == '__main__':
     else:
         print(f'  sync  → {MAC_USER}@{MAC_HOST}:{MAC_DATA}')
     threading.Thread(target=_retry_pending_loop, daemon=True).start()
+    crt, key = TLS_DIR / 'server.crt', TLS_DIR / 'server.key'
+    if crt.exists() and key.exists() and len(sys.argv) <= 1:
+        import ssl
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(str(crt), str(key))
+        tls = _ThreadingServer(('', 8443), Handler)
+        # Handshake in each connection's own thread, so one slow phone can't hold the others.
+        tls.socket = ctx.wrap_socket(tls.socket, server_side=True, do_handshake_on_connect=False)
+        threading.Thread(target=tls.serve_forever, daemon=True).start()
+        print('Orlin server  https://0.0.0.0:8443')
     try:
         _ThreadingServer(('', port), Handler).serve_forever()
     except KeyboardInterrupt:
