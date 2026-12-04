@@ -667,7 +667,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     try {
-      await _applyInbox(); // phone changes that arrived while Orlin was closed
+      // Phone changes that arrived while Orlin was closed. Never fatal: if the
+      // folder can't be read, the rest still loads and it is retried every 5 s.
+      try {
+        await _applyInbox();
+      } catch (_) {}
       habits = await store.loadHabits();
       gym = await store.loadGym();
       tasks = await store.loadTasks();
