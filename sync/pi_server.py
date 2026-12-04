@@ -781,7 +781,7 @@ class _ThreadingServer(ThreadingMixIn, HTTPServer):
 # cookie; the Mac app sends the password in an X-Orlin-Key header.
 PASSWORD_FILE = Path.home() / 'orlin' / 'sync' / 'password'
 _OPEN_PATHS = {'', '/index.html', '/manifest.json', '/icon.svg', '/zxing.min.js',
-               '/portions.json', '/foods_uk.json', '/api/login', '/orlin-ca.crt'}
+               '/portions.json', '/foods_uk.json', '/api/login', '/orlin-ca.crt', '/orlin.mobileconfig'}
 
 # HTTPS: ~/orlin/sync/tls/server.crt + server.key (signed by the home CA made on
 # the Mac, ~/.orlin_ca). With them the server also answers https on port 8443.
@@ -836,7 +836,11 @@ class Handler(BaseHTTPRequestHandler):
         if path in ('', '/index.html'):
             self._file(WEB_DIR / 'index.html', 'text/html')
         elif path == '/orlin-ca.crt':
-            self._file(TLS_DIR / 'ca.crt', 'application/x-x509-ca-cert')
+            # Plain (not gzipped) DER: what the iPhone's certificate installer reads.
+            self._file(TLS_DIR / 'ca.der', 'application/x-x509-ca-cert', gzip_ok=False)
+        elif path == '/orlin.mobileconfig':
+            # The same CA as an iOS configuration profile (Settings shows "Profile Downloaded").
+            self._file(TLS_DIR / 'orlin.mobileconfig', 'application/x-apple-aspen-config', gzip_ok=False)
         elif path == '/manifest.json':
             self._file(WEB_DIR / 'manifest.json', 'application/manifest+json')
         elif path == '/portions.json':
@@ -1896,10 +1900,10 @@ class Handler(BaseHTTPRequestHandler):
     def _accepts_gzip(self) -> bool:
         return 'gzip' in self.headers.get('Accept-Encoding', '')
 
-    def _file(self, p: Path, ct: str) -> None:
+    def _file(self, p: Path, ct: str, gzip_ok: bool = True) -> None:
         try:
             data = p.read_bytes()
-            if self._accepts_gzip():
+            if gzip_ok and self._accepts_gzip():
                 data = gzip.compress(data, compresslevel=6)
                 self._cors(200)
                 self.send_header('Content-Type', ct)

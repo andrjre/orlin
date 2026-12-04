@@ -373,6 +373,6 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   - Phone study timer per note (`studyThisNote`, `timerNote`, session `note` field on the Pi).
   - HTTPS: home CA in ~/.orlin_ca on the Mac (ca.key never leaves it); the Pi has tls/server.crt+key (valid to Mar
     2029, SANs raspberrypi.local, 192.168.0.102, Tailscale 100.64.209.30) and serves https on 8443 next to http
-    8080. The CA downloads from http://raspberrypi.local:8080/orlin-ca.crt for the iPhone to trust. To renew,
+    8080. The CA downloads (not gzipped) as http://raspberrypi.local:8080/orlin.mobileconfig (iOS profile) or /orlin-ca.crt (DER); both live in ~/orlin/sync/tls on the Pi. To renew,
     re-run the openssl steps with the same CA and copy server.crt/key to ~/orlin/sync/tls.
 
