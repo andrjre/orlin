@@ -192,6 +192,10 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
         Future<void> save() async {
           final g = double.tryParse(goal.text.trim());
           if (hasGoal && !hasParts() && (g == null || g <= 0)) return setS(() => error = 'Enter a goal above 0.');
+          // A number in Unit was meant as the goal ("Post an item" ended up "0 / 1 2").
+          if (RegExp(r'^\s*[0-9.,]+\s*$').hasMatch(unitCtrl.text)) {
+            return setS(() => error = 'The number goes in Daily goal; Unit is a word like min or pages.');
+          }
           final ok = await state.editHabit(h,
               name: name.text, emoji: emoji.text,
               goal: hasParts() ? null : g, unit: hasGoal && !hasParts() ? unitCtrl.text : null,

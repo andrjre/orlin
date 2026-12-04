@@ -1291,6 +1291,8 @@ class Handler(BaseHTTPRequestHandler):
                     if goal not in (None, '') and float(goal) > 0:
                         goal = float(goal)
                         unit = (body.get('unit') if body.get('unit') is not None else h.get('unit') or '').strip()
+                        if _re.match(r'^[0-9.,]+$', unit):
+                            raise ValueError('The number goes in Daily goal; Unit is a word like min or pages.')
                         if unit.lower() in ('mins', 'minute', 'minutes'): unit = 'min'
                         if unit != (h.get('unit') or '') or goal != h.get('goal'):
                             hist = h.get('history') or []

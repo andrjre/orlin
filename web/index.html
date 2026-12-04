@@ -4155,6 +4155,7 @@ async function saveHabitEdit(name) {
   const newName = _val('he-name');
   if (!newName) { alert('The habit needs a name.'); return; }
   const parts = _val('he-parts').split(',').map(x => x.trim()).filter(Boolean);
+  if (/^[0-9.,]+$/.test(_val('he-unit'))) { alert('The number goes in Daily goal; Unit is a word like min or pages.'); return; }
   const r = await _post('/api/habit/edit', { name, newName, emoji: _val('he-emoji'), goal: parts.length ? '' : _val('he-goal'), unit: parts.length ? '' : _val('he-unit'), parts, today: todayUTC() });
   if (!r) return;
   await _reloadAll();
