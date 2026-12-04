@@ -180,7 +180,7 @@ class _CalendarPageState extends State<CalendarPage> {
         ),
       ),
     );
-    titleCtrl.dispose();
+    disposeAfterClose([titleCtrl]);
   }
 
   void _saveNew(BuildContext ctx, TextEditingController titleCtrl,
@@ -287,7 +287,7 @@ class _CalendarPageState extends State<CalendarPage> {
         ),
       ),
     );
-    titleCtrl.dispose();
+    disposeAfterClose([titleCtrl]);
   }
 
   void _saveDeadline(BuildContext ctx, TextEditingController titleCtrl, DateTime date, TimeOfDay? time, Color color,
@@ -406,7 +406,7 @@ class _CalendarPageState extends State<CalendarPage> {
         ),
       ),
     );
-    titleCtrl.dispose();
+    disposeAfterClose([titleCtrl]);
   }
 
   Future<void> _showEventPopup(CalendarEvent event) async {

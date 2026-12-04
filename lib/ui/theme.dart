@@ -430,3 +430,18 @@ class PageTab extends StatelessWidget {
   );
 }
 
+/// Disposes a dialog's text controllers once it has finished closing. Disposing
+/// them straight after `await showDialog` broke the closing animation's frames
+/// (the fields still drew with them).
+void disposeAfterClose(Iterable<ChangeNotifier> controllers) {
+  final list = controllers.toList();
+  Future.delayed(const Duration(milliseconds: 600), () {
+    for (final c in list) {
+      c.dispose();
+    }
+  });
+}
+
+/// Screens that use the number keys themselves (flashcard study rates with
+/// 1-4) hold this while open, so the 1-9 page shortcuts leave the keys alone.
+final digitKeysClaimed = ValueNotifier<int>(0);

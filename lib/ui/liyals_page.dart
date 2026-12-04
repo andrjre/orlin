@@ -169,7 +169,7 @@ Future<void> _showEditEntryDialog(BuildContext context, AppState state, TrackerR
             TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Item name', isDense: true)),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
-              value: _statuses.contains(status) ? status : _statuses.first,
+              initialValue: _statuses.contains(status) ? status : _statuses.first,
               decoration: const InputDecoration(labelText: 'Status', isDense: true),
               items: [for (final s in _statuses) DropdownMenuItem(value: s, child: Text(s))],
               onChanged: (v) { if (v != null) setS(() => status = v); },
@@ -244,7 +244,7 @@ Future<void> _showEditEntryDialog(BuildContext context, AppState state, TrackerR
       ),
     ),
   );
-  nameCtrl.dispose(); boughtCtrl.dispose(); priceCtrl.dispose(); platformCtrl.dispose();
+  disposeAfterClose([nameCtrl, boughtCtrl, priceCtrl, platformCtrl]);
 }
 
 Future<void> showAddListingDialog(BuildContext context, AppState state) async {
@@ -295,9 +295,7 @@ Future<void> showAddListingDialog(BuildContext context, AppState state) async {
       ],
     ),
   );
-  nameCtrl.dispose();
-  boughtCtrl.dispose();
-  platformCtrl.dispose();
+  disposeAfterClose([nameCtrl, boughtCtrl, platformCtrl]);
 }
 
 class _Banner extends StatelessWidget {
@@ -697,7 +695,8 @@ class _ListingEditorState extends State<_ListingEditor> {
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: DropdownButtonFormField<String>(
-                value: itemTypes.containsKey(fields['type']) ? fields['type'] : 'other',
+                key: ValueKey('type:${fields['type']}'),
+                initialValue: itemTypes.containsKey(fields['type']) ? fields['type'] : 'other',
                 isDense: true,
                 decoration: const InputDecoration(labelText: 'Type', isDense: true),
                 items: [for (final e in itemTypes.entries) DropdownMenuItem(value: e.key, child: Text(e.value.label))],
@@ -707,7 +706,8 @@ class _ListingEditorState extends State<_ListingEditor> {
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: DropdownButtonFormField<String>(
-                value: fields['gender'] == 'women' ? 'women' : 'men',
+                key: ValueKey('gender:${fields['gender']}'),
+                initialValue: fields['gender'] == 'women' ? 'women' : 'men',
                 isDense: true,
                 decoration: const InputDecoration(labelText: 'Gender', isDense: true),
                 items: const [

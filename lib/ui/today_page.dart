@@ -196,7 +196,7 @@ class _TodayPageState extends State<TodayPage> {
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   buildDefaultDragHandles: false,
-                  onReorder: (o, n) => s.reorderHabits(o, n),
+                  onReorderItem: (o, n) => s.reorderHabits(o, n > o ? n + 1 : n),
                   children: [
                     for (var i = 0; i < habits.length; i++)
                       Padding(
@@ -339,7 +339,7 @@ class _TodayPageState extends State<TodayPage> {
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       buildDefaultDragHandles: false,
-                      onReorder: canDrag ? (o, n) => s.reorderTasksIn(filtered, o, n) : (_, __) {},
+                      onReorderItem: canDrag ? (o, n) => s.reorderTasksIn(filtered, o, n > o ? n + 1 : n) : (_, __) {},
                       children: [
                         for (var i = 0; i < filtered.length; i++)
                           Padding(
@@ -907,7 +907,7 @@ class _TaskTile extends StatelessWidget {
         ],
       ),
     );
-    ctrl.dispose();
+    disposeAfterClose([ctrl]);
   }
 
   Future<void> _showTagsDialog(BuildContext context) async {
@@ -979,7 +979,7 @@ class _TaskTile extends StatelessWidget {
         );
       }),
     );
-    ctrl.dispose();
+    disposeAfterClose([ctrl]);
   }
 
   Future<void> _pickDeadline(BuildContext context) async {
@@ -1483,7 +1483,7 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
         ],
       ),
     );
-    ctrl.dispose();
+    disposeAfterClose([ctrl]);
     if (m != null) {
       s.studyTimerNotice = null;
       s.setStudyTimerMinutes(m);

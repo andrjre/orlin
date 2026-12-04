@@ -1016,8 +1016,7 @@ class _WeightSection extends StatelessWidget {
         ],
       )),
     );
-    kgCtrl.dispose();
-    dateCtrl.dispose();
+    disposeAfterClose([kgCtrl, dateCtrl]);
   }
 
   void _save(BuildContext ctx, TextEditingController kgCtrl, DateTime date) {

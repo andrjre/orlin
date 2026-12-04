@@ -275,6 +275,9 @@ class _ShellState extends State<Shell> {
       final kb = HardwareKeyboard.instance;
       if (kb.isShiftPressed || kb.isControlPressed || kb.isAltPressed) return false;
       if (!kb.isMetaPressed && _typing) return false;
+      // A screen using the number keys itself (flashcard study) keeps plain digits.
+      if (!kb.isMetaPressed && digitKeysClaimed.value > 0 &&
+          index < _mainDests.length && _mainDests[index].$2 == 'Cards') return false;
       if (!mounted || _notesFullscreen || ModalRoute.of(context)?.isCurrent == false) return false; // dialog open / note full screen
       final i = _digits.indexOf(e.logicalKey);
       // In a note, Cmd+1-3 are headings.

@@ -766,6 +766,7 @@ class _StudyViewState extends State<_StudyView> {
   @override
   void initState() {
     super.initState();
+    digitKeysClaimed.value++; // 1-4 rate the card here, not switch pages
     _focus = FocusNode();
     _sessionStart = DateTime.now();
     _buildQueue();
@@ -808,6 +809,7 @@ class _StudyViewState extends State<_StudyView> {
 
   @override
   void dispose() {
+    digitKeysClaimed.value--;
     _focus.dispose();
     super.dispose();
   }
@@ -1555,7 +1557,7 @@ class _CardDialogState extends State<_CardDialog> {
         if (widget.decks.isNotEmpty) ...[
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
-            value: widget.decks.contains(_deck) ? _deck : '',
+            initialValue: widget.decks.contains(_deck) ? _deck : '',
             decoration: const InputDecoration(labelText: 'Deck', isDense: true),
             items: [
               const DropdownMenuItem(value: '', child: Text('— No deck —')),

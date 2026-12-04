@@ -86,7 +86,7 @@ Future<CalendarEvent?> pickEvent(BuildContext context, AppState state, {String? 
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel'))],
       );
     }),
-  ).whenComplete(q.dispose);
+  ).whenComplete(() => disposeAfterClose([q]));
 }
 
 Widget _pickRow(BuildContext ctx, CalendarEvent e, bool current) => Material(

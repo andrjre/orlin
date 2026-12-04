@@ -294,10 +294,7 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
       },
     ),
   );
-  name.dispose(); emoji.dispose(); goal.dispose(); unitCtrl.dispose();
-  for (final c in parts) {
-    c.dispose();
-  }
+  disposeAfterClose([name, emoji, goal, unitCtrl, ...parts]);
 }
 
 class HabitDetailPage extends StatefulWidget {
@@ -637,9 +634,7 @@ class _GoalsSection extends StatelessWidget {
         ),
       ),
     );
-    titleCtrl.dispose();
-    metricCtrl.dispose();
-    targetCtrl.dispose();
+    disposeAfterClose([titleCtrl, metricCtrl, targetCtrl]);
   }
 
   @override
@@ -788,8 +783,7 @@ class _GoalTile extends StatelessWidget {
         ),
       ),
     );
-    titleCtrl.dispose(); metricCtrl.dispose();
-    targetCtrl.dispose(); currentCtrl.dispose();
+    disposeAfterClose([titleCtrl, metricCtrl, targetCtrl, currentCtrl]);
   }
 
   @override

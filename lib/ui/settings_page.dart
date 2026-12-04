@@ -344,7 +344,7 @@ class _SettingRow extends StatelessWidget {
           Switch(
             value: value,
             onChanged: (_) => onToggle(),
-            activeColor: Palette.accent,
+            activeThumbColor: Palette.accent,
           ),
         ],
       ),
