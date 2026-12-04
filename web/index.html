@@ -5133,10 +5133,17 @@ function renderUsual() {
   if (el) el.innerHTML = '';
 }
 const _qtyLabel = u => u.unit === 'g' || u.unit === 'ml' ? `${fmtNum(u.qty)}${u.unit}` : u.unit === 'serving' ? (u.qty == 1 ? '1 serving' : `${fmtNum(u.qty)} servings`) : `${fmtNum(u.qty)} ${u.unit}`;
+let _pendingBarcode = null; // a scanned barcode that wasn't found
 async function logManualFood() {
   const n = id => parseFloat((_val(id) || '').replace(',', '.'));
   const name = _val('mf-name'), kcal = n('mf-kcal'), qty = n('mf-qty') || 1;
   if (!name || !(kcal >= 0)) { alert('Enter a name and calories.'); return; }
+  if (_pendingBarcode) {
+    const code = _pendingBarcode;
+    _pendingBarcode = null;
+    postJSON('/api/custom_food/add', { name, kcal, perServing: true, servingName: _val('mf-unit') || 'serving',
+      p: n('mf-p') || 0, c: n('mf-c') || 0, f: n('mf-f') || 0, code }).catch(() => {});
+  }
   const entry = { id: String(Date.now()), date: foodDate, name, meal: _foodMeal || _guessMeal(), kcal, qty,
     unit: _val('mf-unit') || 'serving', p: n('mf-p') || 0, c: n('mf-c') || 0, f: n('mf-f') || 0 };
   foodEntries.push(entry);
@@ -5565,6 +5572,19 @@ async function lookupBarcode() {
       barcode.length === 12 ? '0' + barcode : null,
       barcode.length === 13 && barcode.startsWith('00000') ? barcode.slice(5) : null,
       barcode.length === 8 ? '00000' + barcode : null].filter(Boolean))];
+    // A barcode you typed a food in for before (custom_foods.json, shared with the Mac).
+    let mine = [];
+    try { mine = await fetchJSON('/data/custom_foods.json'); } catch (_) {}
+    const known = (mine || []).find(f => f.code && cands.includes(f.code));
+    if (known) {
+      _barcodeStatus('');
+      selectFood(known.perServing
+        ? { name: known.name, unit: known.servingName || 'serving', serving: 1, kcal: known.kcal,
+            protein: known.p || 0, carbs: known.c || 0, fat: known.f || 0, yours: true }
+        : { name: known.name, unit: 'g', serving: 100, kcal: known.kcal,
+            protein: known.p || 0, carbs: known.c || 0, fat: known.f || 0 });
+      return;
+    }
     let food = null;
     for (const c of cands) {
       food = await offProduct(c);
@@ -5572,7 +5592,9 @@ async function lookupBarcode() {
       if (food) break;
     }
     if (!food) {
-      // Not in Open Food Facts: type it in from the pack.
+      // Not in Open Food Facts: type it in from the pack. What's typed is saved
+      // with this barcode, so the next scan finds it.
+      _pendingBarcode = barcode;
       foodTab('manual');
       const st = document.getElementById('food-tab-body');
       if (st) st.insertAdjacentHTML('afterbegin', '<div class="small" style="color:var(--warn);margin-bottom:8px">Not in Open Food Facts. Type it in from the pack.</div>');

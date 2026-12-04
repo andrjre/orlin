@@ -1604,6 +1604,24 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({'ok': True, 'keyword': k})
             except Exception as e:
                 self._err(500, str(e))
+        elif path == '/api/custom_food/add':
+            # A food typed in for a barcode Open Food Facts doesn't know (same fields
+            # as the Mac's custom_foods.json); one entry per barcode.
+            name = str(body.get('name', '')).strip()
+            code = str(body.get('code', '')).strip()
+            if not name or not code:
+                self._err(400, 'name and code required'); return
+            try:
+                food = {'name': name, 'kcal': float(body.get('kcal') or 0), 'perServing': bool(body.get('perServing', True)),
+                        'servingName': str(body.get('servingName') or 'serving'), 'code': code}
+                for k in ('p', 'c', 'f'):
+                    if body.get(k): food[k] = float(body[k])
+                def fn(lst):
+                    return [x for x in (lst or []) if x.get('code') != code] + [food]
+                _update_json('custom_foods.json', [], fn)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
         elif path == '/api/settings/list':
             # Add or remove one value in a settings list (pinned notes,
             # archived habits). Archiving unpins, unarchiving pins, as on the Mac.
