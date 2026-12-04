@@ -898,6 +898,7 @@ end try''']);
       _openTabs[_activeTabIndex].body = n.body;
     }
     widget.state.saveNote(n);
+    widget.state.reanchorFlagsOn(n);
   }
 
   // After any format change, restore focus so the selection stays highlighted.
@@ -1201,13 +1202,14 @@ end try''';
     final s = widget.state;
     final n = _selected;
     if (n == null) return;
+    final a = _bodyEditorKey.currentState?.anchorAt(y);
     if (id != null) {
       final f = s.noteFlags.where((f) => f.id == id).firstOrNull;
-      if (f != null) await s.updateNoteFlag(f, x: x, y: y);
+      if (f != null) await s.updateNoteFlag(f, x: x, y: y, line: a?.line, dy: a?.dy, anchor: a?.anchor);
       return;
     }
     // Put down first; click it afterwards for type and comment.
-    await s.addNoteFlag(n.id, x, y, type: _lastFlagType);
+    await s.addNoteFlag(n.id, x, y, type: _lastFlagType, line: a?.line, dy: a?.dy ?? 0, anchor: a?.anchor ?? '');
   }
 
   static FlagType _lastFlagType = FlagType.general;
@@ -1308,7 +1310,7 @@ end try''';
     if (_selected?.id != i.note.id) _select(i.note);
     if (_preview) setState(() => _preview = false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _bodyEditorKey.currentState?.revealY(p.y));
+      WidgetsBinding.instance.addPostFrameCallback((_) => _bodyEditorKey.currentState?.revealFlag(p));
     });
   }
 
@@ -2084,6 +2086,7 @@ end try''';
                         onDropFlag: _dropFlag,
                         onFlagTap: _editFlag,
                         onFlagMenu: (f, g) => showFlagMenu(context, widget.state, f, g),
+                        onAnchorFlags: (list) => widget.state.anchorNoteFlags(list),
                         onSetLinked: (word, linked) {
                           final n = _selected;
                           if (n != null) widget.state.setKeywordLinked(n, word, linked);
@@ -3283,6 +3286,7 @@ class _NoteBodyEditor extends StatefulWidget {
     this.onDropFlag,
     this.onFlagTap,
     this.onFlagMenu,
+    this.onAnchorFlags,
   });
 
   final _MdController controller;
@@ -3302,6 +3306,8 @@ class _NoteBodyEditor extends StatefulWidget {
   final void Function(String? id, double x, double y)? onDropFlag;
   final void Function(PlacedFlag)? onFlagTap;
   final void Function(PlacedFlag, Offset global)? onFlagMenu;
+  /// Old flags (no line yet) with the line each belongs to.
+  final void Function(List<(PlacedFlag, ({int line, double dy, String anchor}))>)? onAnchorFlags;
 
   @override
   State<_NoteBodyEditor> createState() => _NoteBodyEditorState();
@@ -4075,7 +4081,9 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
         // Spacer at the bottom so clicking below the last image focuses the last text block
         children.add(const SizedBox(height: 120));
         _scheduleReflow();
+        _scheduleMeasure();
         _layerW = maxW;
+        final bodyLines = _edBlocksToBody(_blocks).split('\n');
         return SingleChildScrollView(
           controller: _scroll,
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
@@ -4093,7 +4101,7 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
                 for (final f in widget.flags)
                   Positioned(
                     left: f.x * maxW - FlagMark.tipX,
-                    top: f.y - FlagMark.tipY,
+                    top: _flagY(f, bodyLines) - FlagMark.tipY,
                     child: FlagMark(
                       flag: f,
                       onTap: () => widget.onFlagTap?.call(f),
@@ -4109,6 +4117,100 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
   }
 
   // ── placed flags ──
+  // Each body line's top in the flag layer (null for image/table lines),
+  // measured after layout. Flags hang off their line (PlacedFlag.line + dy).
+  List<double?> _lineTops = const [];
+  bool _measureQueued = false;
+
+  void _scheduleMeasure() {
+    if (_measureQueued) return;
+    _measureQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measureQueued = false;
+      if (mounted) _measureLines();
+    });
+  }
+
+  void _measureLines() {
+    final layer = _layerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (layer == null || !layer.attached) return;
+    final tops = <double?>[];
+    var ci = 0;
+    for (final b in _blocks) {
+      final n = '\n'.allMatches(_edBlocksToBody([b])).length + 1;
+      if (b is _EdText && ci < _textKeys.length) {
+        final ctx = _textKeys[ci].currentContext;
+        final re = ctx == null ? null : _NotesPageState._findRenderEditable(ctx);
+        final ls = _ctrls[ci].text.split('\n');
+        var off = 0;
+        for (var k = 0; k < n; k++) {
+          double? top;
+          if (re != null && re.attached && k < ls.length) {
+            final caret = re.getLocalRectForCaret(TextPosition(offset: off));
+            top = layer.globalToLocal(re.localToGlobal(caret.topLeft)).dy;
+          }
+          tops.add(top);
+          if (k < ls.length) off += ls[k].length + 1;
+        }
+        ci++;
+      } else {
+        for (var k = 0; k < n; k++) {
+          tops.add(null);
+        }
+      }
+    }
+    var same = tops.length == _lineTops.length;
+    for (var i = 0; same && i < tops.length; i++) {
+      final a = tops[i], b = _lineTops[i];
+      same = (a == null && b == null) || (a != null && b != null && (a - b).abs() < 0.5);
+    }
+    if (!same) setState(() => _lineTops = tops);
+    // Flags from before lines were used get a line now.
+    final old = [for (final f in widget.flags) if (f.line == null) f];
+    if (old.isNotEmpty) {
+      final out = <(PlacedFlag, ({int line, double dy, String anchor}))>[];
+      for (final f in old) {
+        final a = anchorAt(f.y);
+        if (a != null) out.add((f, a));
+      }
+      if (out.isNotEmpty) widget.onAnchorFlags?.call(out);
+    }
+  }
+
+  double? _topOf(int line) {
+    for (var i = line.clamp(0, _lineTops.length - 1); i >= 0; i--) {
+      final t = i < _lineTops.length ? _lineTops[i] : null;
+      if (t != null) return t;
+    }
+    return null;
+  }
+
+  double _flagY(PlacedFlag f, List<String> lines) {
+    final r = resolveFlagLine(f, lines);
+    if (r == null || _lineTops.isEmpty) return f.y;
+    final top = _topOf(r);
+    return top == null ? f.y : top + f.dy;
+  }
+
+  /// The line a flag dropped at layer [y] belongs to: the last text line whose
+  /// top is at or above it.
+  ({int line, double dy, String anchor})? anchorAt(double y) {
+    if (_lineTops.isEmpty) return null;
+    final lines = _edBlocksToBody(_blocks).split('\n');
+    int? best;
+    for (var i = 0; i < _lineTops.length && i < lines.length; i++) {
+      final t = _lineTops[i];
+      if (t == null) continue;
+      if (t <= y || best == null) best = i;
+      if (t > y) break;
+    }
+    if (best == null) return null;
+    return (line: best, dy: y - _lineTops[best]!, anchor: lines[best].trim());
+  }
+
+  /// Scrolls so [f] is in view.
+  void revealFlag(PlacedFlag f) => revealY(_flagY(f, _edBlocksToBody(_blocks).split('\n')));
+
   void _acceptFlag(DragTargetDetails<FlagDrag> d) {
     final box = _layerKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return;

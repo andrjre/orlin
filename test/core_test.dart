@@ -238,4 +238,21 @@ void main() {
     final fs = flagsIn('text ⚑<!--flag: why this?--> more');
     expect(fs.single.text, 'why this?');
   });
+
+  test('flags follow their line when lines are added above or the line is edited', () {
+    final f = PlacedFlag(id: 'a', noteId: 'n', x: 0.5, y: 0, line: 2, dy: 4, anchor: 'Basic file system');
+    var lines = ['# Layers', '- Application', 'Basic file system', '- Disk'];
+    expect(resolveFlagLine(f, lines), 2);
+    lines = ['# Layers', 'new line', 'another', '- Application', 'Basic file system', '- Disk'];
+    expect(resolveFlagLine(f, lines), 4);
+    expect(reanchorFlags([f], lines), isTrue);
+    expect(f.line, 4);
+    lines = ['# Layers', 'new line', 'another', '- Application', 'Basic file system (BFS)', '- Disk'];
+    expect(resolveFlagLine(f, lines), 4); // edited in place: same line
+    reanchorFlags([f], lines);
+    expect(f.anchor, 'Basic file system (BFS)');
+    final old = PlacedFlag(id: 'b', noteId: 'n', x: 0.5, y: 120);
+    expect(resolveFlagLine(old, lines), isNull);
+    expect(PlacedFlag.fromJson(f.toJson()).line, 4);
+  });
 }

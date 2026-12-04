@@ -36,8 +36,12 @@ String removeFlagAt(String body, int start) {
 //
 // A placed flag is a small flag dropped anywhere on a note, on a layer above the
 // text (it may cover words). Kept in data/note_flags.json, not in the note file,
-// so saving the note on the phone or the Mac can never drop them. The position
-// is on the page: x as a fraction of the note's width, y in pixels from the top.
+// so saving the note on the phone or the Mac can never drop them.
+//
+// Position: x is a fraction of the note's width. Vertically a flag is tied to a
+// line of the note body ([line], whose text was [anchor]) and sits [dy] px below
+// that line's top, so it moves with its line when text above changes. [y] (px from
+// the top) is only the fallback for flags made before lines were used.
 
 enum FlagType {
   general('General', 0xFF9AA0A6, 'Come back to this.'),
@@ -64,6 +68,9 @@ class PlacedFlag {
     required this.y,
     this.type = FlagType.general,
     this.comment = '',
+    this.line,
+    this.dy = 0,
+    this.anchor = '',
     DateTime? created,
   }) : created = created ?? DateTime.now().toUtc();
 
@@ -73,6 +80,9 @@ class PlacedFlag {
   double y; // pixels from the top of the note body
   FlagType type;
   String comment;
+  int? line;      // body line the flag belongs to; null = old flag, use y
+  double dy;      // px below that line's top
+  String anchor;  // that line's text (trimmed), to find it again when lines move
   final DateTime created;
 
   Map<String, dynamic> toJson() => {
@@ -82,6 +92,9 @@ class PlacedFlag {
         'y': double.parse(y.toStringAsFixed(1)),
         'type': type.name,
         if (comment.isNotEmpty) 'comment': comment,
+        if (line != null) 'line': line,
+        if (line != null) 'dy': double.parse(dy.toStringAsFixed(1)),
+        if (line != null) 'anchor': anchor,
         'created': created.toIso8601String(),
       };
 
@@ -92,6 +105,43 @@ class PlacedFlag {
         y: ((j['y'] as num?)?.toDouble() ?? 0).clamp(0.0, double.infinity),
         type: FlagType.parse(j['type']),
         comment: (j['comment'] as String?) ?? '',
+        line: (j['line'] as num?)?.toInt(),
+        dy: (j['dy'] as num?)?.toDouble() ?? 0,
+        anchor: (j['anchor'] as String?) ?? '',
         created: DateTime.tryParse(j['created'] as String? ?? '') ?? DateTime.now().toUtc(),
       );
+}
+
+/// The body line a flag belongs to now: its own line if that still has the
+/// anchor text, else the nearest line with that text, else the same number.
+/// Null for old flags with no line.
+int? resolveFlagLine(PlacedFlag f, List<String> lines) {
+  final l = f.line;
+  if (l == null || lines.isEmpty) return null;
+  if (l < lines.length && lines[l].trim() == f.anchor) return l;
+  if (f.anchor.isNotEmpty) {
+    int? best;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].trim() == f.anchor && (best == null || (i - l).abs() < (best - l).abs())) best = i;
+    }
+    if (best != null) return best;
+  }
+  return l.clamp(0, lines.length - 1);
+}
+
+/// After the note text changed: points each flag at its line again and updates
+/// the anchor text (a line edited in place keeps its flags). True if any changed.
+bool reanchorFlags(Iterable<PlacedFlag> flags, List<String> lines) {
+  var changed = false;
+  for (final f in flags) {
+    final r = resolveFlagLine(f, lines);
+    if (r == null) continue;
+    final a = lines[r].trim();
+    if (r != f.line || a != f.anchor) {
+      f.line = r;
+      f.anchor = a;
+      changed = true;
+    }
+  }
+  return changed;
 }

@@ -2030,30 +2030,53 @@ class AppState extends ChangeNotifier {
   bool get undoIsFlag => _undo.isNotEmpty && _undo.last.data.keys.every((p) => p == UndoPart.flags);
 
   Future<PlacedFlag> addNoteFlag(String noteId, double x, double y,
-      {FlagType type = FlagType.general, String comment = ''}) async {
+      {FlagType type = FlagType.general, String comment = '', int? line, double dy = 0, String anchor = ''}) async {
     _checkpoint('Add flag', {UndoPart.flags});
     lastFlagChange = DateTime.now();
     final f = PlacedFlag(
-        id: 'f${DateTime.now().microsecondsSinceEpoch}', noteId: noteId, x: x, y: y, type: type, comment: comment);
+        id: 'f${DateTime.now().microsecondsSinceEpoch}', noteId: noteId, x: x, y: y, type: type, comment: comment,
+        line: line, dy: dy, anchor: anchor);
     noteFlags.add(f);
     notifyListeners();
     unawaited(store.saveNoteFlags(noteFlags)); // the type dialog opens straight away
     return f;
   }
 
-  Future<void> updateNoteFlag(PlacedFlag f, {double? x, double? y, FlagType? type, String? comment}) async {
+  Future<void> updateNoteFlag(PlacedFlag f,
+      {double? x, double? y, FlagType? type, String? comment, int? line, double? dy, String? anchor}) async {
     final moves = x != null || y != null;
     final changes = (x != null && x != f.x) || (y != null && y != f.y) ||
         (type != null && type != f.type) || (comment != null && comment.trim() != f.comment);
     if (!changes) return;
     _checkpoint(moves ? 'Move flag' : 'Edit flag', {UndoPart.flags});
     lastFlagChange = DateTime.now();
+    if (line != null) {
+      f.line = line;
+      f.dy = dy ?? 0;
+      f.anchor = anchor ?? '';
+    }
     if (x != null) f.x = x.clamp(0.0, 1.0);
     if (y != null) f.y = y < 0 ? 0 : y;
     if (type != null) f.type = type;
     if (comment != null) f.comment = comment.trim();
     notifyListeners();
     await store.saveNoteFlags(noteFlags);
+  }
+
+  /// Gives old flags (no line) their line. No undo step: nothing visible changes.
+  Future<void> anchorNoteFlags(List<(PlacedFlag, ({int line, double dy, String anchor}))> list) async {
+    for (final (f, a) in list) {
+      f.line = a.line;
+      f.dy = a.dy;
+      f.anchor = a.anchor;
+    }
+    notifyListeners();
+    await store.saveNoteFlags(noteFlags);
+  }
+
+  /// After [n]'s text was saved: keeps each of its flags on its line.
+  Future<void> reanchorFlagsOn(Note n) async {
+    if (reanchorFlags(flagsOn(n.id), n.body.split('\n'))) await store.saveNoteFlags(noteFlags);
   }
 
   /// Adds flags converted from old inline ⚑ markers (no undo step: the markers
