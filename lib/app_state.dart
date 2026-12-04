@@ -1925,7 +1925,12 @@ class AppState extends ChangeNotifier {
   // ---------------------------------------------------------------- notes
 
   Future<Note> createNote() async {
-    final id = DateTime.now().millisecondsSinceEpoch.toString();
+    // Millisecond ids, made unique: two notes in the same millisecond got one id.
+    var ms = DateTime.now().millisecondsSinceEpoch;
+    while (notes.any((n) => n.id == '$ms')) {
+      ms++;
+    }
+    final id = '$ms';
     final n = Note(id: id, title: '');
     notes.insert(0, n);
     await store.saveNote(n);
