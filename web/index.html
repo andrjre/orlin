@@ -1230,6 +1230,42 @@ body.modal-open { overflow: hidden; }
   </div>
   <div class="sh-body" id="sh-body"><div class="sh-inner" id="sh-inner"></div></div>
 </div>
+<div id="login" style="display:none;position:fixed;inset:0;z-index:9999;background:var(--bg);align-items:center;justify-content:center;padding:24px">
+  <form onsubmit="event.preventDefault();doLogin()" style="width:100%;max-width:320px">
+    <div style="font-size:22px;font-weight:600;margin-bottom:18px">Orlin</div>
+    <label class="small muted">Password</label>
+    <input class="inp" id="login-pw" type="password" autocomplete="current-password" style="width:100%;margin:4px 0 12px">
+    <div id="login-err" class="small" style="color:var(--warn);min-height:18px;margin-bottom:8px"></div>
+    <button class="btn fill" style="width:100%" type="submit">Log in</button>
+  </form>
+</div>
+<script>
+// ── password: any 401 from the Pi shows the login screen ──
+const _origFetch = window.fetch.bind(window);
+window.fetch = async (...a) => {
+  const r = await _origFetch(...a);
+  const u = String(a[0] && a[0].url || a[0] || '');
+  if (r.status === 401 && (u.startsWith('/') || u.startsWith(location.origin)) && !u.includes('/api/login')) showLogin();
+  return r;
+};
+function showLogin() {
+  const el = document.getElementById('login');
+  if (el.style.display === 'flex') return;
+  el.style.display = 'flex';
+  setTimeout(() => document.getElementById('login-pw').focus(), 50);
+}
+async function doLogin() {
+  const pw = document.getElementById('login-pw').value;
+  const err = document.getElementById('login-err');
+  err.textContent = '';
+  try {
+    const r = await _origFetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { err.textContent = j.error || 'Could not log in'; return; }
+    location.reload();
+  } catch (e) { err.textContent = 'Could not reach Orlin'; }
+}
+</script>
 <script>
 // ── bottom tabs ──
 const TAB_SECTIONS = {

@@ -1731,11 +1731,22 @@ class AppState extends ChangeNotifier {
     _piSyncTimer = Timer.periodic(const Duration(seconds: 30), (_) => _pullFromPi());
   }
 
+  /// The Pi's password (~/.orlin_pi_key), sent with each request to the Pi.
+  String _piKey() {
+    try {
+      return File('${Platform.environment['HOME']}/.orlin_pi_key').readAsStringSync().trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
   Future<void> _pullFromPi() async {
     try {
       final client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 5);
       final req = await client.getUrl(Uri.parse('$_piUrl/api/all'));
+      final key = _piKey();
+      if (key.isNotEmpty) req.headers.set('X-Orlin-Key', key);
       final res = await req.close();
       if (res.statusCode != 200) { client.close(); return; }
       final body = await res.transform(const Utf8Decoder()).join();

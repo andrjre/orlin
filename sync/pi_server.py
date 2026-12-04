@@ -9,6 +9,8 @@ Edit CONFIG below, then:
 """
 
 import gzip
+import hashlib
+import hmac
 import json
 import os
 import subprocess
@@ -622,7 +624,43 @@ class _ThreadingServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
 
 
+# ── password ──────────────────────────────────────────────────────────────────
+# ~/orlin/sync/password holds the password (one line). Without that file the
+# server is open, as before. The phone logs in once (/api/login) and keeps a
+# cookie; the Mac app sends the password in an X-Orlin-Key header.
+PASSWORD_FILE = Path.home() / 'orlin' / 'sync' / 'password'
+_OPEN_PATHS = {'', '/index.html', '/manifest.json', '/icon.svg', '/zxing.min.js',
+               '/portions.json', '/foods_uk.json', '/api/login'}
+_login_fails: dict = {}  # ip -> [timestamps]
+
+
+def _password() -> str:
+    try:
+        return PASSWORD_FILE.read_text().strip()
+    except OSError:
+        return ''
+
+
+def _token(pw: str) -> str:
+    return hashlib.sha256(('orlin-cookie|' + pw).encode()).hexdigest()
+
+
 class Handler(BaseHTTPRequestHandler):
+    def _authed(self, path: str) -> bool:
+        """True if the request may go on; otherwise answers 401 itself."""
+        pw = _password()
+        if not pw or path in _OPEN_PATHS:
+            return True
+        key = self.headers.get('X-Orlin-Key', '')
+        if key and hmac.compare_digest(key, pw):
+            return True
+        for part in (self.headers.get('Cookie', '') or '').split(';'):
+            k, _, v = part.strip().partition('=')
+            if k == 'orlin_auth' and hmac.compare_digest(v, _token(pw)):
+                return True
+        self._err(401, 'login required')
+        return False
+
     def log_message(self, fmt, *args):
         pass  # silence access log; errors still print
 
@@ -636,6 +674,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path.rstrip('/')
+        if not self._authed(path):
+            return
 
         if path in ('', '/index.html'):
             self._file(WEB_DIR / 'index.html', 'text/html')
@@ -770,7 +810,34 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if not self._authed(path):
+            return
         body = self._body()
+
+        if path == '/api/login':
+            ip = self.client_address[0]
+            now = _time.time()
+            fails = [t for t in _login_fails.get(ip, []) if now - t < 600]
+            if len(fails) >= 5:
+                self._err(429, 'Too many tries. Wait 10 minutes.')
+                return
+            pw = _password()
+            given = str(body.get('password', ''))
+            if pw and hmac.compare_digest(given, pw):
+                _login_fails.pop(ip, None)
+                data = json.dumps({'ok': True}).encode()
+                self._cors(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Set-Cookie',
+                                 f'orlin_auth={_token(pw)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict')
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            else:
+                fails.append(now)
+                _login_fails[ip] = fails
+                self._err(401, 'Wrong password')
+            return
 
         if path == '/api/tick':
             name = body.get('name', '').strip()
@@ -1592,7 +1659,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Orlin-Key')
 
 
 if __name__ == '__main__':
