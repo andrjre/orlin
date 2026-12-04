@@ -2713,8 +2713,8 @@ class AppState extends ChangeNotifier {
     final e = localEvents.where((x) => x.id == id).firstOrNull;
     if (e == null) return;
     if (!e.doneDates.remove(dayKey)) e.doneDates.add(dayKey);
+    notifyListeners(); // show it at once; the save follows
     await store.saveLocalEvents(localEvents);
-    notifyListeners();
   }
 
   Future<void> deleteLocalEvent(String id) async {

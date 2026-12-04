@@ -375,4 +375,6 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
     2029, SANs raspberrypi.local, 192.168.0.102, Tailscale 100.64.209.30) and serves https on 8443 next to http
     8080. The CA downloads (not gzipped) as http://raspberrypi.local:8080/orlin.mobileconfig (iOS profile) or /orlin-ca.crt (DER); both live in ~/orlin/sync/tls on the Pi. To renew,
     re-run the openssl steps with the same CA and copy server.crt/key to ~/orlin/sync/tls.
+- Deadline Focus lines (4 Dec): hidden once every task tied to the deadline is done (task.deadlineEventId or a task
+  linked to that event), or when ticked on the Focus line itself (adds the day to the event's doneDates).
 

@@ -2556,7 +2556,14 @@ class _FocusPanel extends StatelessWidget {
     final seenDeadlineIds = <String>{};
     for (final d in s.localEvents.where((e) => e.isDeadline)) {
       if (!seenDeadlineIds.add(d.id)) continue;
+      // Done with it: every task tied to this deadline is ticked.
+      final linked = s.tasks.where((t) =>
+          t.deadlineEventId == d.id || (t.eventUid != null && localIdOf(t.eventUid!) == d.id)).toList();
+      if (linked.isNotEmpty && linked.every((t) => t.done)) continue;
       final dl = DateTime(d.start.year, d.start.month, d.start.day);
+      // Ticked off from the Focus line (kept in the event's done days).
+      final dayKey = ymd(dl);
+      if (d.doneDates.contains(dayKey)) continue;
       final daysUntil = dl.difference(today).inDays;
       if (daysUntil < 0) continue;
       String label;
@@ -2566,7 +2573,8 @@ class _FocusPanel extends StatelessWidget {
       else if (daysUntil == 1) { label = 'Deadline tomorrow: ${d.title}';       prio = 12; tier = 3; }
       else if (daysUntil <= 3) { label = '${d.title} due in $daysUntil days';   prio =  7; tier = 2; }
       else continue;
-      items.add(_FocusData(icon: Icons.flag, text: label, priority: prio, tier: tier));
+      items.add(_FocusData(icon: Icons.flag, text: label, priority: prio, tier: tier,
+          onDone: () => s.toggleLocalEventDone(d.id, dayKey)));
     }
 
     // Events with tasks still to do (exams, meetings) in the next week.
