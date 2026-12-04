@@ -10,6 +10,7 @@ import 'core/calendar.dart';
 import 'core/calories.dart';
 import 'core/finance.dart';
 import 'core/exams.dart';
+import 'core/patch.dart';
 import 'core/flags.dart';
 import 'core/flashcard.dart';
 import 'core/goals.dart';
@@ -666,6 +667,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     try {
+      await _applyInbox(); // phone changes that arrived while Orlin was closed
       habits = await store.loadHabits();
       gym = await store.loadGym();
       tasks = await store.loadTasks();
@@ -1645,6 +1647,8 @@ class AppState extends ChangeNotifier {
     _dataWatcher = Timer.periodic(const Duration(seconds: 5), (_) async {
       try {
         var changed = false;
+        // Patches from the phone first, so the reloads below take them in at once.
+        if (await _applyInbox()) changed = true;
         // Reload only changes made elsewhere (the phone via the Pi). Our own
         // saves are skipped: reloading them swapped in new objects, and an
         // open screen holding the old one then edited a copy nobody saved.
@@ -1671,6 +1675,65 @@ class AppState extends ChangeNotifier {
         if (changed) notifyListeners();
       } catch (_) {}
     });
+  }
+
+  /// Applies the phone's patches in data/inbox (sync/pi_server.py writes one per
+  /// change, with only what changed) to the data files here, oldest first, so a
+  /// phone change never overwrites a Mac change or the other way round. The
+  /// watchers then reload the files as changed elsewhere. True if any applied.
+  Future<bool> _applyInbox() async {
+    final dir = Directory('${store.root}/data/inbox');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true); // the Pi delivers into it
+      return false;
+    }
+    final files = [
+      for (final e in await dir.list().toList())
+        if (e is File && e.path.endsWith('.json')) e,
+    ]..sort((a, b) => a.path.compareTo(b.path));
+    // Names already applied (a patch delivered twice must not undo later changes).
+    final seenFile = File('${store.root}/data/cache/inbox_applied.txt');
+    final seen = await seenFile.exists() ? (await seenFile.readAsLines()).toSet() : <String>{};
+    var any = false;
+    for (final f in files) {
+      final name = f.uri.pathSegments.last;
+      if (seen.contains(name)) {
+        try { await f.delete(); } catch (_) {}
+        continue;
+      }
+      try {
+        final p = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        final rel = p['file'] as String? ?? '';
+        if (rel.isEmpty || rel.contains('/') || !rel.endsWith('.json')) {
+          await f.delete();
+          continue;
+        }
+        final target = File('${store.root}/data/$rel');
+        dynamic data;
+        if (await target.exists()) data = jsonDecode(await target.readAsString());
+        data = applyPatchOps(data, p['ops'] as List);
+        final tmp = File('${target.path}.inbox.tmp');
+        await tmp.writeAsString(const JsonEncoder.withIndent(' ').convert(data));
+        await tmp.rename(target.path);
+        seen.add(name);
+        await f.delete();
+        any = true;
+      } catch (_) {
+        // Unreadable for over a minute: set aside so it doesn't block the rest.
+        try {
+          if (DateTime.now().difference(await f.lastModified()) > const Duration(minutes: 1)) {
+            final bad = Directory('${dir.path}/failed')..createSync();
+            await f.rename('${bad.path}/${f.uri.pathSegments.last}');
+          }
+        } catch (_) {}
+      }
+    }
+    if (any) {
+      await seenFile.parent.create(recursive: true);
+      final keep = seen.toList()..sort();
+      await seenFile.writeAsString('${keep.skip(keep.length > 2000 ? keep.length - 2000 : 0).join('\n')}\n');
+    }
+    return any;
   }
 
   /// Applies a fresh load of habits.json onto the habits in memory, keeping
@@ -1713,6 +1776,11 @@ class AppState extends ChangeNotifier {
       },
       'events.json': () async => localEvents = await store.loadLocalEvents(),
       'note_flags.json': () async => noteFlags = await store.loadNoteFlags(),
+      'keywords.json': () async => keywords = await store.loadKeywords(),
+      'goals.json': () async => goals = await store.loadGoals(),
+      'habit_order.json': () async => _habitOrder = await store.loadHabitOrder(),
+      'reselling.json': () async =>
+          appEntries = (await store.loadReselling()).map(TrackerRow.fromJson).toList(),
       'exams.json': () async => exams = await store.loadExams(),
       'custom_foods.json': () async => customFoods = await store.loadCustomFoods(),
       'flashcard_decks.json': () async => flashcardDecks = await store.loadFlashcardDecks(),

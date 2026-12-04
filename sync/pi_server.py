@@ -75,8 +75,117 @@ def _mime(name: str) -> str:
     return MIME.get(ext, 'application/octet-stream')
 
 
+# ── record-level sync to the Mac ─────────────────────────────────────────────
+# A JSON data file changed here is not copied over the Mac's file (that lost
+# Mac changes made meanwhile, or lost the phone's if the Mac saved first).
+# Instead each write leaves a patch with only what changed, data/inbox/<n>.json:
+#   {"file": "habits.json", "ops": [[path, value], [path]]}   ([path] = delete)
+# A path step is a dict key, or ["@", field, value] for the item of a list of
+# records whose `field` is `value` (records keyed by id / name / start / date / code),
+# or ["#", value] for one value in a list of plain values (set: [path, true] adds it).
+# The Mac app applies patches to its own copy (AppState._applyInbox).
+_KEY_FIELDS = ('id', 'name', 'start', 'date', 'code')
+
+
+def _list_key(a: list, b: list):
+    items = a + b
+    if not items or not all(isinstance(x, dict) for x in items):
+        return None
+    for f in _KEY_FIELDS:
+        if all(f in x for x in items):
+            va = [x[f] for x in a]; vb = [x[f] for x in b]
+            if len(set(map(json.dumps, va))) == len(va) and len(set(map(json.dumps, vb))) == len(vb):
+                return f
+    return None
+
+
+def _diff(a, b, path: list, out: list) -> None:
+    if a == b:
+        return
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in list(a.keys()) + [k for k in b.keys() if k not in a]:
+            if k not in b:
+                out.append([path + [k]])
+            elif k not in a:
+                out.append([path + [k], b[k]])
+            else:
+                _diff(a[k], b[k], path + [k], out)
+        return
+    if isinstance(a, list) and isinstance(b, list):
+        # Lists of distinct plain values (pinned notes, tags, parts done) are sets:
+        # ["#", v] adds or removes one value, so both sides' additions survive.
+        scal = (str, int, float, bool)
+        if all(isinstance(x, scal) for x in a + b) and len(set(a)) == len(a) and len(set(b)) == len(b):
+            for v in a:
+                if v not in b:
+                    out.append([path + [['#', v]]])
+            for v in b:
+                if v not in a:
+                    out.append([path + [['#', v]], True])
+            return
+        f = _list_key(a, b)
+        if f:
+            ka = {json.dumps(x[f]): x for x in a}
+            kb = {json.dumps(x[f]): x for x in b}
+            for k, x in ka.items():
+                step = ['@', f, x[f]]
+                if k not in kb:
+                    out.append([path + [step]])
+                else:
+                    _diff(x, kb[k], path + [step], out)
+            for k, x in kb.items():
+                if k not in ka:
+                    out.append([path + [['@', f, x[f]]], x])
+            return
+    out.append([path, b])
+
+
+_patch_seq = 0
+
+
+def _write_patch(rel: str, old_text, new_text: str) -> None:
+    """Leaves a patch for the Mac with what changed in data file [rel]."""
+    global _patch_seq
+    try:
+        old = json.loads(old_text) if old_text else None
+        new = json.loads(new_text)
+    except Exception:
+        return
+    ops: list = []
+    # A file new here is diffed against an empty one, so the Mac's copy (if it
+    # has one) only gains records, never gets replaced.
+    if old is None:
+        old = {} if isinstance(new, dict) else [] if isinstance(new, list) else None
+    _diff(old, new, [], ops)
+    if not ops:
+        return
+    _patch_seq += 1
+    name = f'{_time.time_ns()}-{os.getpid()}-{_patch_seq}.json'
+    prel = f'inbox/{name}'
+    p = DATA_DIR / prel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix('.part')
+    tmp.write_text(json.dumps({'file': rel, 'ops': ops}, ensure_ascii=False))
+    os.replace(tmp, p)
+    _sync_file_to_mac(prel)
+
+
 def _atomic_write(path: Path, text: str) -> None:
-    """Write via tmp+rename so a crash never leaves a half-written file."""
+    """Write via tmp+rename so a crash never leaves a half-written file.
+    A JSON data file also leaves a patch for the Mac (see above)."""
+    rel = None
+    try:
+        r = path.resolve().relative_to(DATA_DIR.resolve()).as_posix()
+        if r.endswith('.json') and '/' not in r:
+            rel = r
+    except ValueError:
+        pass
+    old_text = None
+    if rel:
+        try:
+            old_text = path.read_text()
+        except OSError:
+            old_text = None
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + '.tmp')
     try:
@@ -89,6 +198,11 @@ def _atomic_write(path: Path, text: str) -> None:
         except OSError:
             pass
         raise
+    if rel:
+        try:
+            _write_patch(rel, old_text, text)
+        except Exception as e:
+            sys.stderr.write(f'[orlin] patch for {rel} failed: {e}\n')
 
 
 # Files written here that haven't reached the Mac yet (it was asleep or away).
@@ -129,16 +243,29 @@ def _push_to_mac(rel: str) -> bool:
 
 def _sync_file_to_mac(rel: str) -> None:
     """Push one file back to the Mac in the background. If that fails it is
-    remembered and retried until it gets there."""
+    remembered and retried until it gets there. Top-level JSON data files are
+    not pushed: their patches in inbox/ are (record-level merge on the Mac)."""
     if not MAC_HOST or not MAC_USER or not MAC_DATA:
+        return
+    if rel.endswith('.json') and '/' not in rel:
         return
     _set_pending(rel, True)
 
     def _run():
         if _push_to_mac(rel):
             _set_pending(rel, False)
+            _drop_sent_patch(rel)
 
     threading.Thread(target=_run, daemon=True).start()
+
+
+def _drop_sent_patch(rel: str) -> None:
+    """A patch is only needed until the Mac has it (it applies and deletes its copy)."""
+    if rel.startswith('inbox/'):
+        try:
+            (DATA_DIR / rel).unlink()
+        except OSError:
+            pass
 
 
 def _retry_pending_loop() -> None:
@@ -147,10 +274,13 @@ def _retry_pending_loop() -> None:
         if not MAC_HOST:
             continue
         for rel in sorted(_pending()):
-            if not (DATA_DIR / rel).exists():
+            if rel.endswith('.json') and '/' not in rel:
+                _set_pending(rel, False)  # whole data files aren't pushed any more (patches are)
+            elif not (DATA_DIR / rel).exists():
                 _set_pending(rel, False)
             elif _push_to_mac(rel):
                 _set_pending(rel, False)
+                _drop_sent_patch(rel)
 
 
 def _merge_habits(pi_habits: list, mac_habits: list) -> list:

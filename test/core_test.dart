@@ -1,7 +1,9 @@
 import 'package:orlin/core/natural_sort.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orlin/core/calories.dart';
+import 'dart:convert';
 import 'package:orlin/core/exams.dart';
+import 'package:orlin/core/patch.dart';
 import 'package:orlin/core/flags.dart';
 import 'package:orlin/core/gym.dart';
 import 'package:orlin/core/habit_import.dart';
@@ -284,5 +286,35 @@ void main() {
     expect(examPlan(daysLeft: 1, cards: 10, newLeft: 0, due: 3).behind, isFalse);
     final e = Exam.fromJson(Exam(id: 'x', name: 'OS', date: '2027-01-12', deck: 'Operating Systems').toJson());
     expect((e.name, e.date, e.deck), ('OS', '2027-01-12', 'Operating Systems'));
+  });
+
+  test('phone patches merge into a Mac file that changed meanwhile', () {
+    // Ops as sync/pi_server.py _diff writes them (phone: Study 30 -> 49 on the 3rd, Read ticked on the 4th).
+    final habitOps = jsonDecode('[[[["@","name","Study"],"entries","2026-12-03","v"],49],'
+        '[[["@","name","Read"],"entries","2026-12-04"],{"v":15}]]') as List;
+    // The Mac meanwhile ticked Study on the 4th and changed Study's goal.
+    final mac = jsonDecode('[{"name":"Study","goal":90,"entries":{"2026-12-03":{"v":30},"2026-12-04":{"v":20}}},'
+        '{"name":"Read","entries":{}}]');
+    final out = applyPatchOps(mac, habitOps) as List;
+    final study = out.firstWhere((h) => h['name'] == 'Study') as Map;
+    expect(study['goal'], 90);
+    expect(study['entries']['2026-12-03']['v'], 49);
+    expect(study['entries']['2026-12-04']['v'], 20);
+    expect((out.firstWhere((h) => h['name'] == 'Read') as Map)['entries']['2026-12-04']['v'], 15);
+
+    final taskOps = jsonDecode('[[[["@","id","a"],"title"],"A2"],[[["@","id","b"]]],[[["@","id","c"]],{"id":"c","title":"C"}]]') as List;
+    final tasks = applyPatchOps(jsonDecode('[{"id":"a","title":"A"},{"id":"b","title":"B"},{"id":"m","title":"Mac only"}]'), taskOps) as List;
+    expect(tasks.map((t) => '${t['id']}:${t['title']}').toList(), ['a:A2', 'm:Mac only', 'c:C']);
+    // Deleting what is already gone, and a file the Mac doesn't have yet.
+    expect(applyPatchOps(<dynamic>[], jsonDecode('[[[["@","id","zz"]]]]') as List), isEmpty);
+    expect(applyPatchOps(null, jsonDecode('[[["x"],[1,2]]]') as List), {'x': [1, 2]});
+  });
+
+  test('phone patches add and remove single values in plain lists', () {
+    final st = {'pinnedNotes': ['a', 'mac']};
+    final out = applyPatchOps(st, jsonDecode('[[["pinnedNotes",["#","b"]],true],[["pinnedNotes",["#","a"]]]]') as List) as Map;
+    expect(out['pinnedNotes'], ['mac', 'b']);
+    final fresh = applyPatchOps(<String, dynamic>{}, jsonDecode('[[["tags",["#","x"]],true]]') as List) as Map;
+    expect(fresh['tags'], ['x']);
   });
 }

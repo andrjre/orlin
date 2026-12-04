@@ -25,15 +25,16 @@ fi
 PENDING=$(ssh -o ConnectTimeout=5 -o BatchMode=yes "$PI_USER@$PI_HOST" \
   'cat ~/orlin/sync/pending.json 2>/dev/null' 2>>/tmp/orlin-sync.log \
   | python3 -c 'import json,sys
-try: print("\n".join(json.load(sys.stdin)))
+try: print("\n".join(p for p in json.load(sys.stdin) if not p.startswith("inbox/")))
 except Exception: pass')
 if [ -n "$PENDING" ]; then
   printf '%s\n' "$PENDING" | rsync -az --update --files-from=- \
     "$PI_USER@$PI_HOST:$PI_PATH/" "$LOCAL/" 2>>/tmp/orlin-sync.log
 fi
 
+# inbox/: the phone's patches, delivered by the Pi itself (never deleted from here).
 rsync -az --update --delete \
-  --exclude='*.tmp' --exclude='cache/exercises/' \
+  --exclude='*.tmp' --exclude='cache/exercises/' --exclude='inbox/' \
   "$LOCAL/" \
   "$PI_USER@$PI_HOST:$PI_PATH/" \
   2>>/tmp/orlin-sync.log
