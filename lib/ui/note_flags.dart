@@ -262,8 +262,11 @@ class FlagItem {
 
 /// Every flag, full screen: filter by type, open, remove.
 class FlagsBoard extends StatefulWidget {
-  const FlagsBoard({super.key, required this.items, required this.onOpen, required this.onResolve, this.filter});
+  const FlagsBoard({super.key, required this.items, required this.onOpen, required this.onResolve, this.filter,
+      this.onMenu});
   final List<FlagItem> Function() items;
+  /// Right-click on a placed flag's row.
+  final void Function(FlagItem, Offset global)? onMenu;
   final void Function(FlagItem) onOpen;
   final Future<void> Function(FlagItem) onResolve;
   final FlagType? filter;
@@ -305,22 +308,9 @@ class _FlagsBoardState extends State<FlagsBoard> {
       return '${l.day} ${m[l.month - 1]}';
     }
 
-    return Dialog(
-      insetPadding: const EdgeInsets.all(28),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 18, 16, 16),
+    return Padding(
+        padding: const EdgeInsets.fromLTRB(28, 14, 28, 16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text('Flags', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-            const Spacer(),
-            IconButton(
-              icon: const Icon(Icons.close_fullscreen, size: 16),
-              tooltip: 'Close',
-              color: Palette.muted,
-              onPressed: () => Navigator.pop(context),
-            ),
-          ]),
-          const SizedBox(height: 10),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(children: [
@@ -352,10 +342,10 @@ class _FlagsBoardState extends State<FlagsBoard> {
                       final i = shown[k];
                       return HoverBuilder(
                         builder: (_, hover) => InkWell(
-                          onTap: () {
-                            Navigator.pop(context);
-                            widget.onOpen(i);
-                          },
+                          onTap: () => widget.onOpen(i),
+                          onSecondaryTapDown: i.placed == null || widget.onMenu == null
+                              ? null
+                              : (d) => widget.onMenu!(i, d.globalPosition),
                           child: Container(
                             color: hover ? Palette.panelHi : Colors.transparent,
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
@@ -408,7 +398,6 @@ class _FlagsBoardState extends State<FlagsBoard> {
                   ),
           ),
         ]),
-      ),
     );
   }
 }

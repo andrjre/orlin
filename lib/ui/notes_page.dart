@@ -1319,15 +1319,19 @@ end try''';
     if (f != null) await _resolveFlag(i.note, f);
   }
 
-  void _openFlagsBoard() {
-    showDialog(
-      context: context,
-      builder: (_) => ListenableBuilder(
-        listenable: widget.state,
-        builder: (_, __) => FlagsBoard(items: _flagItems, onOpen: _openFlagItem, onResolve: _resolveFlagItem),
-      ),
-    );
-  }
+  int _tab = 0; // 0 = notes, 1 = flags
+
+  void _openFlagsBoard() => setState(() => _tab = 1);
+
+  Widget _flagsScreen() => FlagsBoard(
+        items: _flagItems,
+        onOpen: (i) {
+          setState(() => _tab = 0);
+          WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _openFlagItem(i); });
+        },
+        onResolve: _resolveFlagItem,
+        onMenu: (i, g) => showFlagMenu(context, widget.state, i.placed!, g),
+      );
 
   Widget _flagsPanel() {
     final items = _flagItems();
@@ -1344,7 +1348,7 @@ end try''';
             const Spacer(),
             IconButton(
               icon: const Icon(Icons.open_in_full, size: 13),
-              tooltip: 'Full screen',
+              tooltip: 'Open Flags',
               color: Palette.muted,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
@@ -1840,6 +1844,24 @@ end try''';
 
   @override
   Widget build(BuildContext context) {
+    if (_fullscreen) return _buildNotes(context);
+    final flags = _flagItems().length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(28, 10, 28, 0),
+        child: Row(children: [
+          PageTab(label: 'Notes', selected: _tab == 0, onTap: () => setState(() => _tab = 0)),
+          const SizedBox(width: 8),
+          PageTab(label: flags == 0 ? 'Flags' : 'Flags  $flags', selected: _tab == 1,
+              onTap: () => setState(() => _tab = 1)),
+        ]),
+      ),
+      const Divider(height: 13, color: Palette.line),
+      Expanded(child: _tab == 1 ? _flagsScreen() : _buildNotes(context)),
+    ]);
+  }
+
+  Widget _buildNotes(BuildContext context) {
     final s = widget.state;
     KeywordHighlight.update(s.keywords.map((k) => k.word));
     final skip = _selected == null ? const <String>{} : s.unlinkedWords(_selected!);
@@ -1999,22 +2021,6 @@ end try''';
                         onPressed: () => _pickFolder(_selected!),
                       ),
                     ),
-                    Tooltip(
-                      message: 'Add selected text as keyword',
-                      child: IconButton(
-                        icon: const Icon(Icons.label_outline, size: 18),
-                        color: Palette.muted,
-                        onPressed: _addKeyword,
-                      ),
-                    ),
-                    Tooltip(
-                      message: 'Insert image',
-                      child: IconButton(
-                        icon: const Icon(Icons.image_outlined, size: 18),
-                        color: Palette.muted,
-                        onPressed: _insertImage,
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -2039,6 +2045,7 @@ end try''';
                     onChecklist: _toggleChecklist,
                     onCard:      _newFlashcard,
                     onFlag:      _addFlag,
+                    onKeyword:   _addKeyword,
                     onAlign:     _setAlign,
                   ),
                 ),
@@ -2374,9 +2381,10 @@ class _NoteRibbon extends StatelessWidget {
     required this.onQuote, required this.onCode, required this.onImage,
     required this.onPaste, required this.onTable, required this.onChecklist,
     required this.onCard, required this.onFlag, required this.active,
-    required this.onAlign,
+    required this.onAlign, required this.onKeyword,
   });
   final void Function(String) onAlign;
+  final VoidCallback onKeyword;
   final VoidCallback onBold, onItalic, onUnderline, onStrike;
   final void Function(int) onH;
   final VoidCallback onBullet, onQuote, onCode, onImage, onPaste, onTable, onChecklist, onCard, onFlag;
@@ -2418,6 +2426,7 @@ class _NoteRibbon extends StatelessWidget {
         _divider(),
         _RBtn(icon: Icons.table_chart_outlined, tip: 'Insert table',                        onTap: onTable),
         _divider(),
+        _RBtn(icon: Icons.label_outline,        tip: 'Keyword from selection (⌘K)',         onTap: onKeyword),
         _RBtn(icon: Icons.style_outlined,       tip: 'New flashcard (⌘⇧F)',                 onTap: onCard),
         NewFlagButton(onTap: onFlag),
       ]),
