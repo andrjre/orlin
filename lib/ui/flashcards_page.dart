@@ -818,7 +818,8 @@ class _StudyViewState extends State<_StudyView> {
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
     final key = e.logicalKey;
     if (key == LogicalKeyboardKey.space) {
-      if (!_flipped && _idx < _queue.length) setState(() => _flipped = true);
+      // Space turns the card over, and back again.
+      if (_idx < _queue.length) setState(() => _flipped = !_flipped);
       return KeyEventResult.handled;
     }
     if (_flipped && _idx < _queue.length) {
