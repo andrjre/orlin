@@ -810,10 +810,20 @@ class Handler(BaseHTTPRequestHandler):
         key = self.headers.get('X-Orlin-Key', '')
         if key and hmac.compare_digest(key, pw):
             return True
+        tok = _token(pw)
         for part in (self.headers.get('Cookie', '') or '').split(';'):
             k, _, v = part.strip().partition('=')
-            if k == 'orlin_auth' and hmac.compare_digest(v, _token(pw)):
+            if k == 'orlin_auth' and hmac.compare_digest(v, tok):
                 return True
+        # The phone also keeps the token itself (home-screen apps on iPhone lose
+        # cookies): a header on fetches, ?t= on pictures.
+        h = self.headers.get('X-Orlin-Token', '')
+        if h and hmac.compare_digest(h, tok):
+            return True
+        from urllib.parse import parse_qs
+        qt = (parse_qs(urlparse(self.path).query).get('t') or [''])[0]
+        if qt and hmac.compare_digest(qt, tok):
+            return True
         self._err(401, 'login required')
         return False
 
@@ -1010,11 +1020,12 @@ class Handler(BaseHTTPRequestHandler):
             given = str(body.get('password', ''))
             if pw and hmac.compare_digest(given, pw):
                 _login_fails.pop(ip, None)
-                data = json.dumps({'ok': True}).encode()
+                data = json.dumps({'ok': True, 'token': _token(pw)}).encode()
                 self._cors(200)
                 self.send_header('Content-Type', 'application/json')
                 self.send_header('Set-Cookie',
-                                 f'orlin_auth={_token(pw)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict')
+                                 f'orlin_auth={_token(pw)}; Path=/; Max-Age=31536000; '
+                                 f'Expires=Fri, 31 Dec 2037 23:59:59 GMT; HttpOnly; SameSite=Lax')
                 self.send_header('Content-Length', str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
@@ -1938,7 +1949,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Orlin-Key')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Orlin-Key, X-Orlin-Token')
 
 
 if __name__ == '__main__':

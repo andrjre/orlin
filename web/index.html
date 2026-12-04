@@ -1262,7 +1262,15 @@ body.modal-open { overflow: hidden; }
 <script>
 // ── password: any 401 from the Pi shows the login screen ──
 const _origFetch = window.fetch.bind(window);
+// The login token is kept here too: iPhone home-screen apps don't reliably keep cookies.
+const orlinToken = () => { try { return localStorage.getItem('orlin_token') || ''; } catch { return ''; } };
 window.fetch = async (...a) => {
+  const u0 = String(a[0] && a[0].url || a[0] || '');
+  if ((u0.startsWith('/') || u0.startsWith(location.origin)) && orlinToken() && typeof a[0] === 'string') {
+    const o = { ...(a[1] || {}) };
+    o.headers = { ...(o.headers || {}), 'X-Orlin-Token': orlinToken() };
+    a = [a[0], o];
+  }
   const r = await _origFetch(...a);
   const u = String(a[0] && a[0].url || a[0] || '');
   if (r.status === 401 && (u.startsWith('/') || u.startsWith(location.origin)) && !u.includes('/api/login')) showLogin();
@@ -1282,6 +1290,7 @@ async function doLogin() {
     const r = await _origFetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { err.textContent = j.error || 'Could not log in'; return; }
+    try { if (j.token) localStorage.setItem('orlin_token', j.token); } catch {}
     location.reload();
   } catch (e) { err.textContent = 'Could not reach Orlin'; }
 }
@@ -4272,7 +4281,8 @@ function renderMd(body, flags) {
       try { meta = JSON.parse(im[1]); } catch {}
       const w = Math.round(meta.w || 300);
       const f = meta.f === 'left' || meta.f === 'right' ? meta.f : 'none';
-      const src = '/data/notes/' + im[2].split('/').map(encodeURIComponent).join('/');
+      const src = '/data/notes/' + im[2].split('/').map(encodeURIComponent).join('/')
+        + (orlinToken() ? '?t=' + encodeURIComponent(orlinToken()) : ''); // pictures can't send headers
       out.push(`<img class="img-${f}" src="${esc(src)}" style="width:${w}px" loading="lazy" alt="">`);
       continue;
     }
