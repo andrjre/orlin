@@ -2923,7 +2923,8 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                 Padding(
                   padding: const EdgeInsets.only(top: 3, left: 18),
                   child: Text('${proteinRemaining}g protein to go',
-                      style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                      style: const TextStyle(fontSize: 11,
+                          color: Palette.protein, fontWeight: FontWeight.w600)),
                 ),
               const SizedBox(height: 6),
               _MacroBar(label: 'C', current: tc, target: carbsTarget,
@@ -3147,6 +3148,8 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(0, 30),
                         padding: EdgeInsets.zero,
+                        foregroundColor: Palette.protein,
+                        side: const BorderSide(color: Palette.protein, width: 0.5),
                       ),
                       child: Text(ml >= 1000 ? '${ml ~/ 1000}L' : '${ml}ml',
                           style: const TextStyle(fontSize: 11)),
@@ -3159,6 +3162,8 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 30),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
+                    foregroundColor: Palette.protein,
+                    side: const BorderSide(color: Palette.protein, width: 0.5),
                   ),
                   child: const Text('Custom', style: TextStyle(fontSize: 11)),
                 ),
