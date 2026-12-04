@@ -15,6 +15,10 @@ class Palette {
   static const line = Color(0xFF20242A);
   static const empty = Color(0xFF171A1E);
   static const warn = Color(0xFFC9B48F);
+  // Macros: quiet tones that sit with the slate accent.
+  static const protein = Color(0xFF93A6B7);
+  static const carbs = Color(0xFFC9B48F);
+  static const fat = Color(0xFFB79A9A);
 }
 
 /// Per-calendar feed colors — cycle through these by feed index.

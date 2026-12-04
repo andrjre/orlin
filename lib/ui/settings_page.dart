@@ -43,20 +43,23 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             const SizedBox(height: 24),
             const SectionTitle('Calendars'),
-            const Text(
-              'Google Calendar → Settings → your calendar → "Secret address in iCal format"',
-              style: TextStyle(fontSize: 12, color: Palette.muted),
-            ),
-            const SizedBox(height: 10),
-            for (var i = 0; i < calendars.length; i++) ...[
-              _CalendarFeedRow(
-                feed: calendars[i],
-                color: calendarPalette[i % calendarPalette.length],
-                onRemove: () => widget.state.removeCalendar(calendars[i].id),
-                onUpdate: (name, url) =>
-                    widget.state.updateCalendar(calendars[i].id, name, url),
+            if (calendars.isNotEmpty) ...[
+              GlowPanel(
+                padding: EdgeInsets.zero,
+                child: Column(children: [
+                  for (var i = 0; i < calendars.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, color: Palette.line),
+                    _CalendarFeedRow(
+                      feed: calendars[i],
+                      color: calendarPalette[i % calendarPalette.length],
+                      onRemove: () => widget.state.removeCalendar(calendars[i].id),
+                      onUpdate: (name, url) =>
+                          widget.state.updateCalendar(calendars[i].id, name, url),
+                    ),
+                  ],
+                ]),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
             ],
             if (_adding) ...[
               _AddCalendarForm(
@@ -79,10 +82,13 @@ class _SettingsPageState extends State<SettingsPage> {
               const SizedBox(height: 8),
             ],
             if (!_adding)
-              OutlinedButton.icon(
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('Add calendar'),
-                onPressed: () => setState(() => _adding = true),
+              Tooltip(
+                message: 'Google Calendar › Settings › your calendar › Secret address in iCal format',
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('Add calendar'),
+                  onPressed: () => setState(() => _adding = true),
+                ),
               ),
           ],
         ),
@@ -124,7 +130,8 @@ class _CalendarFeedRowState extends State<_CalendarFeedRow> {
 
   @override
   Widget build(BuildContext context) {
-    return GlowPanel(
+    // A row in the Calendars panel.
+    return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
       child: _editing ? _editView() : _readView(),
     );

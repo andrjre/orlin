@@ -75,10 +75,15 @@ class _ExercisePageState extends State<ExercisePage> {
       _WeightSection(state: s),
       const SizedBox(height: 24),
       const SectionTitle('Recent sessions'),
-      for (final g in sessions)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: _SessionTile(key: ValueKey(g.id), session: g, state: s),
+      if (sessions.isNotEmpty)
+        GlowPanel(
+          padding: EdgeInsets.zero,
+          child: Column(children: [
+            for (var i = 0; i < sessions.length; i++) ...[
+              if (i > 0) const Divider(height: 1, color: Palette.line),
+              _SessionTile(key: ValueKey(sessions[i].id), session: sessions[i], state: s),
+            ],
+          ]),
         ),
       if (s.gym.length > 4)
         Align(
@@ -588,7 +593,7 @@ class _Progress extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Text('Progress', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              Text('PROGRESS', style: Txt.label),
               const Spacer(),
               DropdownButton<String>(
                 value: selected,
@@ -627,12 +632,8 @@ class _SessionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final g = session;
     final n = g.exercises.length;
+    // Sits in the Recent sessions panel (rows split by dividers).
     return Container(
-      decoration: BoxDecoration(
-        color: Palette.panel,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Palette.line),
-      ),
       // Its own transparent Material, so the tile's tap ripple shows over the panel colour.
       child: Material(type: MaterialType.transparency, child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -2917,20 +2918,19 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
             padding: const EdgeInsets.only(top: 10),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _MacroBar(label: 'P', current: tp, target: proteinTarget,
-                  color: const Color(0xFF4FC3F7), barHeight: 7),
+                  color: Palette.protein, barHeight: 7),
               if (proteinRemaining > 0)
                 Padding(
                   padding: const EdgeInsets.only(top: 3, left: 18),
                   child: Text('${proteinRemaining}g protein to go',
-                      style: const TextStyle(fontSize: 11,
-                          color: Color(0xFF4FC3F7), fontWeight: FontWeight.w600)),
+                      style: const TextStyle(fontSize: 11, color: Palette.muted)),
                 ),
               const SizedBox(height: 6),
               _MacroBar(label: 'C', current: tc, target: carbsTarget,
-                  color: const Color(0xFFFFB74D)),
+                  color: Palette.carbs),
               const SizedBox(height: 6),
               _MacroBar(label: 'F', current: tf, target: fatTarget,
-                  color: const Color(0xFFEF9A9A)),
+                  color: Palette.fat),
             ]),
           );
         }(),
@@ -3113,7 +3113,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                const Icon(Icons.water_drop_outlined, size: 15, color: Color(0xFF4FC3F7)),
+                const Icon(Icons.water_drop_outlined, size: 15, color: Palette.protein),
                 const SizedBox(width: 6),
                 Text('Water', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 const Spacer(),
@@ -3134,7 +3134,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   value: pct,
                   minHeight: 5,
                   backgroundColor: Palette.line,
-                  valueColor: const AlwaysStoppedAnimation(Color(0xFF4FC3F7)),
+                  valueColor: const AlwaysStoppedAnimation(Palette.protein),
                 ),
               ),
               const SizedBox(height: 10),
@@ -3147,8 +3147,6 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(0, 30),
                         padding: EdgeInsets.zero,
-                        foregroundColor: const Color(0xFF4FC3F7),
-                        side: const BorderSide(color: Color(0xFF4FC3F7), width: 0.5),
                       ),
                       child: Text(ml >= 1000 ? '${ml ~/ 1000}L' : '${ml}ml',
                           style: const TextStyle(fontSize: 11)),
@@ -3161,8 +3159,6 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 30),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
-                    foregroundColor: const Color(0xFF4FC3F7),
-                    side: const BorderSide(color: Color(0xFF4FC3F7), width: 0.5),
                   ),
                   child: const Text('Custom', style: TextStyle(fontSize: 11)),
                 ),
@@ -3402,14 +3398,14 @@ class _MealSectionState extends State<_MealSection> {
                                 padding: const EdgeInsets.only(top: 2),
                                 child: Row(children: [
                                   if (e.totalProtein != null)
-                                    _MacroTag(label: 'P', value: e.totalProtein!, color: const Color(0xFF4FC3F7)),
+                                    _MacroTag(label: 'P', value: e.totalProtein!, color: Palette.protein),
                                   if (e.totalCarbs != null) ...[
                                     const SizedBox(width: 5),
-                                    _MacroTag(label: 'C', value: e.totalCarbs!, color: const Color(0xFFFFB74D)),
+                                    _MacroTag(label: 'C', value: e.totalCarbs!, color: Palette.carbs),
                                   ],
                                   if (e.totalFat != null) ...[
                                     const SizedBox(width: 5),
-                                    _MacroTag(label: 'F', value: e.totalFat!, color: const Color(0xFFEF9A9A)),
+                                    _MacroTag(label: 'F', value: e.totalFat!, color: Palette.fat),
                                   ],
                                 ]),
                               ),
@@ -3581,15 +3577,15 @@ class _SearchMacros extends StatelessWidget {
       const SizedBox(height: 2),
       Row(mainAxisSize: MainAxisSize.min, children: [
         if (p.protein != null) ...[
-          Text('P${p.protein!.round()}', style: const TextStyle(fontSize: 10, color: Color(0xFF4FC3F7))),
+          Text('P${p.protein!.round()}', style: const TextStyle(fontSize: 10, color: Palette.protein)),
           const SizedBox(width: 4),
         ],
         if (p.carbs != null) ...[
-          Text('C${p.carbs!.round()}', style: const TextStyle(fontSize: 10, color: Color(0xFFFFB74D))),
+          Text('C${p.carbs!.round()}', style: const TextStyle(fontSize: 10, color: Palette.carbs)),
           const SizedBox(width: 4),
         ],
         if (p.fat != null)
-          Text('F${p.fat!.round()}', style: const TextStyle(fontSize: 10, color: Color(0xFFEF9A9A))),
+          Text('F${p.fat!.round()}', style: const TextStyle(fontSize: 10, color: Palette.fat)),
       ]),
     ]);
   }

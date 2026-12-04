@@ -370,3 +370,26 @@ Known loose ends:
   the Flags tab. Notes has two tabs (Notes / Flags, PageTab like Exercise); Flags is `FlagsBoard`, a full table with
   type filters and counts (click a row to open the note at the flag, right-click for type / remove). Keyword (⌘K) and
   image are in the note toolbar; the title row keeps only full screen, preview and folder. Deleting a note deletes its flags.
+- Batch (4 Dec):
+  - Flags hang off a line: `PlacedFlag.line/dy/anchor`, `resolveFlagLine` (core/flags.dart; JS `_flagLine` in index.html
+    must match). The editor measures each line's top after layout (`_measureLines`) and draws flags at line top + dy;
+    `reanchorFlagsOn` runs on every note save. Flags without a line (older) get one on first layout.
+  - Make card from a flag (`makeCardFromFlag`): question from `cardTemplate(type)` with the cursor placed, answer = the
+    flagged line (`plainLine`), deck = folder's deck; saving removes the flag. Flags tab: Go through (review bar under
+    the editor: Make card / Done / Next).
+  - Flags show in preview (`_MarkdownView` flags by line) and in the phone's note reader (`renderMd(body, flags)`).
+  - Pi password: ~/orlin/sync/password on the Pi. Phone: login screen on any 401, then an HttpOnly cookie
+    (`/api/login`, 5 tries per 10 min). Mac app: X-Orlin-Key header from ~/.orlin_pi_key. No password file = open.
+  - Habit ticks: a tick that fills a part-done day stores the old value in the entry (`HabitEntry.before`, JSON `b`);
+    unticking restores it (Mac `toggleOn`, Pi `_toggle_habit`).
+  - Undo covers deleting notes and folders (UndoPart.notes/keywords; restores missing notes and old folders only).
+    In the note editor Cmd+Z undoes those and flag changes when newer than the last typing.
+  - Cmd+P: note switcher from anywhere (`ui/note_switcher.dart`, `AppState.requestOpenNote`). Cmd+1-3 stay headings
+    while typing in a note.
+  - Study timer from a note (timer chip in the note title row): `AppState.studyNote`, `timerNote`, `StudySession.note`,
+    minutes per note `noteStudyMinutes`.
+  - Phone barcode memory: `/api/custom_food/add` saves a typed-in food with its barcode to custom_foods.json; the
+    phone checks custom foods before Open Food Facts.
+  - Notes folders show cards due in their deck (`deckOfFolder`: own link or a deck with the folder's name; `dueInDeck`).
+  - Macro colours are `Palette.protein/carbs/fat` (no bright cyan/orange); water buttons use the outlined theme.
+
