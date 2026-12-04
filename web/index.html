@@ -706,6 +706,15 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
 }
 #note-pop.open { display: block; }
 .flagged { position: relative; }
+.wk-row { display: flex; align-items: center; gap: 4px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.wk-row:first-of-type { border-top: none; }
+.wk-dot { width: 22px; height: 12px; display: flex; justify-content: center; flex-shrink: 0; }
+.wk-dot::before { content: ''; width: 12px; height: 12px; border-radius: 50%; background: var(--line); }
+.wk-dot.on::before { background: var(--accent); }
+.wk-dot.part::before { background: rgba(147,166,183,.4); }
+.wk-dot.fut::before { background: none; border: 1px solid var(--line); box-sizing: border-box; }
+.wk-dot.hd { font-size: 11px; color: var(--muted); height: auto; }
+.wk-dot.hd::before { display: none; }
 .nflag { position: absolute; top: -4px; line-height: 0; padding: 2px; filter: drop-shadow(0 0 2px #000); }
 #note-pop b { color: var(--accent); }
 
@@ -2121,7 +2130,7 @@ let todayKcal = 0;
 
 async function loadExtra() {
   try {
-    const d = await fetchJSON('/api/data?f=habits,gym,weight,water,paychecks,flashcards,flashcard_decks,review_log,reselling,rota,settings,habit_order,health_settings,favourite_foods,goals');
+    const d = await fetchJSON('/api/data?f=habits,gym,weight,water,paychecks,flashcards,flashcard_decks,review_log,reselling,rota,settings,habit_order,health_settings,favourite_foods,goals,exams');
     try {
       const food = await fetchJSON('/api/calories?date=' + todayUTC());
       todayKcal = (Array.isArray(food) ? food : []).reduce((s, e) => s + (e.kcal || 0) * (e.qty ?? 1), 0);
@@ -3002,7 +3011,145 @@ function renderCards() {
     </div></div>
     <div style="display:flex;gap:8px;margin-bottom:10px"><button class="btn primary" style="flex:1" onclick="openCardEditor(null, '', 'cards')">+ New card</button>
       <button class="btn" onclick="newDeckWeb()">+ New deck</button></div>
+    ${examsCard()}
     <div class="card">${deckRow('', 'All decks')}${decks.map(d => deckRow(d, d.split('::').pop())).join('')}</div>`;
+}
+
+// ── week stats (like the Mac's week review, ui/week_review.dart) ──
+let _weekOff = 0;
+async function openWeekWeb() {
+  _weekOff = 0;
+  openSheet('This week', '<div id="wk-body" class="muted small">Loading…</div>');
+  try { const d = await fetchJSON('/api/data?f=calories,study_sessions'); X.calories = d.calories || []; X.study_sessions = d.study_sessions || []; } catch (_) {}
+  drawWeekWeb();
+}
+function _weekDays(off) {
+  const t = todayUTC(), wd = (weekdayUTC(t) + 6) % 7; // Mon = 0
+  const mon = addDays(t, -wd + 7 * off);
+  return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+}
+function _weekNums(days) {
+  const t = todayUTC(), keys = new Set(days);
+  let hit = 0, possible = 0;
+  for (const h of (X.habits || []).filter(h => isActive(h))) for (const d of days) {
+    if (d > t) continue; possible++;
+    if (hGoalHit(hAt(h, d), (h.entries || {})[d])) hit++; // the goal that applied that day
+  }
+  const study = (X.habits || []).find(h => h.name === 'Study');
+  const studyMins = days.map(d => ((study && study.entries || {})[d] || {}).v || 0);
+  let reviews = 0, right = 0;
+  for (const d of days) { const e = (X.review_log || {})[d]; if (e) { right += e[0] || 0; reviews += e[1] || 0; } }
+  const gyms = (X.gym || []).filter(g => keys.has(g.date));
+  const food = {};
+  for (const e of X.calories || []) if (keys.has(e.date)) food[e.date] = (food[e.date] || 0) + (e.kcal || 0) * (e.qty ?? 1);
+  const fdays = Object.keys(food);
+  const avgK = fdays.length ? fdays.reduce((a, k) => a + food[k], 0) / fdays.length : null;
+  const money = (X.paychecks || []).filter(p => keys.has(p.date)).reduce((a, p) => a + (p.amount || 0), 0)
+    + (X.reselling || []).filter(r => r.sold && keys.has(String(r.sold).slice(0, 10))).reduce((a, r) => a + (r.profit || 0), 0);
+  return { hit, possible, studyMins, studyT: studyMins.reduce((a, b) => a + b, 0), reviews, right, gyms, avgK, money };
+}
+function drawWeekWeb() {
+  const el = document.getElementById('wk-body');
+  if (!el) return;
+  const days = _weekDays(_weekOff);
+  let prevDays = _weekDays(_weekOff - 1);
+  if (_weekOff === 0) prevDays = prevDays.slice(0, (weekdayUTC(todayUTC()) + 6) % 7 + 1); // same days so far
+  const w = _weekNums(days), p = _weekNums(prevDays);
+  const pct = (a, b) => b ? Math.round(a * 100 / b) + '%' : '–';
+  const hm = m => (m = Math.round(m)) < 60 ? m + 'm' : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+  const delta = (a, b, f) => { const d = a - b; return Math.abs(d) < 0.5 ? 'same as last week' : `${d > 0 ? '+' : '−'}${f(Math.abs(d))} on last week`; };
+  const tile = (big, label, sub) => `<div class="stat"><b>${big}</b><span>${label}</span><div class="small muted" style="margin-top:2px">${sub}</div></div>`;
+  const t = todayUTC(), L = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  const rows = (X.habits || []).filter(h => isActive(h)).map(h => {
+    let n = 0, c = 0;
+    const cells = days.map(d => {
+      if (d > t) return '<span class="wk-dot fut"></span>';
+      c++;
+      const e = (h.entries || {})[d];
+      if (hGoalHit(hAt(h, d), e)) { n++; return '<span class="wk-dot on"></span>'; }
+      return `<span class="wk-dot${e && e.v > 0 ? ' part' : ''}"></span>`;
+    }).join('');
+    return `<div class="wk-row"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(h.name.trim())}</span>${cells}<span class="small muted" style="width:30px;text-align:right">${n}/${c}</span></div>`;
+  }).join('');
+  const maxS = Math.max(60, ...w.studyMins);
+  const [a, b] = [days[0], days[6]].map(k => { const [y, m, d] = k.split('-').map(Number); return `${d} ${MON3[m - 1]}`; });
+  el.innerHTML = `
+    <div class="row" style="align-items:center;margin-bottom:12px">
+      <button class="btn" onclick="_weekOff--;drawWeekWeb()">‹</button>
+      <div class="grow" style="text-align:center;font-weight:600">${_weekOff === 0 ? 'This week · ' : ''}${a} – ${b}</div>
+      <button class="btn" ${_weekOff < 0 ? '' : 'disabled style="opacity:.4"'} onclick="_weekOff++;drawWeekWeb()">›</button></div>
+    <div class="card"><div class="stats" style="flex-wrap:wrap;row-gap:14px">
+      ${tile(pct(w.hit, w.possible), 'Habits', `was ${pct(p.hit, p.possible)}`)}
+      ${tile(hm(w.studyT), 'Study', delta(w.studyT, p.studyT, hm))}
+      ${tile(w.reviews, 'Cards', `${pct(w.right, w.reviews)} right`)}
+      ${tile(w.gyms.length, 'Workouts', delta(w.gyms.length, p.gyms.length, d => Math.round(d)))}
+      ${tile(w.avgK == null ? '–' : Math.round(w.avgK), 'Avg kcal', p.avgK == null ? '' : 'was ' + Math.round(p.avgK))}
+      ${tile('£' + w.money.toFixed(2), 'Money in', delta(w.money, p.money, d => '£' + d.toFixed(0)))}
+    </div></div>
+    <div class="card"><div class="card-head"><span class="card-title">Habits</span></div>
+      <div class="wk-row"><span class="grow"></span>${L.map(x => `<span class="wk-dot hd">${x}</span>`).join('')}<span style="width:30px"></span></div>${rows}</div>
+    <div class="card"><div class="card-head"><span class="card-title">Study</span></div>
+      <div style="display:flex;align-items:flex-end;gap:6px;height:80px">${w.studyMins.map((m, i) => `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%">
+        <div style="width:70%;height:${Math.max(2, 56 * m / maxS)}px;border-radius:3px;background:${m > 0 ? 'var(--accent)' : 'var(--line)'}"></div>
+        <span class="small muted" style="margin-top:4px">${L[i]}</span></div>`).join('')}</div></div>
+    <div class="card"><div class="card-head"><span class="card-title">Workouts</span></div>
+      ${w.gyms.length ? w.gyms.sort((x, y) => x.date.localeCompare(y.date)).map(g => `<div class="row" style="padding:4px 0"><span class="small muted" style="width:40px">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][weekdayUTC(g.date)]}</span><span class="grow">${esc(g.title || 'Workout')}</span><span class="small muted">${(g.exercises || []).length} exercises</span></div>`).join('') : '<div class="small muted">None this week</div>'}</div>`;
+}
+
+// ── exams (same as the Mac: core/exams.dart examPlan, ui/exams_ui.dart) ──
+const EXAM_REVIEW_DAYS = 3;
+function examPlanWeb(e) {
+  const cards = (X.flashcards || []).filter(c => !c.suspended && e.deck && inDeck(c, e.deck));
+  const daysLeft = daysBetween(todayUTC(), e.date);
+  const newLeft = cards.filter(cIsNew).length;
+  const due = cards.filter(c => !cIsNew(c) && cIsDue(c)).length;
+  const learn = daysLeft - EXAM_REVIEW_DAYS;
+  const perDay = newLeft === 0 ? 0 : (learn <= 0 ? newLeft : Math.ceil(newLeft / learn));
+  return { daysLeft, cards: cards.length, newLeft, due, perDay, behind: newLeft > 0 && (learn <= 0 || perDay > NEW_PER_DAY) };
+}
+function examAdviceWeb(p) {
+  if (p.cards === 0) return 'No cards in its deck yet';
+  if (p.newLeft === 0) return p.due > 0 ? `${p.due} to review` : 'All cards learned';
+  if (p.daysLeft <= EXAM_REVIEW_DAYS) return `${p.newLeft} cards not learned yet`;
+  return `${p.perDay} new ${p.perDay === 1 ? 'card' : 'cards'} a day`;
+}
+function examsCard() {
+  const list = (X.exams || []).filter(e => e.date >= todayUTC()).sort((a, b) => a.date.localeCompare(b.date));
+  const rows = list.map(e => {
+    const p = examPlanWeb(e);
+    return `<div class="deck-row tap" onclick="openExamWeb(${esc(JSON.stringify(e.id))})"><div class="grow">
+      <div style="font-size:15px">${esc(e.name)}</div>
+      <div class="small" style="color:${p.behind ? 'var(--warn)' : 'var(--muted)'}">${e.deck ? esc(examAdviceWeb(p)) : 'No deck'}</div></div>
+      <b style="color:${p.daysLeft <= 7 ? 'var(--warn)' : 'var(--accent)'}">${p.daysLeft <= 0 ? 'today' : p.daysLeft + 'd'}</b></div>`;
+  }).join('');
+  return `<div class="card"><div class="card-head"><span class="card-title">Exams</span>
+    <button class="btn" style="padding:4px 10px" onclick="openExamWeb(null)">+</button></div>${rows}</div>`;
+}
+function openExamWeb(id) {
+  const e = (X.exams || []).find(x => x.id === id) || { id: String(Date.now()), name: '', date: '', deck: '' };
+  const decks = [...new Set([...(X.flashcard_decks || []), ...(X.flashcards || []).map(c => c.deck).filter(Boolean)])].sort();
+  openSheet(id ? 'Exam' : 'New exam', `
+    ${_inp('ex-name', 'Name', e.name)}
+    ${_inp('ex-date', 'Date', e.date, 'date')}
+    <label class="small muted">Deck</label>
+    <select class="inp" id="ex-deck" style="width:100%;margin:4px 0 14px"><option value="">— No deck —</option>
+      ${decks.map(d => `<option value="${esc(d)}"${d === e.deck ? ' selected' : ''}>${esc(d)}</option>`).join('')}</select>
+    <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveExamWeb(${esc(JSON.stringify(e.id))}, ${esc(JSON.stringify(e.eventId || ''))})">Save</button>
+    ${id ? `<button class="btn" style="width:100%;color:var(--warn)" onclick="deleteExamWeb(${esc(JSON.stringify(id))})">Delete exam</button>` : ''}`);
+}
+async function saveExamWeb(id, eventId) {
+  const exam = { id, name: _val('ex-name'), date: _val('ex-date'), deck: document.getElementById('ex-deck').value, eventId: eventId || undefined };
+  if (!exam.name || !exam.date) { alert('Give it a name and a date.'); return; }
+  const r = await _post('/api/exams/save', { exam });
+  if (!r) return;
+  X.exams = [...(X.exams || []).filter(x => x.id !== id), r.exam];
+  closeSheet(); renderCards();
+}
+async function deleteExamWeb(id) {
+  if (!confirm('Delete this exam?')) return;
+  if (!(await _post('/api/exams/delete', { id }))) return;
+  X.exams = (X.exams || []).filter(x => x.id !== id);
+  closeSheet(); renderCards();
 }
 function startStudy(deck, extra) {
   const cards = (X.flashcards || []).filter(c => inDeck(c, deck));
@@ -3201,7 +3348,8 @@ function renderTodayTop() {
   const ml = (X.water || {})[t] || 0;
 
   el.innerHTML = `
-    <div class="td-day">${days[now.getDay()]}</div>
+    <div style="display:flex;align-items:center"><div class="td-day" style="flex:1">${days[now.getDay()]}</div>
+      <button class="btn" style="padding:6px 10px" onclick="openWeekWeb()" aria-label="Week stats"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 20V10M12 20V4M19 20v-7"/></svg></button></div>
     <div class="td-date">${now.getDate()} ${MONTHS[now.getMonth()]}</div>
     <div class="td-sum">${sum}</div>
     <div class="td-grid">
@@ -3553,7 +3701,38 @@ function toggleNoteFolder(head, f) {
   localStorage.setItem('orlin_note_folders', JSON.stringify([...notesOpenFolders]));
 }
 
-function onNotesSearch(v) { notesQuery = v; drawNotesList(); }
+let _nsTimer = null, _nsHits = [];
+function onNotesSearch(v) {
+  notesQuery = v; drawNotesList();
+  // Lines inside notes too (like ⌘P on the Mac), a moment after typing stops.
+  clearTimeout(_nsTimer);
+  const q = v.trim();
+  if (q.length < 2) { _nsHits = []; return; }
+  _nsTimer = setTimeout(async () => {
+    try { _nsHits = await fetchJSON('/api/notes/search?q=' + encodeURIComponent(q)); } catch { _nsHits = []; }
+    if (notesQuery.trim() === q) drawNoteHits(q);
+  }, 250);
+}
+function drawNoteHits(q) {
+  const el = document.getElementById('notes-list');
+  if (!el || !_nsHits.length) return;
+  const low = q.toLowerCase();
+  const mark = t => { const i = _plainLine(t).toLowerCase().indexOf(low), p = _plainLine(t);
+    return i < 0 ? esc(p) : esc(p.slice(Math.max(0, i - 40), i)) + '<b>' + esc(p.slice(i, i + q.length)) + '</b>' + esc(p.slice(i + q.length)); };
+  el.insertAdjacentHTML('beforeend', `<div class="section-title" style="margin-top:14px">In notes</div>` + _nsHits.map(h =>
+    `<div class="note-row" onclick="openNoteAt(${esc(JSON.stringify(h.id))}, ${h.line})"><div class="note-prev" style="color:var(--text)">${mark(h.text)}</div>
+      <div class="small muted">${esc(h.title)}</div></div>`).join(''));
+}
+async function openNoteAt(id, line) {
+  await openNote(id);
+  setTimeout(() => {
+    const el = document.querySelector(`#nv-md [data-ln="${line}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.style.transition = 'background .6s'; el.style.background = 'rgba(147,166,183,.25)';
+    setTimeout(() => { el.style.background = ''; }, 1600);
+  }, 120);
+}
 
 async function _loadKeywords() {
   if (noteKeywords) return;

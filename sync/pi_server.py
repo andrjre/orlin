@@ -615,7 +615,7 @@ _READABLE = {
     'reselling': 'reselling.json', 'settings': 'settings.json', 'goals': 'goals.json',
     'study_sessions': 'study_sessions.json', 'habit_order': 'habit_order.json',
     'rota': 'cache/rota_current.json', 'health_settings': 'health_settings.json',
-    'favourite_foods': 'favourite_foods.json',
+    'favourite_foods': 'favourite_foods.json', 'exams': 'exams.json', 'calories': 'calories.json',
 }
 _file_lock = threading.Lock()
 
@@ -953,6 +953,29 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(_list_notes())
             except Exception as e:
                 self._err(500, str(e))
+        elif path == '/api/notes/search':
+            # Lines inside notes that contain the text (like ⌘P on the Mac):
+            # one row per line, at most 3 per note, 40 in all.
+            from urllib.parse import parse_qs
+            q = ((parse_qs(urlparse(self.path).query).get('q') or [''])[0]).strip().lower()
+            out = []
+            if len(q) >= 2:
+                d = DATA_DIR / 'notes'
+                for p in sorted(d.glob('*.md')) if d.exists() else []:
+                    try:
+                        n = _parse_note(p.stem, p.read_text())
+                    except Exception:
+                        continue
+                    per = 0
+                    for i, line in enumerate((n.get('body') or '').split('\n')):
+                        if q in line.lower():
+                            out.append({'id': n['id'], 'title': n.get('title', ''), 'line': i, 'text': line.strip()[:200]})
+                            per += 1
+                            if per >= 3:
+                                break
+                    if len(out) >= 40:
+                        break
+            self._json(out)
         elif path == '/api/note':
             from urllib.parse import parse_qs
             nid = (parse_qs(urlparse(self.path).query).get('id') or [''])[0]
@@ -1750,6 +1773,46 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({'ok': True, 'keyword': k})
             except Exception as e:
                 self._err(500, str(e))
+        elif path == '/api/exams/save':
+            # An exam (same fields as the Mac's data/exams.json) and its deadline
+            # event ex_<id> on the calendar, like AppState.saveExam.
+            e = body.get('exam') or {}
+            if not e.get('id') or not (e.get('name') or '').strip() or not _re.match(r'^\d{4}-\d{2}-\d{2}$', e.get('date') or ''):
+                self._err(400, 'name and date required'); return
+            try:
+                ex = {'id': str(e['id']), 'name': e['name'].strip(), 'date': e['date']}
+                if e.get('deck'): ex['deck'] = e['deck']
+                ex['eventId'] = e.get('eventId') or f"ex_{ex['id']}"
+                def fn(lst):
+                    return [x for x in (lst or []) if x.get('id') != ex['id']] + [ex]
+                _update_json('exams.json', [], fn)
+                y, m, d = map(int, ex['date'].split('-'))
+                start = datetime(y, m, d).isoformat()
+                def evfn(evs):
+                    evs = list(evs or [])
+                    for x in evs:
+                        if x.get('id') == ex['eventId']:
+                            x['title'] = f"Exam: {ex['name']}"; x['start'] = start
+                            return evs
+                    return evs + [{'id': ex['eventId'], 'title': f"Exam: {ex['name']}", 'start': start, 'isDeadline': True}]
+                _update_json('events.json', [], evfn)
+                self._json({'ok': True, 'exam': ex})
+            except Exception as err:
+                self._err(500, str(err))
+        elif path == '/api/exams/delete':
+            eid = str(body.get('id') or '')
+            try:
+                gone = {}
+                def fn(lst):
+                    for x in lst or []:
+                        if x.get('id') == eid: gone['ev'] = x.get('eventId')
+                    return [x for x in (lst or []) if x.get('id') != eid]
+                _update_json('exams.json', [], fn)
+                if gone.get('ev'):
+                    _update_json('events.json', [], lambda evs: [x for x in (evs or []) if x.get('id') != gone['ev']])
+                self._json({'ok': True})
+            except Exception as err:
+                self._err(500, str(err))
         elif path == '/api/flags/save':
             # Add or change a flag dropped on a note (same fields as the Mac's
             # data/note_flags.json: id, note, x, y, type, comment, line, dy, anchor, created).
