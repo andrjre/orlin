@@ -1937,6 +1937,24 @@ class AppState extends ChangeNotifier {
     return '';
   }
 
+  /// Cards due now (reviews and learning, not new) in [deck] and its subdecks.
+  int dueInDeck(String deck) {
+    if (deck.isEmpty) return 0;
+    return ankiCards
+        .where((c) => !c.suspended && !c.isNew && c.isDue && (c.deck == deck || c.deck.startsWith('$deck::')))
+        .length;
+  }
+
+  /// The deck a notes folder stands for: its own link, else a deck with the
+  /// folder's name. '' if none (subfolders don't repeat their parent's count).
+  String deckOfFolder(String folder) {
+    final own = settings.folderDecks[folder];
+    if (own != null && own.isNotEmpty) return own;
+    String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+    final name = norm(folder.split('/').last);
+    return allDecks.where((d) => norm(d.split('::').last) == name).firstOrNull ?? '';
+  }
+
   /// Every deck name in use: created decks plus decks cards point at.
   List<String> get allDecks => ({
         ...flashcardDecks,

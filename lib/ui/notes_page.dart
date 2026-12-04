@@ -1919,6 +1919,8 @@ end try''';
         fullPath: folder,
         depth: depth,
         noteCount: folderNotes.length,
+        dueDeck: widget.state.deckOfFolder(folder),
+        due: widget.state.dueInDeck(widget.state.deckOfFolder(folder)),
         expanded: expanded,
         onToggle: () => setState(() {
           if (expanded) _expandedFolders.remove(folder);
@@ -2761,7 +2763,12 @@ class _FolderRow extends StatefulWidget {
     this.linkedDeck = '',
     this.onLinkDeck,
     this.onRename,
+    this.due = 0,
+    this.dueDeck = '',
   });
+  /// Flashcards due in the folder's deck.
+  final int due;
+  final String dueDeck;
   final String linkedDeck;
   final VoidCallback? onLinkDeck;
   final VoidCallback? onRename;
@@ -2817,6 +2824,19 @@ class _FolderRowState extends State<_FolderRow> {
               child: const Padding(
                 padding: EdgeInsets.only(right: 6),
                 child: Icon(Icons.style_outlined, size: 12, color: Palette.muted),
+              ),
+            ),
+          if (widget.due > 0)
+            Tooltip(
+              message: '${widget.due} ${widget.due == 1 ? 'card' : 'cards'} due in ${widget.dueDeck}',
+              child: Container(
+                margin: const EdgeInsets.only(right: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: Palette.accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text('${widget.due} due', style: const TextStyle(fontSize: 10, color: Palette.accent)),
               ),
             ),
           if (widget.noteCount > 0)
