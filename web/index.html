@@ -580,13 +580,14 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
 /* ── notes ── */
 .notes-bar { display: flex; gap: 8px; margin-bottom: 10px; }
 .notes-search {
-  flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
   color: var(--text); font-size: 14px; padding: 8px 12px; outline: none; font-family: var(--font);
 }
 .notes-search:focus { border-color: var(--accent); }
 .notes-new {
   background: none; border: 1px solid var(--accent); border-radius: 8px; color: var(--accent);
-  font-size: 13px; padding: 0 14px; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  font-size: 13px; padding: 0 11px; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  white-space: nowrap; flex-shrink: 0;
 }
 #notes-list { display: flex; flex-direction: column; gap: 6px; }
 .nf-head {
@@ -1154,8 +1155,9 @@ body.modal-open { overflow: hidden; }
     <div class="section-title">Notes</div>
     <div class="notes-bar">
       <input class="notes-search" type="search" placeholder="Search notes" oninput="onNotesSearch(this.value)">
-      <button class="notes-new" onclick="newFolderWeb()">+ Folder</button>
-      <button class="notes-new" onclick="newNote()">+ New</button>
+      <button class="notes-new" onclick="openFlagsList()">Flags</button>
+      <button class="notes-new" onclick="newFolderWeb()">Folder</button>
+      <button class="notes-new" onclick="newNote()">New</button>
     </div>
     <div id="notes-list"><div style="color:var(--muted);font-size:13px">Loading…</div></div>
   </section>
@@ -3599,6 +3601,8 @@ function closeNote(fromHistory) {
   if (!fromHistory && history.state && 'note' in history.state) history.back();
 }
 window.addEventListener('popstate', () => {
+  // Back from a sheet opened over the note lands on the note's own entry: keep it open.
+  if (history.state && history.state.note !== undefined) return;
   if (document.getElementById('note-view').classList.contains('open')) closeNote(true);
 });
 
@@ -3617,9 +3621,9 @@ function drawNote() {
   crumb.textContent = n.folder || '';
   if (!noteEditing) {
     const pinned = (settings.pinnedNotes || []).includes(n.id);
-    actions.innerHTML = `<button class="nv-btn" onclick="openNoteKeywords()">Keywords</button>
-      <button class="nv-btn" onclick="deleteNoteWeb()">Delete</button>
-      <button class="nv-btn" onclick="toggleNotePinWeb()">${pinned ? 'Unpin' : 'Pin'}</button>
+    // Few buttons so the bar fits a phone: the rest are under ⋯.
+    actions.innerHTML = `<button class="nv-btn${_placingFlag ? ' primary' : ''}" onclick="startPlaceFlag()">Flag</button>
+      <button class="nv-btn" onclick="openNoteMore()" aria-label="More">⋯</button>
       <button class="nv-btn primary" onclick="editNote()">Edit</button>`;
     inner.innerHTML = `<div class="nv-title">${esc(n.title || 'Untitled')}</div>
       <div class="md" id="nv-md">${renderMd(n.body, _flagsOf(n.id))}</div>`;
@@ -3638,6 +3642,13 @@ function drawNote() {
 }
 
 function editNote() { noteEditing = true; noteSource = false; drawNote(); }
+function openNoteMore() {
+  const pinned = (settings.pinnedNotes || []).includes(noteCur.id);
+  openSheet(noteCur.title || 'Note', `
+    <button class="btn" style="width:100%;margin-bottom:10px" onclick="openNoteKeywords()">Keywords</button>
+    <button class="btn" style="width:100%;margin-bottom:10px" onclick="closeSheet();toggleNotePinWeb()">${pinned ? 'Unpin' : 'Pin'}</button>
+    <button class="btn" style="width:100%;color:var(--warn)" onclick="closeSheet();deleteNoteWeb()">Delete note</button>`);
+}
 function cancelEditNote() {
   if (_noteDirty() && !confirm('Discard your changes?')) return;
   noteEditing = false; drawNote();
@@ -3875,9 +3886,163 @@ function _flagSvg(c) {
 }
 function showNoteFlag(id) {
   const f = noteFlagsAll.find(x => x.id === id);
-  if (!f) return;
+  if (f) openFlagSheet(f, false);
+}
+
+// ── flags on the phone: place, edit, list, make a card (same file as the Mac) ──
+const FLAG_ORDER = ['general', 'why', 'vs', 'eg', 'key'];
+const FLAG_MEANING = {
+  general: 'Come back to this.', why: 'A reason, cause or mechanism: why something happens.',
+  vs: 'Two things that are easy to mix up: what tells them apart.', eg: 'An example or worked case of an idea.',
+  key: 'Important, or likely to come up in the exam.',
+};
+let _placingFlag = false, _lastFlagType = 'general', _flagEdit = null;
+function startPlaceFlag() {
+  _placingFlag = !_placingFlag;
+  drawNote();
+  if (_placingFlag) _showNotePop('Tap where the flag goes.');
+  else _hideNotePop();
+}
+// The tap that places a flag (Flag button first).
+document.addEventListener('click', e => {
+  if (!_placingFlag || noteEditing) return;
+  const md = document.getElementById('nv-md');
+  if (!md || !md.contains(e.target)) return;
+  e.preventDefault(); e.stopPropagation();
+  const el = e.target.closest('[data-ln]');
+  if (!el) return;
+  const line = +el.dataset.ln;
+  const lines = (noteCur.body || '').split('\n');
+  const r = md.getBoundingClientRect();
+  _placingFlag = false;
+  _hideNotePop();
+  openFlagSheet({ id: 'f' + Date.now() + '' + Math.floor(Math.random() * 1000), note: noteCur.id,
+    x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: 0, type: _lastFlagType, comment: '',
+    line, dy: 0, anchor: (lines[line] || '').trim(), created: new Date().toISOString() }, true);
+}, true);
+
+function openFlagSheet(f, isNew) {
+  _flagEdit = { ...f };
+  const chips = FLAG_ORDER.map(t => {
+    const [label, c] = FLAG_TYPES[t];
+    return `<button class="chip${t === _flagEdit.type ? ' on' : ''}" data-t="${t}" style="${t === _flagEdit.type ? `border-color:${c};color:var(--text)` : ''}"
+      onclick="pickFlagType('${t}')"><span style="color:${c}">⚑</span> ${label}</button>`;
+  }).join('');
+  openSheet(isNew ? 'New flag' : 'Flag', `
+    <div class="chips" id="fl-types">${chips}</div>
+    <div class="small muted" id="fl-meaning" style="margin:8px 0 14px">${esc(FLAG_MEANING[_flagEdit.type])}</div>
+    ${_inp('fl-comment', 'Comment', _flagEdit.comment || '')}
+    <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveFlagWeb()">Save</button>
+    <button class="btn" style="width:100%;margin-bottom:10px" onclick="flagCardWeb()">Make card</button>
+    ${isNew ? '' : `<button class="btn" style="width:100%;color:var(--warn)" onclick="removeFlagWeb()">Remove flag</button>`}`);
+}
+function pickFlagType(t) {
+  _flagEdit.type = t;
+  _lastFlagType = t;
+  document.querySelectorAll('#fl-types .chip').forEach(b => {
+    const on = b.dataset.t === t;
+    b.classList.toggle('on', on);
+    b.style.borderColor = on ? FLAG_TYPES[b.dataset.t][1] : '';
+    b.style.color = on ? 'var(--text)' : '';
+  });
+  document.getElementById('fl-meaning').textContent = FLAG_MEANING[t];
+}
+async function saveFlagWeb(quiet) {
+  _flagEdit.comment = _val('fl-comment');
+  const f = { ..._flagEdit };
+  noteFlagsAll = [...noteFlagsAll.filter(x => x.id !== f.id), f];
+  if (!quiet) closeSheet();
+  if (noteCur && noteCur.id === f.note) drawNote();
+  try { await postJSON('/api/flags/save', { flag: f }); }
+  catch (e) { alert('Could not save the flag: ' + e.message); }
+  return f;
+}
+async function removeFlagWeb(id) {
+  id = id || (_flagEdit && _flagEdit.id);
+  noteFlagsAll = noteFlagsAll.filter(x => x.id !== id);
+  closeSheet();
+  if (noteCur && !noteEditing) drawNote();
+  if (document.getElementById('flags-list')) drawFlagsList();
+  try { await postJSON('/api/flags/delete', { id }); }
+  catch (e) { alert('Could not remove the flag: ' + e.message); }
+}
+
+// Plain text of a note line (plainLine in lib/core/flags.dart).
+const _plainLine = l => l.replace(/<\/?(kw|u|center|right)>|\*\*|~~|`|\[\[|\]\]/g, '')
+  .replace(/⚑<!--flag:.*?-->/g, '').replace(/^\s*([-*] (\[[ xX]\] )?|#{1,6} |> |\d+\. )/, '').replace(/\*/g, '').trim();
+const CARD_TEMPLATES = { why: ['Why ?', 4], vs: ["What's the difference between  and ?", 30], eg: ['Which idea does this show: ?', 27] };
+function _deckForFolder(folder) {
+  const fd = (X.settings || {}).folderDecks || settings.folderDecks || {};
+  let f = folder || '';
+  while (f) { if (fd[f]) return fd[f]; const i = f.lastIndexOf('/'); f = i < 0 ? '' : f.slice(0, i); }
+  return '';
+}
+async function flagCardWeb() {
+  if (document.getElementById('fl-comment')) _flagEdit.comment = _val('fl-comment');
+  const f = _flagEdit;
+  let body = noteCur && noteCur.id === f.note ? noteCur.body : null;
+  if (body == null) { try { body = (await fetchJSON('/api/note?id=' + encodeURIComponent(f.note))).body; } catch { body = ''; } }
+  const lines = body.split('\n');
+  const l = _flagLine(f, lines);
+  let back = l == null ? '' : _plainLine(lines[l]);
+  for (let i = (l ?? 0) + 1; !back && i < lines.length; i++) back = _plainLine(lines[i]);
+  const [front, at] = CARD_TEMPLATES[f.type] || ['', 0];
+  const note = notesIndex.find(n => n.id === f.note) || {};
+  const decks = [...new Set([...(X.flashcard_decks || []), ...(X.flashcards || []).map(c => c.deck).filter(Boolean)])].sort();
   const [label, c] = FLAG_TYPES[f.type] || FLAG_TYPES.general;
-  _showNotePop(`<span style="color:${c};font-weight:600">${esc(label)}</span>${f.comment ? '<br>' + esc(f.comment) : ''}`);
+  openSheet('Make card', `
+    <div class="small muted" style="margin-bottom:12px"><span style="color:${c}">⚑ ${esc(label)}</span> · ${esc(note.title || '')}${f.comment ? '<br><span style="color:var(--text)">' + esc(f.comment) + '</span>' : ''}</div>
+    ${_inp('fc-front', 'Question', front)}
+    <label class="small muted">Answer</label>
+    <textarea class="inp" id="fc-back" rows="4" style="width:100%;margin:4px 0 12px">${esc(back)}</textarea>
+    ${_inp('fc-deck', 'Deck', _deckForFolder(note.folder), 'text', 'list="fc-decks"')}
+    <datalist id="fc-decks">${decks.map(d => `<option value="${esc(d)}">`).join('')}</datalist>
+    <button class="btn fill" style="width:100%" onclick="saveFlagCardWeb()">Save card</button>`);
+  setTimeout(() => { const i = document.getElementById('fc-front'); if (i) { i.focus(); i.setSelectionRange(at, at); } }, 80);
+}
+async function saveFlagCardWeb() {
+  const front = _val('fc-front'), back = (document.getElementById('fc-back').value || '').trim(), deck = _val('fc-deck');
+  if (!front || !back) { alert('Write a question and an answer.'); return; }
+  try { await postJSON('/api/flashcards/edit', { front, back, deck }); }
+  catch (e) { alert('Could not save the card: ' + e.message); return; }
+  await removeFlagWeb(_flagEdit.id); // the card replaces the flag
+  try { await loadExtra(); } catch (_) {}
+}
+
+// Every flag, by type (Flags button on the Notes tab).
+let _flagFilter = null;
+async function openFlagsList() {
+  await _loadNoteFlags();
+  openSheet('Flags', '<div id="flags-list"></div>');
+  drawFlagsList();
+}
+function drawFlagsList() {
+  const el = document.getElementById('flags-list');
+  if (!el) return;
+  const title = id => (notesIndex.find(n => n.id === id) || {}).title;
+  const all = noteFlagsAll.filter(f => title(f.note) !== undefined)
+    .sort((a, b) => (b.created || '').localeCompare(a.created || ''));
+  const shown = all.filter(f => !_flagFilter || f.type === _flagFilter);
+  const chip = (t, label, n, c) => `<button class="chip${_flagFilter === t ? ' on' : ''}" onclick="_flagFilter=${t ? `'${t}'` : 'null'};drawFlagsList()">${c ? `<span style="color:${c}">⚑</span> ` : ''}${label} ${n}</button>`;
+  el.innerHTML = `<div class="chips" style="margin-bottom:12px">${chip(null, 'All', all.length)}${FLAG_ORDER.map(t =>
+      chip(t, FLAG_TYPES[t][0], all.filter(f => f.type === t).length, FLAG_TYPES[t][1])).join('')}</div>
+    ${shown.length ? shown.map(f => `<div class="card tap" style="display:flex;gap:10px;align-items:flex-start" onclick="openFlagFromList(${esc(JSON.stringify(f.id))})">
+        <span style="color:${(FLAG_TYPES[f.type] || FLAG_TYPES.general)[1]};font-size:16px">⚑</span>
+        <div style="flex:1;min-width:0"><div style="font-size:15px">${esc(f.comment || (FLAG_TYPES[f.type] || FLAG_TYPES.general)[0])}</div>
+          <div class="small muted">${esc(title(f.note) || '')}</div></div>
+        <button class="btn" style="padding:4px 10px" onclick="event.stopPropagation();removeFlagWeb(${esc(JSON.stringify(f.id))})">✓</button>
+      </div>`).join('') : '<div class="small muted">No flags</div>'}`;
+}
+async function openFlagFromList(id) {
+  const f = noteFlagsAll.find(x => x.id === id);
+  if (!f) return;
+  closeSheet();
+  await new Promise(r => setTimeout(r, 300)); // let the sheet's history step finish first
+  await openNote(f.note);
+  setTimeout(() => {
+    const el = document.querySelector(`#nv-md .nflag[data-fid="${CSS.escape(id)}"]`);
+    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, 120);
 }
 
 function renderMd(body, flags) {
@@ -3959,6 +4124,13 @@ function renderMd(body, flags) {
     out.push(`<div class="ln">${_inline(line)}</div>`);
   }
   if (code !== null) out.push(`<pre>${esc(code.join('\n'))}</pre>`);
+  if (flags) {
+    // Top level only: each line's first element knows its body line (placing flags).
+    for (let i = 0; i < lines.length; i++) {
+      const k = startOf[i], next = i + 1 < lines.length ? startOf[i + 1] : out.length;
+      if (k < next && k < out.length) out[k] = out[k].replace(/^<([a-zA-Z0-9]+)/, `<$1 data-ln="${i}"`);
+    }
+  }
   for (const f of flags || []) {
     const l = _flagLine(f, lines);
     if (l === null) continue;
@@ -3966,7 +4138,7 @@ function renderMd(body, flags) {
     for (let j = l; j >= 0 && k === null; j--) if (startOf[j] !== undefined && startOf[j] < out.length) k = startOf[j];
     if (k === null) continue;
     const c = (FLAG_TYPES[f.type] || FLAG_TYPES.general)[1];
-    out[k] = `<div class="flagged">${out[k]}<span class="nflag" style="left:calc(${(f.x * 100).toFixed(2)}% - 4px)" onclick="event.stopPropagation();showNoteFlag(${esc(JSON.stringify(f.id))})">${_flagSvg(c)}</span></div>`;
+    out[k] = `<div class="flagged">${out[k]}<span class="nflag" data-fid="${esc(f.id)}" style="left:calc(${(f.x * 100).toFixed(2)}% - 4px)" onclick="event.stopPropagation();showNoteFlag(${esc(JSON.stringify(f.id))})">${_flagSvg(c)}</span></div>`;
   }
   return out.join('');
 }

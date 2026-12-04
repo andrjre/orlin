@@ -1712,6 +1712,9 @@ class AppState extends ChangeNotifier {
         await _syncStudyHabit();
       },
       'events.json': () async => localEvents = await store.loadLocalEvents(),
+      'note_flags.json': () async => noteFlags = await store.loadNoteFlags(),
+      'exams.json': () async => exams = await store.loadExams(),
+      'custom_foods.json': () async => customFoods = await store.loadCustomFoods(),
       'flashcard_decks.json': () async => flashcardDecks = await store.loadFlashcardDecks(),
       'flashcards.json': () async {
         final fresh = await store.loadFlashcards();

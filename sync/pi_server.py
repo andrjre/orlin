@@ -1610,6 +1610,36 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({'ok': True, 'keyword': k})
             except Exception as e:
                 self._err(500, str(e))
+        elif path == '/api/flags/save':
+            # Add or change a flag dropped on a note (same fields as the Mac's
+            # data/note_flags.json: id, note, x, y, type, comment, line, dy, anchor, created).
+            f = body.get('flag') or {}
+            if not f.get('id') or not f.get('note'):
+                self._err(400, 'id and note required'); return
+            if f.get('type') not in ('general', 'why', 'vs', 'eg', 'key'):
+                f['type'] = 'general'
+            try:
+                keep = {k: f[k] for k in ('id', 'note', 'x', 'y', 'type', 'comment', 'line', 'dy', 'anchor', 'created') if k in f}
+                keep.setdefault('created', _now_iso())
+                if not keep.get('comment'): keep.pop('comment', None)
+                def fn(lst):
+                    lst = list(lst or [])
+                    for i, x in enumerate(lst):
+                        if x.get('id') == keep['id']:
+                            lst[i] = {**x, **keep}
+                            return lst
+                    return lst + [keep]
+                _update_json('note_flags.json', [], fn)
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path == '/api/flags/delete':
+            fid = body.get('id') or ''
+            try:
+                _update_json('note_flags.json', [], lambda lst: [x for x in (lst or []) if x.get('id') != fid])
+                self._json({'ok': True})
+            except Exception as e:
+                self._err(500, str(e))
         elif path == '/api/custom_food/add':
             # A food typed in for a barcode Open Food Facts doesn't know (same fields
             # as the Mac's custom_foods.json); one entry per barcode.
