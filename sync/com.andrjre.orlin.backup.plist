@@ -7,7 +7,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
-    <string>/Users/andre/Documents/orlin/sync/backup.sh</string>
+    <string>/Users/andre/Documents/projects/orlin/sync/backup.sh</string>
   </array>
   <!-- Daily at 21:00; if the Mac was asleep then, it runs on wake. -->
   <key>StartCalendarInterval</key>

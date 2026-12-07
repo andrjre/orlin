@@ -10,7 +10,7 @@ if [ ! -d macos ]; then
 fi
 
 # Personal desktop app: turn off the App Sandbox so it can read and write
-# ~/Documents/orlin (and the liyals photo folders).
+# ~/Documents/projects/orlin (and the liyals photo folders).
 for f in macos/Runner/DebugProfile.entitlements macos/Runner/Release.entitlements; do
   /usr/libexec/PlistBuddy -c "Set :com.apple.security.app-sandbox false" "$f"
 done

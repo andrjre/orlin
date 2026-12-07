@@ -12,7 +12,7 @@
 # Restore: copy a file back from a snapshot folder (quit Orlin first).
 
 set -u
-SRC="$HOME/Documents/orlin/data"
+SRC="$HOME/Documents/projects/orlin/data"
 LOCAL_DIR="$HOME/Documents/orlin-backups"
 PI="andrjre@raspberrypi.local"
 PI_DIR="orlin-backups"

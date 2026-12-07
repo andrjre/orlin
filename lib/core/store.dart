@@ -19,7 +19,7 @@ import 'weight.dart';
 
 /// Plain JSON files on disk, no database.
 ///
-/// Layout (default root: ~/Documents/orlin, override with ORLIN_HOME):
+/// Layout (default root: ~/Documents/projects/orlin, override with ORLIN_HOME):
 ///   data/habits.json      merged habit history
 ///   data/gym.json         gym sessions (parsed + logged in-app)
 ///   data/habit_meta.json  colours, goals and emoji from the Habit app
@@ -37,9 +37,9 @@ class DataStore {
     final override = env['ORLIN_HOME'] ?? env['DASHBOARD_HOME'];
     if (override != null && override.isNotEmpty) return DataStore(override);
     final home = env['HOME'] ?? env['USERPROFILE'] ?? '.';
-    // Fall back to ~/Documents/dashboard until the user renames the folder.
-    final orlin = '$home/Documents/orlin';
-    final legacy = '$home/Documents/dashboard';
+    // Lives in ~/Documents/projects/orlin; ~/Documents/orlin was the old spot.
+    final orlin = '$home/Documents/projects/orlin';
+    final legacy = '$home/Documents/orlin';
     return DataStore(Directory(orlin).existsSync() ? orlin : legacy);
   }
 
