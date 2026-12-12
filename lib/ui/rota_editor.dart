@@ -283,10 +283,10 @@ class _SessionEditorState extends State<_SessionEditor> {
       padding: const EdgeInsets.only(bottom: 6),
       child: Column(children: [
         Row(children: [
-          Expanded(flex: 5, child: TextField(controller: e.name, decoration: _dec('Exercise'),
+          Expanded(flex: 5, child: TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: e.name, decoration: _dec('Exercise'),
               style: const TextStyle(fontSize: 13))),
           const SizedBox(width: 8),
-          SizedBox(width: 90, child: TextField(controller: e.scheme, decoration: _dec('3 x 8-12'),
+          SizedBox(width: 90, child: TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: e.scheme, decoration: _dec('3 x 8-12'),
               style: const TextStyle(fontSize: 13))),
           _Icon(Icons.close, 'Remove exercise', () => setState(() {
             b.exercises.removeAt(i).dispose();
@@ -307,13 +307,14 @@ class _SessionEditorState extends State<_SessionEditor> {
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Expanded(child: TextField(controller: title, autofocus: widget.initial == null,
+              Expanded(child: TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: title, autofocus: widget.initial == null,
                   decoration: const InputDecoration(labelText: 'Name', isDense: true))),
             ]),
             const SizedBox(height: 16),
             for (var bi = 0; bi < blocks.length; bi++) ...[
               Row(children: [
                 Expanded(child: TextField(
+                  cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                   controller: blocks[bi].muscle,
                   decoration: _dec('Muscle group'),
                   style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Palette.accent),

@@ -103,7 +103,7 @@ class RotaSession {
       RotaSession(title ?? this.title, gym, blocks ?? this.blocks,
           home: identical(home, _keep) ? this.home : home as RotaSession?);
 
-  String get label => '${gym ? 'Gym' : 'Home'}: $title';
+  String get label => blocks.isEmpty ? 'Rest day' : '${gym ? 'Gym' : 'Home'}: $title';
   List<RotaExercise> get exercises => [for (final b in blocks) ...b.exercises];
 
   Map<String, dynamic> toJson() => {

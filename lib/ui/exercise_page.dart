@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
+import '../core/calisthenics.dart';
 import '../core/calories.dart';
 import '../core/gym.dart';
 import '../core/models.dart';
@@ -48,7 +49,10 @@ class _ExercisePageState extends State<ExercisePage> {
             ]),
           ),
           const Divider(height: 13, color: Palette.line),
-          Expanded(child: _tab == 1 ? const ExerciseLibrary() : _overview(context)),
+          Expanded(child: switch (_tab) {
+            1 => const ExerciseLibrary(),
+            _ => _overview(context),
+          }),
         ],
       );
 
@@ -280,6 +284,28 @@ String _ago(int? days) => switch (days) {
   _ => '${days}d ago',
 };
 
+/// Log session for a workout (rota day or routine day), prefilled; [done] is the
+/// sets ticked per exercise in workout mode (only those exercises are listed).
+Future<void> _logWorkout(BuildContext context, AppState state, String title, List<RotaItem> items,
+    [List<int>? done]) async {
+  final logged = await showDialog<GymSession>(
+    context: context,
+    builder: (_) => LogSessionDialog(
+      state: state,
+      plan: GymPlan(null, null, '', const []),
+      title: title,
+      fromWorkout: done != null,
+      prefill: [
+        for (var k = 0; k < items.length; k++)
+          if (done == null || done[k] > 0)
+            (items[k].name, items[k].target, done?[k] ?? items[k].ex.setsReps.$1,
+                items[k].ex.setsReps.$2, items[k].ex.seconds),
+      ],
+    ),
+  );
+  if (logged != null) await state.addSession(logged);
+}
+
 /// Today's session from the workout rota (core/rota.dart), laid out as a table:
 /// exercise, sets x reps, last time, today's target.
 class _RotaCard extends StatelessWidget {
@@ -293,24 +319,8 @@ class _RotaCard extends StatelessWidget {
 
   /// [done]: sets ticked in workout mode per item. Then only exercises with at
   /// least one ticked set are listed, with that many sets.
-  Future<void> _log(BuildContext context, RotaSession session, List<RotaItem> items, [List<int>? done]) async {
-    final logged = await showDialog<GymSession>(
-      context: context,
-      builder: (_) => LogSessionDialog(
-        state: state,
-        plan: GymPlan(null, null, '', const []),
-        title: session.label,
-        fromWorkout: done != null,
-        prefill: [
-          for (var k = 0; k < items.length; k++)
-            if (done == null || done[k] > 0)
-              (items[k].name, items[k].target, done?[k] ?? items[k].ex.setsReps.$1,
-                  items[k].ex.setsReps.$2, items[k].ex.seconds),
-        ],
-      ),
-    );
-    if (logged != null) await state.addSession(logged);
-  }
+  Future<void> _log(BuildContext context, RotaSession session, List<RotaItem> items, [List<int>? done]) =>
+      _logWorkout(context, state, session.label, items, done);
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -329,6 +339,13 @@ class _RotaCard extends StatelessWidget {
     final next = state.rota[nextNo - 1];
 
     final controls = <Widget>[
+      Builder(builder: (context) => TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: Palette.muted, visualDensity: VisualDensity.compact),
+        onPressed: () => showPlans(context, state),
+        icon: const Icon(Icons.list_alt, size: 17),
+        label: const Text('Plans', style: TextStyle(fontSize: 13)),
+      )),
+      const SizedBox(width: 6),
       if (planned != null && planned.home != null) ...[
         SegmentedButton<bool>(
           showSelectedIcon: false,
@@ -436,7 +453,7 @@ class _RotaCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           header,
           const SizedBox(height: 10),
-          Text('Sunday off. Tomorrow: Day $nextNo, ${next.label}.', style: _dim),
+          Text('${dayNo == null ? 'Sunday off' : 'Rest'}. Next: Day $nextNo, ${next.label}.', style: _dim),
         ]),
       );
     }
@@ -787,6 +804,7 @@ class _LogSessionDialogState extends State<LogSessionDialog> {
               ]),
               const SizedBox(height: 14),
               TextField(
+                cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                 controller: title,
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                 decoration: const InputDecoration(hintText: 'Title'),
@@ -858,22 +876,24 @@ class _LogSessionDialogState extends State<LogSessionDialog> {
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         children: [
-          Expanded(flex: 5, child: TextField(controller: r.name, decoration: const InputDecoration(hintText: 'Exercise'))),
+          Expanded(flex: 5, child: TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: r.name, decoration: const InputDecoration(hintText: 'Exercise'))),
           const SizedBox(width: 8),
           Expanded(
             flex: 2,
             child: TextField(
+              cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
               controller: r.weight,
               inputFormatters: digits,
               decoration: const InputDecoration(hintText: 'body', suffixText: 'lbs'),
             ),
           ),
           const SizedBox(width: 8),
-          Expanded(flex: 1, child: TextField(controller: r.sets, inputFormatters: ints, textAlign: TextAlign.center)),
+          Expanded(flex: 1, child: TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: r.sets, inputFormatters: ints, textAlign: TextAlign.center)),
           const SizedBox(width: 8),
           Expanded(
             flex: 2,
             child: TextField(
+              cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
               controller: r.amount,
               inputFormatters: ints,
               decoration: InputDecoration(
@@ -989,6 +1009,7 @@ class _WeightSection extends StatelessWidget {
           width: 260,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(
+              cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
               controller: kgCtrl,
               autofocus: true,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -1097,7 +1118,7 @@ class _WeightSparkline extends CustomPainter {
     final last = entries.last;
     final tp = TextPainter(
       text: TextSpan(text: '${last.kg.toStringAsFixed(1)} kg',
-          style: const TextStyle(fontSize: 10, color: Palette.accent, fontWeight: FontWeight.w600)),
+          style: TextStyle(fontSize: 10, color: Palette.accent, fontWeight: FontWeight.w600, fontFamily: Typing.fontFamily)),
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, Offset(size.width - tp.width - 2, 0));
@@ -1313,6 +1334,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                 SizedBox(
                   width: 110,
                   child: TextField(
+                    cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                     controller: ctrl,
                     autofocus: autofocus,
                     keyboardType: TextInputType.number,
@@ -1802,6 +1824,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                     child: Row(children: [
                       Expanded(
                         child: TextField(
+                          cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                           controller: _mealNameCtrl,
                           autofocus: true,
                           decoration: const InputDecoration(
@@ -2086,6 +2109,7 @@ class _MealSectionState extends State<_MealSection> {
                     SizedBox(
                       width: 64,
                       child: TextField(
+                        cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                         controller: _editCtrl,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         autofocus: true,
@@ -2423,6 +2447,7 @@ Future<void> _customWater(BuildContext context, AppState state, String date, int
         content: SizedBox(
           width: 260,
           child: TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
             controller: ctrl,
             autofocus: true,
             keyboardType: TextInputType.number,
@@ -2492,4 +2517,204 @@ class _HowToNameState extends State<_HowToName> {
           ),
         ),
       );
+}
+
+// ── Routines (calisthenics, core/calisthenics.dart) ───────────────────────────
+
+/// Built-in calisthenics routines: the list on the left, the picked routine's
+/// days on the right, each a table with Start workout / Log session.
+/// Plans: workout plans built on the research in core/calisthenics.dart, gym and
+/// home. "Use this plan" copies one into your workouts (the rota), which you then
+/// edit like any other; the workouts it replaced can be brought back.
+Future<void> showPlans(BuildContext context, AppState state) => showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(40),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1100, maxHeight: 780),
+          child: _Plans(state: state),
+        ),
+      ),
+    );
+
+class _Plans extends StatefulWidget {
+  const _Plans({required this.state});
+  final AppState state;
+  @override
+  State<_Plans> createState() => _PlansState();
+}
+
+class _PlansState extends State<_Plans> {
+  late int _sel;
+  bool _hasPrevious = false;
+
+  static const _dim = TextStyle(fontSize: 12, color: Palette.muted);
+
+  AppState get s => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    _sel = workoutPlans.indexWhere((r) => r.name == s.settings.rotaRoutine).clamp(0, workoutPlans.length - 1);
+    s.store.loadPreviousRota().then((p) { if (mounted) setState(() => _hasPrevious = p != null); });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = workoutPlans[_sel];
+    final list = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final where in ['Gym', 'Home']) ...[
+        Padding(
+          padding: EdgeInsets.fromLTRB(16, where == 'Gym' ? 4 : 18, 12, 6),
+          child: Text(where.toUpperCase(), style: Txt.label),
+        ),
+        for (var i = 0; i < workoutPlans.length; i++)
+          if (workoutPlans[i].where == where) _planRow(i),
+      ],
+      if (_hasPrevious) ...[
+        const SizedBox(height: 18),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () async {
+              await s.restorePreviousRota();
+              if (context.mounted) Navigator.pop(context);
+            },
+            child: const Text('Bring back my previous workouts'),
+          ),
+        ),
+      ],
+    ]);
+    final detail = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(r.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text('${r.summary}  ·  ${r.kit}', style: const TextStyle(fontSize: 13, color: Palette.muted)),
+          ]),
+        ),
+        if (s.settings.rotaRoutine == r.name)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text('In use', style: TextStyle(fontSize: 13, color: Palette.accent)),
+          )
+        else
+          FilledButton(onPressed: () => _use(context, r), child: const Text('Use this plan')),
+        const SizedBox(width: 8),
+        IconButton(
+          tooltip: 'Close',
+          icon: const Icon(Icons.close, size: 20, color: Palette.muted),
+          onPressed: () => Navigator.pop(context),
+        ),
+      ]),
+      const SizedBox(height: 16),
+      for (final rule in trainingRules)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('·  ', style: TextStyle(fontSize: 13, color: Palette.muted)),
+            Expanded(child: Text(rule, style: const TextStyle(fontSize: 13))),
+          ]),
+        ),
+      const SizedBox(height: 2),
+      Text(trainingSources, style: const TextStyle(fontSize: 11, color: Palette.muted)),
+      const SizedBox(height: 18),
+      for (final d in r.days) ...[
+        _dayPanel(context, d),
+        const SizedBox(height: 16),
+      ],
+    ]);
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SizedBox(
+        width: 290,
+        child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(8, 22, 8, 22), child: list),
+      ),
+      const VerticalDivider(width: 1, color: Palette.line),
+      Expanded(
+        child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(24, 22, 24, 30), child: detail),
+      ),
+    ]);
+  }
+
+  Future<void> _use(BuildContext context, Routine r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Use ${r.name}?'),
+        content: const Text('It replaces your workouts from today. Your current ones are kept, and Plans can bring them back.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Use it')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await s.useRoutine(r);
+    if (context.mounted) Navigator.pop(context);
+  }
+
+  Widget _planRow(int i) {
+    final r = workoutPlans[i];
+    final on = i == _sel;
+    return InkWell(
+      onTap: () => setState(() => _sel = i),
+      child: Container(
+        color: on ? Palette.accent.withValues(alpha: 0.08) : Colors.transparent,
+        padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(r.name, style: TextStyle(fontSize: 14, fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                  color: on ? Palette.bright : Palette.text)),
+              const SizedBox(height: 3),
+              Text(r.summary, style: _dim),
+            ]),
+          ),
+          if (s.settings.rotaRoutine == r.name) const Icon(Icons.check_circle, size: 15, color: Palette.accent),
+        ]),
+      ),
+    );
+  }
+
+  Widget _dayPanel(BuildContext context, RotaSession d) {
+    final items = rotaItems(d, s.gym);
+    var i = 0;
+    final rows = <Widget>[];
+    for (final b in d.blocks) {
+      rows.add(Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 4),
+        child: Text(b.muscle.toUpperCase(), style: Txt.label),
+      ));
+      for (final _ in b.exercises) {
+        final it = items[i++];
+        final cat = ExerciseCatalog.instance.forRotaName(it.name);
+        rows.add(Container(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          decoration: const BoxDecoration(border: Border(top: BorderSide(color: Palette.line))),
+          child: Row(children: [
+            SizedBox(
+              width: 64,
+              child: cat == null ? null : ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: ColoredBox(color: const Color(0xFF15181C), child: ExerciseArt(ex: cat, frame: 1)),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Align(alignment: Alignment.centerLeft, child: _HowToName(state: s, name: it.name))),
+            SizedBox(width: 150, child: Text(it.ex.scheme, style: const TextStyle(fontSize: 13, color: Palette.muted))),
+          ]),
+        ));
+      }
+    }
+    return GlowPanel(
+      padding: const EdgeInsets.all(22),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(d.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        ...rows,
+      ]),
+    );
+  }
 }

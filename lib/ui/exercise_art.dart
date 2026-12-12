@@ -117,7 +117,7 @@ class _ExerciseLibraryState extends State<ExerciseLibrary> {
         width: 440,
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 22, 26, 40),
-          child: ExerciseDetail(ex: ex),
+          child: ExerciseDetail(ex: ex, onPick: (e) => setState(() => _id = e.id)),
         ),
       ),
     ]);
@@ -141,7 +141,8 @@ class _ExerciseTilesState extends State<ExerciseTiles> {
   @override
   Widget build(BuildContext context) {
     final list = ExerciseCatalog.instance.all
-        .where((e) => (_group == 'All' || e.group == _group) && (_where == 'all' || e.where == _where))
+        .where((e) => (_group == 'All' || e.group == _group) &&
+            (_where == 'all' || (_where == 'cali' ? e.calisthenics : e.where == _where)))
         .toList()
       ..sort((a, b) => a.name.compareTo(b.name));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -155,7 +156,7 @@ class _ExerciseTilesState extends State<ExerciseTiles> {
             onSelected: (_) => setState(() => _group = g),
           ),
         Container(width: 1, height: 20, color: Palette.line, margin: const EdgeInsets.symmetric(horizontal: 6)),
-        for (final (k, l) in const [('all', 'Gym + home'), ('home', 'Home'), ('gym', 'Gym')])
+        for (final (k, l) in const [('all', 'Gym + calisthenics'), ('cali', 'Calisthenics'), ('gym', 'Gym')])
           ChoiceChip(
             label: Text(l, style: const TextStyle(fontSize: 12)),
             selected: _where == k,
@@ -229,7 +230,7 @@ class _TileState extends State<_Tile> {
             ),
             Padding(
               padding: const EdgeInsets.only(left: 2, top: 2),
-              child: Text('${widget.ex.group} · ${widget.ex.where == 'home' ? 'Home' : 'Gym'}',
+              child: Text('${widget.ex.group} · ${widget.ex.whereShort}',
                   style: const TextStyle(fontSize: 11, color: Palette.muted)),
             ),
           ]),
@@ -243,9 +244,11 @@ const _artBg = Color(0xFF15181C);
 
 /// Name, start + finish drawings and steps for one exercise.
 class ExerciseDetail extends StatelessWidget {
-  const ExerciseDetail({super.key, required this.ex, this.onClose});
+  const ExerciseDetail({super.key, required this.ex, this.onClose, this.onPick});
   final CatExercise ex;
   final VoidCallback? onClose;
+  /// Opens another exercise (an easier or harder version).
+  final ValueChanged<CatExercise>? onPick;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -258,7 +261,7 @@ class ExerciseDetail extends StatelessWidget {
               IconButton(icon: const Icon(Icons.close, size: 20), color: Palette.muted, onPressed: onClose),
           ]),
           const SizedBox(height: 2),
-          Text('${ex.group} · ${ex.where == 'home' ? 'Home, no equipment' : 'Gym'}',
+          Text('${ex.group} · ${ex.whereLong}',
               style: const TextStyle(fontSize: 12, color: Palette.muted)),
           const SizedBox(height: 14),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -289,7 +292,32 @@ class ExerciseDetail extends StatelessWidget {
                 Expanded(child: Text(ex.steps[i], style: const TextStyle(fontSize: 13, height: 1.45))),
               ]),
             ),
-          const SizedBox(height: 4),
+          for (final (label, ids) in [('Easier', ex.easier), ('Harder', ex.harder)])
+            if (ids.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SizedBox(
+                    width: 60,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(label, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+                    ),
+                  ),
+                  Expanded(
+                    child: Wrap(spacing: 6, runSpacing: 6, children: [
+                      for (final id in ids)
+                        if (ExerciseCatalog.instance.byId[id] case final o?)
+                          ActionChip(
+                            label: Text(o.name, style: const TextStyle(fontSize: 12)),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: onPick == null ? null : () => onPick!(o),
+                          ),
+                    ]),
+                  ),
+                ]),
+              ),
+          const SizedBox(height: 10),
           TextButton.icon(
             onPressed: () => Process.run('open', [ex.darebeeUrl]),
             icon: const Icon(Icons.open_in_new, size: 15),
@@ -308,7 +336,8 @@ Future<void> showExerciseSteps(BuildContext context, CatExercise ex) => showDial
           constraints: const BoxConstraints(maxWidth: 720),
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(26, 22, 26, 22),
-            child: ExerciseDetail(ex: ex, onClose: () => Navigator.pop(ctx)),
+            child: StatefulBuilder(builder: (_, set) => ExerciseDetail(
+                ex: ex, onClose: () => Navigator.pop(ctx), onPick: (e) => set(() => ex = e))),
           ),
         ),
       ),

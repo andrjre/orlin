@@ -912,14 +912,288 @@ def _(f, t):
     f.strap((100, 6), (ankle[0] + 2, ankle[1]))
 
 
+# ── calisthenics (11 Dec) ──
+@art('pull-up')
+def _(f, t):
+    f.bar(4)
+    hand = (60, 5)
+    if t == 0:
+        sh = (60, 5 + UA + FA - 0.5); hip = (61, sh[1] + TORSO); foot = (63, hip[1] + TH + SH - 0.6)
+    else:
+        sh = (60, 15); hip = (62, sh[1] + TORSO - 0.5); foot = (66, hip[1] + TH + SH - 0.8)
+    f.fig(hip, sh, hand, foot, elbow=1, knee=1, toe=80, head=-90)
+
+
+@art('chin-up')
+def _(f, t):
+    f.bar(4)
+    hand = (62, 5)
+    if t == 0:
+        sh = (61, 5 + UA + FA - 0.5); hip = (60, sh[1] + TORSO)
+    else:
+        sh = (58, 14); hip = (56, sh[1] + TORSO)
+    # knees bent, feet crossed behind
+    foot = (hip[0] - 12, hip[1] + 22)
+    f.fig(hip, sh, hand, foot, elbow=-1, knee=1, toe=120, head=-80)
+
+
+@art('scapula-pull-up')
+def _(f, t):
+    f.bar(4)
+    hand = (60, 5)
+    sh = (60, 5 + UA + FA - 0.4) if t == 0 else (61, 5 + UA + FA - 3.2)
+    hip = (sh[0] + (0 if t == 0 else 2), sh[1] + TORSO)
+    foot = (hip[0] + 2, hip[1] + TH + SH - 0.6)
+    f.fig(hip, sh, hand, foot, elbow=1, knee=1, toe=80, head=-90 if t == 0 else -100)
+    f.arrow((76, 32), (76, 24)) if t else f.arrow((76, 24), (76, 32))
+
+
+@art('inverted-row')
+def _(f, t):
+    f.floor()
+    for x in (26, 54):
+        f.line((x, 40), (x, FLOOR + 2), PROP, 3)
+    f.bar(40, 22, 58)
+    hand = (40, 41)
+    ankle = (104, FLOOR - 2.2)
+    sh = (40, 64) if t == 0 else (41, 48)
+    hip = pol(ankle, angle(ankle, sh), math.dist(ankle, sh) - TORSO)
+    f.fig(hip, sh, hand, ankle, elbow=1, knee=1, toe=-80, head=angle(hip, sh))
+
+
+@art('hanging-leg-raise')
+def _(f, t):
+    f.bar(3)
+    hand = (56, 4)
+    sh = (56, 4 + UA + FA - 0.5)
+    hip = (56, sh[1] + TORSO) if t == 0 else (54, sh[1] + TORSO - 1)
+    foot = (57, hip[1] + TH + SH - 0.5) if t == 0 else (hip[0] + TH + SH - 0.6, hip[1] - 2)
+    f.fig(hip, sh, hand, foot, elbow=1, knee=1, toe=90 if t == 0 else -20)
+
+
+@art('dips')
+def _(f, t):
+    f.floor()
+    for x in (44, 76):
+        f.line((x, 46), (x, FLOOR + 2), PROP, 3)
+    f.bar(46, 38, 82)
+    hand = (63, 45)
+    if t == 0:
+        hip = (55, 43); sh = pol(hip, -84, TORSO)
+    else:
+        hip = (55, 57); sh = pol(hip, -62, TORSO)
+    foot = (hip[0] - 12, hip[1] + 17)
+    f.fig(hip, sh, hand, foot, elbow=-1, knee=-1, toe=200, head=angle(hip, sh) + 5)
+
+
+@art('l-sit')
+def _(f, t):
+    f.floor()
+    f.rect(34, 66, 16, 3, PROP, 1.2)
+    for x in (37, 47):
+        f.line((x, 69), (x, FLOOR + 2), EDGE, 2)
+    hand = (42, 65)
+    sh = (42, 65 - UA - FA + 0.6)
+    hip = (43, sh[1] + TORSO)
+    foot = (hip[0] + 12, hip[1] - 2) if t == 0 else (hip[0] + TH + SH - 0.6, hip[1] - 1)
+    f.fig(hip, sh, hand, foot, elbow=1, knee=-1, toe=-20 if t == 0 else -10, head=-85)
+
+
+@art('archer-push-up')
+def _(f, t):
+    f.floor()
+    cx = 60
+    hand_y = FLOOR - 1
+    shp = (cx, hand_y - 20) if t == 0 else (cx - 8, hand_y - 9)
+    for sgn in (-1, 1):
+        e, w = ik(shp, (cx + sgn * 16, hand_y), UA, FA, sgn * -1)
+        f.arm_seg(shp, e, w, NEAR)
+    f.circle((shp[0], shp[1] + 3), HEAD_R + 1.1, BG)
+    f.circle((shp[0], shp[1] + 3), HEAD_R, HEAD)
+
+
+@art('pseudo-planche')
+def _(f, t):
+    f.floor()
+    hand = (58, FLOOR - 1)
+    sh = (48, hand[1] - 21) if t == 0 else (45, hand[1] - 10)
+    hip, ankle = plank_line(sh, FLOOR - 2.2)
+    f.fig(hip, sh, hand, ankle, elbow=-1, knee=1, toe=95, head=angle(hip, sh) - 4, face=-1)
+
+
+@art('incline-push-up')
+def _(f, t):
+    f.chair(16, seat=60, w=18, back=None)
+    pushup(f, t, hands_y=60, hand_x=27)
+
+
+@art('knee-push-up')
+def _(f, t):
+    f.floor(); f.mat()
+    hand = (38, FLOOR - 1)
+    sh = (39, hand[1] - (UA + FA - 0.4 if t == 0 else 10.5))
+    knee_y = FLOOR - 2.4
+    a = math.degrees(math.asin(max(-1, min(1, (knee_y - sh[1]) / (TORSO + TH)))))
+    hip = pol(sh, a, TORSO)
+    knee = pol(sh, a, TORSO + TH)
+    foot = (knee[0] + 9, knee[1] - 12)
+    f.fig(hip, sh, hand, foot, elbow=1, knee=1, toe=60, head=angle(hip, sh) - 4, face=-1)
+
+
+@art('wall-handstand')
+def _(f, t):
+    f.floor(); f.wall(100)
+    if t == 0:
+        hand = (62, FLOOR - 1); sh = (63, FLOOR - 1 - UA - FA + 1)
+        foot = (99, 28)
+        hip = pol(sh, angle(sh, foot), TORSO)
+        f.fig(hip, sh, hand, foot, elbow=1, knee=1, toe=-90, head=angle(hip, sh), face=-1)
+    else:
+        hand = (88, FLOOR - 1); sh = (89, FLOOR - 1 - UA - FA + 0.6)
+        hip = (92, sh[1] - TORSO)
+        foot = (98, hip[1] - 20)
+        f.fig(hip, sh, hand, foot, elbow=1, knee=-1, toe=-70, head=90, face=-1)
+
+
+@art('pistol-squat')
+def _(f, t):
+    f.floor()
+    ankle = (60, FLOOR - 2.2)
+    if t == 0:
+        hip = (58, STAND_HIP_Y); sh = (59, hip[1] - TORSO)
+        free = (74, FLOOR - 12)
+        hand = (sh[0] + 4, sh[1] + 23)
+    else:
+        hip = (48, 60); sh = pol(hip, -58, TORSO)
+        free = pol(hip, -4, TH + SH - 0.6)
+        hand = (sh[0] + 23, sh[1] + 2)
+    f.fig(hip, sh, hand, free, foot2=ankle, elbow=-1, knee=-1, knee2=-1, toe=-10, toe2=0)
+
+
+@art('jump-squat')
+def _(f, t):
+    f.floor()
+    if t == 0:
+        hip = (47, 54); sh = pol(hip, -60, TORSO)
+        ankle = (60, FLOOR - 2.2)
+        hand = pol(sh, 115, UA + FA - 2)
+        f.fig(hip, sh, hand, ankle, elbow=1, knee=-1, toe=0)
+    else:
+        lift = 8
+        hip = (58, STAND_HIP_Y - lift); sh = (60, hip[1] - TORSO)
+        ankle = (60, FLOOR - 2.2 - lift)
+        hand = pol(sh, 125, UA + FA - 1)  # arms swung back
+        f.fig(hip, sh, hand, ankle, foot2=(57, FLOOR - 2.6 - lift), elbow=1, knee=-1, toe=55, toe2=60)
+        f.line((48, FLOOR + 0.4), (72, FLOOR + 0.4), EDGE, 0.8)
+
+
+@art('step-up')
+def _(f, t):
+    f.floor()
+    top = 68
+    f.rect(64, top, 30, FLOOR + 2.4 - top, PROP, 1.5)
+    if t == 0:
+        hip = (52, STAND_HIP_Y + 1); sh = (54, hip[1] - TORSO)
+        f.fig(hip, sh, (sh[0] + 2, sh[1] + 23), (70, top - 2.2), foot2=(48, FLOOR - 2.2), elbow=1, knee=-1, knee2=-1)
+    else:
+        hip = (76, top - 2.2 - TH - SH + 0.4); sh = (77, hip[1] - TORSO)
+        f.fig(hip, sh, (sh[0] + 2, sh[1] + 23), (78, top - 2.2), foot2=(73, top - 2.2), elbow=1, knee=-1)
+
+
+@art('glute-bridge')
+def _(f, t):
+    f.floor(); f.mat()
+    sh = (34, FLOOR - 4)
+    foot = (78, FLOOR - 2.2)
+    hip = (56, FLOOR - 3.8) if t == 0 else pol(sh, -21, TORSO)
+    f.fig(hip, sh, (sh[0] + UA + FA - 1, FLOOR - 2.4), foot, foot2=(80, FLOOR - 2.2),
+          elbow=1, knee=-1, toe=0, head=185)
+
+
+@art('nordic-curl')
+def _(f, t):
+    f.floor(); f.mat()
+    knee = (64, FLOOR - 2.4)
+    foot = (knee[0] + SH - 0.4, FLOOR - 2.6)
+    f.rect(72, 61, 30, 7, PROP, 1.5)
+    if t == 0:
+        hip = (knee[0], knee[1] - TH + 0.3); sh = (hip[0] - 1, hip[1] - TORSO)
+        hand = (sh[0] - 3, sh[1] + 15)
+    else:
+        hip = pol(knee, -152, TH - 0.3); sh = pol(hip, -152, TORSO)
+        hand = (sh[0] - 6, FLOOR - 1.4)
+    f.fig(hip, sh, hand, foot, elbow=-1, knee=-1, toe=-20, head=angle(hip, sh))
+
+
+@art('plank')
+def _(f, t):
+    f.floor(); f.mat()
+    sh = (36, FLOOR - 1.5 - UA)
+    hand = (sh[0] - 11, FLOOR - 1.4)
+    if t == 1:
+        hip, ankle = plank_line(sh, FLOOR - 2.2)
+        f.fig(hip, sh, hand, ankle, elbow=-1, knee=1, toe=95, head=angle(hip, sh) - 4, face=-1)
+    else:
+        knee_y = FLOOR - 2.4
+        a = math.degrees(math.asin(max(-1, min(1, (knee_y - sh[1]) / (TORSO + TH)))))
+        hip = pol(sh, a, TORSO)
+        knee = pol(sh, a, TORSO + TH)
+        f.fig(hip, sh, hand, (knee[0] + 8, knee[1] - 12), elbow=-1, knee=1, toe=60, head=angle(hip, sh) - 4, face=-1)
+
+
+@art('hollow-body')
+def _(f, t):
+    f.floor(); f.mat()
+    base = FLOOR - 2.4
+    if t == 0:
+        hip = (62, base - 1); sh = (39, base - 1.5)
+        hand = (sh[0] - 22, base - 1); foot = (hip[0] + TH + SH - 0.6, base)
+        f.fig(hip, sh, hand, foot, elbow=1, knee=1, toe=-90, head=180)
+    else:
+        hip = (62, base - 1.5); sh = pol(hip, 200, TORSO)
+        hand = pol(sh, 196, UA + FA - 0.6); foot = pol(hip, -16, TH + SH - 0.6)
+        f.fig(hip, sh, hand, foot, elbow=1, knee=1, toe=-100, head=203)
+
+
+@art('mountain-climber')
+def _(f, t):
+    f.floor()
+    hand = (38, FLOOR - 1)
+    sh = (39, hand[1] - UA - FA + 0.4)
+    hip, ankle = plank_line(sh, FLOOR - 2.2)
+    if t == 0:
+        f.fig(hip, sh, hand, ankle, elbow=1, knee=1, toe=95, head=angle(hip, sh) - 4, face=-1)
+    else:
+        f.fig(hip, sh, hand, (sh[0] + 14, FLOOR - 8), foot2=ankle, elbow=1, knee=1, knee2=1,
+              toe=60, toe2=95, head=angle(hip, sh) - 4, face=-1)
+
+
+@art('burpee')
+def _(f, t):
+    f.floor()
+    if t == 1:
+        hand = (38, FLOOR - 1)
+        sh = (39, hand[1] - UA - FA + 0.4)
+        hip, ankle = plank_line(sh, FLOOR - 2.2)
+        f.fig(hip, sh, hand, ankle, elbow=1, knee=1, toe=95, head=angle(hip, sh) - 4, face=-1)
+    else:
+        # down into a squat, hands on the floor
+        ankle = (66, FLOOR - 2.2)
+        hip = (60, 56); sh = pol(hip, -150, TORSO)
+        f.fig(hip, sh, (sh[0] + 2, FLOOR - 1), ankle, elbow=1, knee=-1, toe=180, head=angle(hip, sh) + 20, face=-1)
+
+
 # ═══ catalogue ═════════════════════════════════════════════════════════════════
 # id: (name, group, where, art, darebee slug or None, steps)
 CAT = {}
 
 
-def ex(id, name, group, where, art_key, steps, darebee=None):
+def ex(id, name, group, where, art_key, steps, darebee=None, kit=None):
+    """where: home (no kit, maybe a chair or table), bar (pull-up or dip bars), gym."""
     assert art_key in ART, art_key
+    assert where in ('home', 'bar', 'gym'), where
     CAT[id] = dict(id=id, name=name, group=group, where=where, art=art_key, steps=steps, darebee=darebee)
+    if kit: CAT[id]['kit'] = kit
 
 
 # Steps are written for this app. Short, one action per step.
@@ -1131,7 +1405,7 @@ ex('table-row', 'Under-table row, palms up', 'Arms', 'home', 'table-row', [
     'Lie under a sturdy table and hold its edge with your palms facing you, hands shoulder-width apart.',
     'Keep your body straight from heels to head and pull your chest up to the table, elbows close to your sides.',
     'Lower slowly until your arms are straight. Bend your knees to make it easier.'])
-ex('hanging-knee-raise', 'Hanging knee raise', 'Core', 'gym', 'hanging-knee-raise', [
+ex('hanging-knee-raise', 'Hanging knee raise', 'Core', 'bar', 'hanging-knee-raise', [
     'Hang from a bar with your arms straight.',
     'Bring your knees up towards your chest without swinging.',
     'Lower them slowly.'])
@@ -1147,6 +1421,122 @@ ex('suspension-knee-tuck', 'Suspension trainer knee tuck', 'Core', 'gym', 'suspe
     'Feet in the straps, hands on the floor in a push-up position.',
     'Pull your knees in towards your chest.',
     'Push your legs back out straight.'])
+
+# ── calisthenics (11 Dec) ──
+ex('pull-up', 'Pull-up', 'Back', 'bar', 'pull-up', [
+    'Hang from the bar, hands just wider than your shoulders, palms facing away.',
+    'Pull your shoulders down, then pull until your chin is over the bar. Keep your legs still.',
+    'Lower all the way to straight arms, taking 2 seconds.'], kit='Pull-up bar')
+ex('chin-up', 'Chin-up', 'Arms', 'bar', 'chin-up', [
+    'Hang from the bar, hands shoulder-width apart, palms facing you.',
+    'Pull your elbows down to your sides until your chin is over the bar.',
+    'Lower slowly to straight arms. This works the biceps more than a pull-up.'], kit='Pull-up bar')
+ex('scapula-pull-up', 'Scapula pull-up', 'Back', 'bar', 'scapula-pull-up', [
+    'Hang from the bar with straight arms and relaxed shoulders, up by your ears.',
+    'Without bending your elbows, pull your shoulders down away from your ears. Your body rises a few centimetres.',
+    'Hold for a second, then let your shoulders rise again slowly.'], kit='Pull-up bar')
+ex('inverted-row', 'Inverted row', 'Back', 'bar', 'inverted-row', [
+    'Lie under a bar at hip height and hold it, hands just wider than your shoulders.',
+    'Heels on the floor, body straight from head to heels.',
+    'Pull your chest to the bar, squeezing your shoulder blades together. Lower slowly.'],
+   kit='Low bar or a sturdy table')
+ex('hanging-leg-raise', 'Hanging leg raise', 'Core', 'bar', 'hanging-leg-raise', [
+    'Hang from the bar with straight arms, legs together.',
+    'Keep your legs straight and raise them until they are level with your hips.',
+    'Lower them slowly, without swinging.'], kit='Pull-up bar')
+ex('dips', 'Parallel bar dips', 'Chest', 'bar', 'dips', [
+    'Hold the bars and jump up to straight arms. Bend your knees and cross your feet behind you.',
+    'Lean forward a little and lower until your shoulders are just below your elbows.',
+    'Push back up to straight arms.'], kit='Dip bars')
+ex('l-sit', 'L-sit', 'Core', 'bar', 'l-sit', [
+    'Hands on parallettes or two chairs, arms straight, shoulders pushed down.',
+    'Lift your hips and tuck your knees to your chest. Hold this first.',
+    'When the tuck is easy, push your legs out straight in front, level with your hips.'],
+   kit='Parallettes, or two chairs')
+ex('archer-push-up', 'Archer push-up', 'Chest', 'home', 'archer-push-up', [
+    'Push-up position with your hands about twice shoulder-width apart.',
+    'Lower towards one hand, bending that arm. Keep the other arm straight.',
+    'Push back up to the middle, then lower to the other side.'])
+ex('pseudo-planche', 'Pseudo planche push-up', 'Shoulders', 'home', 'pseudo-planche', [
+    'Push-up position with your hands by your waist, fingers turned out.',
+    'Lean forward so your shoulders are well in front of your hands.',
+    'Lower your chest while keeping the lean, then push back up.'])
+ex('incline-push-up', 'Incline push-up', 'Chest', 'home', 'incline-push-up', [
+    'Hands on a step, low table or sofa edge, body straight from head to heels.',
+    'Lower your chest to the edge.',
+    'Push back up. The lower the surface, the harder it gets.'])
+ex('knee-push-up', 'Knee push-up', 'Chest', 'home', 'knee-push-up', [
+    'Hands on the floor just wider than your shoulders, knees on the mat.',
+    'Body straight from your head to your knees.',
+    'Lower your chest to a fist above the floor, then push back up.'])
+ex('wall-handstand', 'Wall handstand', 'Shoulders', 'home', 'wall-handstand', [
+    'Start in a push-up position with your feet against a wall.',
+    'Walk your feet up the wall and your hands closer to it, a little at a time.',
+    'Hold with your chest facing the wall and your body straight. Walk back down the same way.'])
+ex('pistol-squat', 'Pistol squat', 'Legs', 'home', 'pistol-squat', [
+    'Stand on one leg with the other leg held off the floor in front.',
+    'Sit down on the standing leg as low as you can, arms forward, the free leg straight out.',
+    'Stand back up without the free foot touching down. Start by sitting down to a chair.'])
+ex('jump-squat', 'Jump squat', 'Legs', 'home', 'jump-squat', [
+    'Squat down with your thighs near parallel, arms back.',
+    'Jump straight up as high as you can, swinging your arms.',
+    'Land softly on the balls of your feet and go straight into the next squat.'])
+ex('step-up', 'Step-up', 'Legs', 'home', 'step-up', [
+    'Stand facing a step or a sturdy low box and put one whole foot on it.',
+    'Push through that foot to stand up on the step. Do not push off the back foot.',
+    'Step down slowly with the same leg leading. Do all reps, then switch.'])
+ex('glute-bridge', 'Glute bridge', 'Legs', 'home', 'glute-bridge', [
+    'Lie on your back, knees bent, feet flat and hip-width apart.',
+    'Push through your heels and lift your hips until your body is straight from knees to shoulders.',
+    'Squeeze for a second at the top, then lower.'])
+ex('nordic-curl', 'Nordic curl', 'Legs', 'home', 'nordic-curl', [
+    'Kneel on a mat with your heels hooked under a sofa or held by someone.',
+    'Keep your body straight from knees to head and lower forwards as slowly as you can.',
+    'Catch yourself with your hands, push back up a little, and use your hamstrings to return.'],
+   kit='Something to hook your heels under')
+ex('plank', 'Plank', 'Core', 'home', 'plank', [
+    'Forearms on the floor, elbows under your shoulders.',
+    'Lift your knees so your body is straight from head to heels.',
+    'Hold. Squeeze your glutes and do not let your hips sag. Start on your knees if needed.'])
+ex('hollow-body', 'Hollow body hold', 'Core', 'home', 'hollow-body', [
+    'Lie on your back, arms overhead, legs straight.',
+    'Press your lower back into the floor and lift your shoulders and legs a few centimetres.',
+    'Hold. If your back lifts off the floor, bend your knees or bring your arms down by your sides.'])
+ex('mountain-climber', 'Mountain climbers', 'Core', 'home', 'mountain-climber', [
+    'Start at the top of a push-up, body straight.',
+    'Drive one knee towards your chest, then switch legs quickly.',
+    'Keep your hips low and your hands still.'])
+ex('burpee', 'Burpee', 'Legs', 'home', 'burpee', [
+    'From standing, squat down and put your hands on the floor.',
+    'Jump your feet back to a push-up position.',
+    'Jump your feet back in and jump up with your arms overhead.'])
+
+# Easier / harder versions, shown on each exercise as a ladder.
+PROGRESSIONS = [
+    ['incline-push-up', 'knee-push-up', 'push-ups', 'push-ups-decline', 'pseudo-planche', 'archer-push-up'],
+    ['push-ups', 'push-ups-diamond'],
+    ['push-ups', 'push-ups-wide'],
+    ['pike-push-ups', 'wall-handstand'],
+    ['chair-dips', 'dips'],
+    ['superman', 'table-row', 'inverted-row', 'scapula-pull-up', 'chin-up', 'pull-up'],
+    ['squat', 'reverse-lunge', 'split-squat', 'pistol-squat'],
+    ['squat', 'jump-squat'],
+    ['squat', 'step-up'],
+    ['glute-bridge', 'glute-bridge-single', 'nordic-curl'],
+    ['plank', 'hollow-body'],
+    ['crunch', 'leg-raise', 'hanging-knee-raise', 'hanging-leg-raise'],
+    ['hanging-knee-raise', 'l-sit'],
+    ['mountain-climber', 'burpee'],
+]
+for chain in PROGRESSIONS:
+    for i, id in enumerate(chain):
+        assert id in CAT, id
+        e = CAT[id]
+        if i > 0 and chain[i - 1] not in e.setdefault('easier', []): e['easier'].append(chain[i - 1])
+        if i + 1 < len(chain) and chain[i + 1] not in e.setdefault('harder', []): e['harder'].append(chain[i + 1])
+for e in CAT.values():
+    for k in ('easier', 'harder'):
+        if k in e and not e[k]: del e[k]
 
 # Rota exercise names -> catalogue id
 ROTA = {
