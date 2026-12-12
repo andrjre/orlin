@@ -1783,20 +1783,48 @@ Future<({OffProduct? product, String? problem})> lookupBarcode(String barcode) a
   }
 }
 
+/// Words of a food name for matching: lower case, apostrophes dropped
+/// ("McDonald's" -> "mcdonalds").
+List<String> foodTokens(String name) => name.toLowerCase().replaceAll(RegExp(r"['’]"), '')
+    .split(RegExp(r'[^a-z0-9]+')).where((t) => t.isNotEmpty).toList();
+
+/// Whether typed word [w] matches name word [t]: [t] starts with it, or (5+ letters)
+/// it is one letter off [t] or the start of [t] ("cheeseburgher", "mascapone").
+bool foodWordMatch(String w, String t) {
+  if (t.startsWith(w)) return true;
+  if (w.length < 5) return false;
+  for (var n = w.length - 1; n <= w.length + 1; n++) {
+    if (n > t.length) break;
+    if (_within1(w, t.substring(0, n))) return true;
+  }
+  return false;
+}
+
+/// Edit distance between [a] and [b] is at most 1.
+bool _within1(String a, String b) {
+  if ((a.length - b.length).abs() > 1) return false;
+  var i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] == b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) { i++; } else if (b.length > a.length) { j++; } else { i++; j++; }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
 List<OffProduct> searchLocal(String query) {
-  final q = query.toLowerCase().trim();
+  final q = query.toLowerCase().replaceAll(RegExp(r"['’]"), '').trim();
   if (q.isEmpty) return [];
   final words = q.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
 
-  List<String> _tokens(String name) =>
-      name.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((t) => t.isNotEmpty).toList();
+  List<String> _tokens(String name) => foodTokens(name);
 
-  // Count how many query words prefix-match a token in the food name.
+  // Count how many query words match a word in the food name (start of it, or a typo away).
   int _matchCount(OffProduct f) {
-    final name = f.name.toLowerCase();
+    final name = f.name.toLowerCase().replaceAll(RegExp(r"['’]"), '');
     if (name.contains(q)) return words.length + 1; // exact phrase bonus
     final tokens = _tokens(name);
-    return words.where((w) => tokens.any((t) => t.startsWith(w))).length;
+    return words.where((w) => tokens.any((t) => foodWordMatch(w, t))).length;
   }
 
   // Require all words to match; if nothing found, fall back to any single word.

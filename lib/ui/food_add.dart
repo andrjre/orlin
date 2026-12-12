@@ -63,7 +63,9 @@ class _Item {
   /// What a list row shows: "1 medium potato (175g)" when there is a portion.
   (String, double) get shown => portions.isNotEmpty && product == null
       ? ('1 ${portions.first.$1} (${_fmt(portions.first.$2)}$unit)', kcal * portions.first.$2)
-      : (product != null ? 'per 100g' : _portionLabel(unit, qty), product != null ? kcal * 100 : kcal * qty);
+      : product != null && servingGrams != null && servingGrams! > 0
+          ? ('1 ${servingName ?? 'serving'} (${_fmt(servingGrams!)}$unit)', kcal * servingGrams!)
+          : (product != null ? 'per 100g' : _portionLabel(unit, qty), product != null ? kcal * 100 : kcal * qty);
 
   static _Item fromEntry(FoodEntry e, {int count = 0}) => _Item(
       name: e.name, kcal: e.kcal, unit: e.unit, qty: e.quantity, p: e.protein, c: e.carbs, f: e.fat, count: count);
@@ -145,9 +147,9 @@ Future<List<_Item>> _loadUk() async {
 
 /// All query words must start a word in the name. Higher is better, 0 = no match.
 int _score(String name, List<String> words, String q) {
-  final n = name.toLowerCase();
-  final tokens = n.split(RegExp(r'[^a-z0-9]+')).where((t) => t.isNotEmpty).toList();
-  if (!words.every((w) => tokens.any((t) => t.startsWith(w)))) return 0;
+  final n = name.toLowerCase().replaceAll(RegExp(r"['’]"), '');
+  final tokens = foodTokens(n);
+  if (!words.every((w) => tokens.any((t) => foodWordMatch(w, t)))) return 0;
   var s = 10;
   if (n.startsWith(q)) s += 20;
   if (tokens.isNotEmpty && tokens.first.startsWith(words.first)) s += 10;
@@ -260,7 +262,7 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
   }
 
   ({List<_Item> yours, List<_Item> uk, List<_Item> products}) _results() {
-    final q = _search.text.trim().toLowerCase();
+    final q = _search.text.trim().toLowerCase().replaceAll(RegExp(r"['’]"), '');
     final words = q.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     List<_Item> rank(Iterable<_Item> xs, int max) {
       final scored = [
@@ -285,7 +287,10 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
     final seen = {for (final y in yours) y.name.toLowerCase()};
     final common = [for (final c in searchLocal(q)) _Item.fromProduct(c)];
     final uk = rank([...common, ..._uk], 12).where((x) => seen.add(x.name.toLowerCase())).toList();
+    // Products naming every word you typed first; otherwise Open Food Facts' order.
     final products = _products.where((x) => seen.add(x.name.toLowerCase())).toList();
+    final all = {for (final x in products) if (_score(x.name, words, q) > 0) x};
+    products.sort((a, b) => (all.contains(a) ? 0 : 1) - (all.contains(b) ? 0 : 1));
     return (yours: yours, uk: uk, products: products);
   }
 
@@ -391,15 +396,15 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
     InputDecoration d(String l, [String? suffix]) => InputDecoration(labelText: l, suffixText: suffix);
     final num = [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))];
     Widget field(TextEditingController c, String l, [String? suffix]) => Expanded(
-          child: TextField(controller: c, inputFormatters: num, decoration: d(l, suffix), onSubmitted: (_) => _addManual()),
+          child: TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: c, inputFormatters: num, decoration: d(l, suffix), onSubmitted: (_) => _addManual()),
         );
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        TextField(controller: _mName, autofocus: true, decoration: d('Name'), onSubmitted: (_) => _addManual()),
+        TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: _mName, autofocus: true, decoration: d('Name'), onSubmitted: (_) => _addManual()),
         const SizedBox(height: 12),
         Row(children: [
-          Expanded(child: TextField(controller: _mUnit, decoration: d('Portion'))),
+          Expanded(child: TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: _mUnit, decoration: d('Portion'))),
           const SizedBox(width: 10),
           field(_mKcal, 'Calories', 'kcal'),
         ]),
@@ -413,7 +418,7 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
         ]),
         const SizedBox(height: 12),
         Row(children: [
-          SizedBox(width: 120, child: TextField(controller: _mQty, inputFormatters: num, decoration: d('How many'),
+          SizedBox(width: 120, child: TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: _mQty, inputFormatters: num, decoration: d('How many'),
               onSubmitted: (_) => _addManual())),
           const Spacer(),
           TextButton(onPressed: () => setState(() => _manual = false), child: const Text('Back')),
@@ -525,6 +530,7 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
           Expanded(
             child: _barcode
                 ? TextField(
+                    cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                     controller: _barcodeCtrl,
                     autofocus: true,
                     keyboardType: TextInputType.number,
@@ -532,6 +538,7 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
                     onSubmitted: (_) => _lookupBarcode(),
                   )
                 : TextField(
+                    cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                     controller: _search,
                     focusNode: _searchFocus,
                     autofocus: true,
@@ -756,6 +763,7 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
           SizedBox(
             width: 120,
             child: TextField(
+              cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
               controller: _qty,
               autofocus: true,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),

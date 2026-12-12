@@ -36,7 +36,9 @@ class TrackerRow {
     this.platform = '',
     this.picture,
     this.picturePath,
-  }) : id = id ?? newRowId();
+    Map<int, String>? relisted,
+  })  : id = id ?? newRowId(),
+        relisted = relisted ?? {};
 
   /// Stable identity. Names repeat (three "True Religion Black Zip-up"s), so
   /// edits and deletes go by this, never by name.
@@ -57,6 +59,8 @@ class TrackerRow {
   final double? price;
   final double? profit;
   final String platform;
+  /// Relists done: stage (days up, 21 / 42) -> yyyy-mm-dd it was relisted.
+  final Map<int, String> relisted;
 
   bool get isLive => status.toLowerCase() == 'put up';
   bool get toShip => status.toLowerCase() == 'need 2 ship';
@@ -93,6 +97,7 @@ class TrackerRow {
     platform: platform ?? this.platform,
     picture: picture,
     picturePath: picturePath == _sentinel ? this.picturePath : picturePath as String?,
+    relisted: Map.of(relisted),
   );
 
   Map<String, dynamic> toJson() => {
@@ -106,6 +111,7 @@ class TrackerRow {
     if (profit != null) 'profit': profit,
     if (platform.isNotEmpty) 'platform': platform,
     if (picturePath != null) 'picturePath': picturePath,
+    if (relisted.isNotEmpty) 'relisted': {for (final e in relisted.entries) '${e.key}': e.value},
   };
 
   factory TrackerRow.app({
@@ -134,6 +140,10 @@ class TrackerRow {
     profit: (j['profit'] as num?)?.toDouble(),
     platform: j['platform'] as String? ?? '',
     picturePath: j['picturePath'] as String?,
+    relisted: {
+      for (final e in (j['relisted'] as Map<String, dynamic>? ?? const {}).entries)
+        if (int.tryParse(e.key) != null) int.parse(e.key): e.value as String,
+    },
   );
 }
 

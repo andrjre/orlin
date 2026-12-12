@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
+import '../core/finance.dart';
 import '../core/listing.dart';
+import '../core/models.dart';
 import '../core/liyals_files.dart';
 import '../core/tracker.dart';
 import 'theme.dart';
@@ -43,8 +45,6 @@ class _LiyalsPageState extends State<LiyalsPage> {
                 icon: Icons.local_shipping_outlined),
           if (s.liyalsNotice != null)
             _Banner(text: s.liyalsNotice!, onClose: s.dismissLiyalsNotice, icon: Icons.drive_file_move_outline),
-          // Relist reminders live here, next to the items, not in Today's tasks.
-          if (s.relistTasks.isNotEmpty) _RelistPanel(state: s),
           const SizedBox(height: 4),
           Expanded(child: TrackerTable(
             state: s,
@@ -67,61 +67,6 @@ class _LiyalsPageState extends State<LiyalsPage> {
     );
   }
 
-}
-
-/// Open relist reminders ("Relist <item>: 15% off"), ticked off here.
-class _RelistPanel extends StatelessWidget {
-  const _RelistPanel({required this.state});
-  final AppState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final items = state.relistTasks;
-    final open = items.where((t) => !t.done).length;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-      decoration: BoxDecoration(
-        color: Palette.panel,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Palette.line),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('RELISTS  ·  $open', style: Txt.label),
-        const SizedBox(height: 4),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 150),
-          child: ListView(shrinkWrap: true, children: [
-            for (final t in items)
-              InkWell(
-                borderRadius: BorderRadius.circular(6),
-                onTap: () => state.toggleTask(t),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Row(children: [
-                    Icon(t.done ? Icons.check_circle : Icons.radio_button_unchecked,
-                        size: 17, color: t.done ? Palette.accent : Palette.muted),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        t.title.replaceFirst('Relist ', ''),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: t.done ? Palette.muted : Palette.text,
-                          decoration: t.done ? TextDecoration.lineThrough : null,
-                        ),
-                      ),
-                    ),
-                  ]),
-                ),
-              ),
-          ]),
-        ),
-      ]),
-    );
-  }
 }
 
 /// Add item and refresh, shown at the end of the spreadsheet toolbar.
@@ -166,7 +111,7 @@ Future<void> _showEditEntryDialog(BuildContext context, AppState state, TrackerR
         content: SizedBox(
           width: 340,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Item name', isDense: true)),
+            TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: nameCtrl, decoration: const InputDecoration(labelText: 'Item name', isDense: true)),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               initialValue: _statuses.contains(status) ? status : _statuses.first,
@@ -176,20 +121,20 @@ Future<void> _showEditEntryDialog(BuildContext context, AppState state, TrackerR
             ),
             const SizedBox(height: 10),
             Row(children: [
-              Expanded(child: TextField(controller: boughtCtrl,
+              Expanded(child: TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: boughtCtrl,
                 decoration: const InputDecoration(labelText: 'Bought (£)', isDense: true, prefixText: '£'),
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
               )),
               const SizedBox(width: 12),
-              Expanded(child: TextField(controller: priceCtrl,
+              Expanded(child: TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: priceCtrl,
                 decoration: const InputDecoration(labelText: 'Sold price (£)', isDense: true, prefixText: '£'),
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
               )),
             ]),
             const SizedBox(height: 10),
-            TextField(controller: platformCtrl, decoration: const InputDecoration(labelText: 'Platform', isDense: true)),
+            TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: platformCtrl, decoration: const InputDecoration(labelText: 'Platform', isDense: true)),
             if (status != 'Put Up') ...[
               const SizedBox(height: 10),
               OutlinedButton.icon(
@@ -260,6 +205,7 @@ Future<void> showAddListingDialog(BuildContext context, AppState state) async {
         width: 320,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
             controller: nameCtrl,
             autofocus: true,
             decoration: const InputDecoration(labelText: 'Item name', isDense: true),
@@ -267,6 +213,7 @@ Future<void> showAddListingDialog(BuildContext context, AppState state) async {
           ),
           const SizedBox(height: 12),
           TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
             controller: boughtCtrl,
             decoration: const InputDecoration(labelText: 'Bought price (£)', isDense: true, prefixText: '£'),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -274,6 +221,7 @@ Future<void> showAddListingDialog(BuildContext context, AppState state) async {
           ),
           const SizedBox(height: 12),
           TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
             controller: platformCtrl,
             decoration: const InputDecoration(labelText: 'Platform', isDense: true),
           ),
@@ -427,6 +375,9 @@ class ResellingStats extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 24),
+              const SectionTitle('By week'),
+              _WeekTable(state: state),
+              const SizedBox(height: 24),
               const SectionTitle('All time'),
               GlowPanel(
                 child: Wrap(
@@ -502,34 +453,83 @@ class _SummaryTable extends StatelessWidget {
     ];
   }
 
-  Widget _line(List<String> cells, {bool head = false, bool foot = false}) {
-    final style = head
-        ? const TextStyle(fontSize: 11, letterSpacing: 1.2, fontWeight: FontWeight.w700, color: Palette.muted)
-        : TextStyle(fontSize: 13, fontWeight: foot ? FontWeight.w700 : FontWeight.w400);
-    return Container(
-      height: head ? 38 : 42,
-      decoration: BoxDecoration(
-        color: head || foot ? Palette.panelHi : null,
-        border: foot ? null : const Border(bottom: BorderSide(color: Palette.line)),
-      ),
-      child: Row(
-        children: [
-          for (var i = 0; i < cells.length; i++)
-            Expanded(
-              flex: i == 0 ? 3 : 2,
-              child: Container(
-                height: double.infinity,
-                alignment: i == 0 ? Alignment.centerLeft : Alignment.centerRight,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  border: i == cells.length - 1 ? null : const Border(right: BorderSide(color: Palette.line)),
-                ),
-                child: Text(cells[i],
-                    style: (i == 3 && !head) ? style.copyWith(color: Palette.bright, fontWeight: FontWeight.w600) : style),
+  Widget _line(List<String> cells, {bool head = false, bool foot = false}) =>
+      _tableLine(cells, head: head, foot: foot);
+}
+
+/// Spreadsheet-style row, shared by the summary tables. Column [bright] is the
+/// one that matters (profit, or the total).
+Widget _tableLine(List<String> cells, {bool head = false, bool foot = false, int bright = 3}) {
+  final style = head
+      ? const TextStyle(fontSize: 11, letterSpacing: 1.2, fontWeight: FontWeight.w700, color: Palette.muted)
+      : TextStyle(fontSize: 13, fontWeight: foot ? FontWeight.w700 : FontWeight.w400);
+  return Container(
+    height: head ? 38 : 42,
+    decoration: BoxDecoration(
+      color: head || foot ? Palette.panelHi : null,
+      border: foot ? null : const Border(bottom: BorderSide(color: Palette.line)),
+    ),
+    child: Row(
+      children: [
+        for (var i = 0; i < cells.length; i++)
+          Expanded(
+            flex: i == 0 ? 3 : 2,
+            child: Container(
+              height: double.infinity,
+              alignment: i == 0 ? Alignment.centerLeft : Alignment.centerRight,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                border: i == cells.length - 1 ? null : const Border(right: BorderSide(color: Palette.line)),
               ),
+              child: Text(cells[i],
+                  style: (i == bright && !head) ? style.copyWith(color: Palette.bright, fontWeight: FontWeight.w600) : style),
             ),
-        ],
+          ),
+      ],
+    ),
+  );
+}
+
+/// Last 12 weeks: liyals sales and CeX pay, this week first (core/finance.dart).
+class _WeekTable extends StatelessWidget {
+  const _WeekTable({required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final weeks = weeklyMoney(
+      reselling: [for (final r in state.allReselling) r.toJson()],
+      paychecks: [for (final p in state.paychecks) p.toJson()],
+      today: ymd(state.today),
+    );
+    String m(double v) => v == 0 ? '' : _money(v);
+    String label(String k) => shortDate(DateTime.parse(k));
+    final sold = weeks.fold(0, (a, w) => a + w.sold);
+    final withDays = weeks.where((w) => w.avgDaysToSell != null);
+    final n = withDays.fold(0, (a, w) => a + w.sold);
+    final avg = n == 0 ? null : withDays.fold(0.0, (a, w) => a + w.avgDaysToSell! * w.sold) / n;
+    final profit = weeks.fold(0.0, (a, w) => a + w.profit), pay = weeks.fold(0.0, (a, w) => a + w.pay);
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Palette.panel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Palette.line),
       ),
+      child: Column(children: [
+        _tableLine(['WEEK OF', 'SOLD', 'DAYS TO SELL', 'PROFIT', 'CEX PAY', 'TOTAL'], head: true, bright: 5),
+        for (final w in weeks)
+          _tableLine([
+            label(w.monday),
+            w.sold == 0 ? '' : '${w.sold}',
+            w.avgDaysToSell == null ? '' : '${fmtNum(w.avgDaysToSell!)}d',
+            m(w.profit),
+            m(w.pay),
+            m(w.total),
+          ], bright: 5),
+        _tableLine(['12 weeks', '$sold', avg == null ? '' : '${avg.round()}d', _money(profit), _money(pay), _money(profit + pay)],
+            foot: true, bright: 5),
+      ]),
     );
   }
 }
@@ -672,6 +672,7 @@ class _ListingEditorState extends State<_ListingEditor> {
     Widget tf(String k, String label, {bool number = false}) => Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: TextField(
+        cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
         controller: ctl[k],
         decoration: InputDecoration(labelText: label, isDense: true),
         inputFormatters: number ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))] : null,

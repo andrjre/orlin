@@ -6,6 +6,7 @@ import '../core/calendar.dart';
 import '../core/finance.dart';
 import '../core/models.dart';
 import 'liyals_page.dart';
+import 'relists_page.dart';
 import 'theme.dart';
 
 class FinancesPage extends StatefulWidget {
@@ -118,6 +119,17 @@ class _FinancesPageState extends State<FinancesPage> {
               setState(() => _tab = 2);
               widget.state.refreshLiyals();
             }),
+            const SizedBox(width: 8),
+            ListenableBuilder(
+              listenable: widget.state,
+              builder: (_, __) {
+                final n = widget.state.relistTasks.where((t) => !t.done).length;
+                return PageTab(label: n == 0 ? 'Relists' : 'Relists  $n', selected: _tab == 3, onTap: () {
+                  setState(() => _tab = 3);
+                  widget.state.refreshLiyals();
+                });
+              },
+            ),
           ]),
         ),
         const Divider(height: 13, color: Palette.line),
@@ -126,6 +138,9 @@ class _FinancesPageState extends State<FinancesPage> {
           2 => ListenableBuilder(
               listenable: widget.state,
               builder: (_, __) => ResellingStats(state: widget.state)),
+          3 => ListenableBuilder(
+              listenable: widget.state,
+              builder: (_, __) => RelistsPage(state: widget.state)),
           _ => _financeBody(),
         }),
       ],
@@ -249,6 +264,7 @@ class _RateFieldState extends State<_RateField> {
         SizedBox(
           width: 70,
           child: TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
             controller: _ctrl,
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -529,6 +545,7 @@ class _AddPaycheckDialogState extends State<_AddPaycheckDialog> {
         width: 320,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
             controller: _amount,
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -550,6 +567,7 @@ class _AddPaycheckDialogState extends State<_AddPaycheckDialog> {
           ]),
           const SizedBox(height: 8),
           TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
             controller: _notes,
             decoration: const InputDecoration(
               labelText: 'Notes',

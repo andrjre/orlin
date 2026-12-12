@@ -76,6 +76,7 @@ class _ExamDialogState extends State<_ExamDialog> {
         width: 380,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
             controller: _name,
             autofocus: true,
             decoration: const InputDecoration(labelText: 'Name'),

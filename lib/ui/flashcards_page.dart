@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../core/flashcard.dart';
-import 'exams_ui.dart';
+import 'enter_field.dart';
 import 'theme.dart';
 
 class FlashcardsPage extends StatefulWidget {
@@ -15,11 +15,12 @@ class FlashcardsPage extends StatefulWidget {
   State<FlashcardsPage> createState() => _FlashcardsPageState();
 }
 
-enum _View { browse, study, stats }
+enum _View { browse, study, stats, toWrite }
 
 class _FlashcardsPageState extends State<FlashcardsPage> {
   _View _view = _View.browse;
   String? _filterDeck; // null = All
+  String? _filterTag; // a field (card tag): study / browse one field across decks
   bool _filterLeeches = false;
   String _search = '';
   final _searchCtrl = TextEditingController();
@@ -38,6 +39,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
   List<Flashcard> get _cards {
     var cards = widget.state.ankiCards.toList();
     if (_filterDeck != null) cards = cards.where((c) => c.deck == _filterDeck).toList();
+    if (_filterTag != null) cards = cards.where((c) => c.tags.contains(_filterTag)).toList();
     if (_filterLeeches) cards = cards.where((c) => c.lapses >= _preLeechThreshold).toList();
     if (_search.isNotEmpty) {
       final q = _search.toLowerCase();
@@ -50,7 +52,49 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
   List<Flashcard> get _dueCards {
     var cards = widget.state.ankiCards.where((c) => c.isDue).toList();
     if (_filterDeck != null) cards = cards.where((c) => c.deck == _filterDeck).toList();
+    if (_filterTag != null) cards = cards.where((c) => c.tags.contains(_filterTag)).toList();
     return cards;
+  }
+
+  List<CardToWrite> get _toWriteHere =>
+      widget.state.cardsToWrite.where((q) => _filterDeck == null || q.deck == _filterDeck).toList();
+
+  /// Inside a deck that uses fields (Concepts): All · stats · ml … and To write, as one
+  /// quiet tab row over the list. Other decks show nothing here.
+  List<Widget> _fieldBar(AppState s) {
+    final deck = _filterDeck;
+    if (deck == null) return const [];
+    final fields = s.cardTagsIn(deck);
+    final toWrite = _toWriteHere.length;
+    if (fields.isEmpty && toWrite == 0) return const [];
+    Widget tab(String label, bool on, VoidCallback tap) => Padding(
+          padding: const EdgeInsets.only(right: 18),
+          child: InkWell(
+            onTap: tap,
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(
+                  color: on ? Palette.accent : Colors.transparent, width: 2))),
+              child: Text(label, style: TextStyle(fontSize: 13,
+                  color: on ? Palette.text : Palette.muted, fontWeight: on ? FontWeight.w600 : FontWeight.w400)),
+            ),
+          ),
+        );
+    final browse = _view != _View.toWrite;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+        child: Row(children: [
+          tab('All', browse && _filterTag == null, () => setState(() { _filterTag = null; _view = _View.browse; })),
+          for (final t in fields)
+            tab(t, browse && _filterTag == t, () => setState(() { _filterTag = t; _view = _View.browse; })),
+          const Spacer(),
+          if (toWrite > 0)
+            tab('To write  $toWrite', !browse, () => setState(() { _filterTag = null; _view = _View.toWrite; })),
+        ]),
+      ),
+      const Divider(height: 1, color: Palette.line),
+    ];
   }
 
   void _startStudy({bool extra = false}) => setState(() {
@@ -62,9 +106,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
 
   // All deck names: explicit decks + any inferred from cards
   List<String> get _allDecks {
-    final fromCards = widget.state.ankiCards.map((c) => c.deck).where((d) => d.isNotEmpty).toSet();
-    final explicit = widget.state.flashcardDecks.toSet();
-    return ({...explicit, ...fromCards}.toList()..sort());
+    return widget.state.allDecks; // in the order arranged here
   }
 
   @override
@@ -127,8 +169,6 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
             ]),
           ),
           const Divider(height: 1, color: Palette.line),
-          ExamList(state: s, deck: _filterDeck),
-          const Divider(height: 1, color: Palette.line),
           // ── deck list ─────────────────────────────────────────────
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
@@ -151,8 +191,8 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                 _DeckTile(
                   label: 'All',
                   count: s.ankiCards.length,
-                  selected: _filterDeck == null && !_filterLeeches,
-                  onTap: () => setState(() { _filterDeck = null; _filterLeeches = false; _view = _View.browse; }),
+                  selected: _filterDeck == null && _filterTag == null && !_filterLeeches,
+                  onTap: () => setState(() { _filterDeck = null; _filterTag = null; _filterLeeches = false; _view = _View.browse; }),
                 ),
                 if (preLeechCount > 0)
                   _DeckTile(
@@ -160,16 +200,18 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                     count: preLeechCount,
                     selected: _filterLeeches,
                     color: Colors.orange,
-                    onTap: () => setState(() { _filterDeck = null; _filterLeeches = true; _view = _View.browse; }),
+                    onTap: () => setState(() { _filterDeck = null; _filterTag = null; _filterLeeches = true; _view = _View.browse; }),
                   ),
                 for (final deck in _allDecks)
                   _DeckTile(
                     label: deck,
                     count: s.ankiCards.where((c) => c.deck == deck).length,
                     selected: _filterDeck == deck,
-                    onTap: () => setState(() { _filterDeck = deck; _view = _View.browse; }),
+                    onTap: () => setState(() { _filterDeck = deck; _filterTag = null; _filterLeeches = false; _view = _View.browse; }),
                     onDelete: () => _confirmDeleteDeck(deck),
                     onRename: () => _renameDeck(deck),
+                    onPlace: (from, after) => s.placeDeck(from, deck, after: after),
+                    onMove: (d) => s.moveDeckBy(deck, d),
                   ),
               ],
             ),
@@ -179,7 +221,9 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
       const VerticalDivider(width: 1, color: Palette.line),
       // ── right: study / stats / browse ────────────────────────────
       Expanded(
-        child: switch (_view) {
+        child: Column(children: [
+          if (_view != _View.study) ..._fieldBar(s),
+          Expanded(child: switch (_view) {
           _View.study => _StudyView(
               key: ValueKey(_sessionKey),
               cards: _cramMode || _extraMode ? _cards : _dueCards,
@@ -194,6 +238,9 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                 _startStudy(extra: !more);
               },
             ),
+          _View.toWrite => _ToWriteView(state: s, decks: _allDecks, deck: _filterDeck, onChanged: () => setState(() {
+                if (_toWriteHere.isEmpty) _view = _View.browse;
+              })),
           _View.stats => _StatsView(
               cards: _cards,
               deckLabel: _filterDeck ?? 'All',
@@ -215,32 +262,20 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                 setState(() {});
               },
             ),
-        },
+        }),
+        ]),
       ),
     ]);
   }
 
   Future<void> _newCard({String defaultDeck = ''}) async {
-    final result = await showDialog<({String front, String back, List<String> tags, String deck})>(
-      context: context,
-      builder: (_) => _CardDialog(decks: _allDecks, defaultDeck: defaultDeck),
-    );
-    if (result == null) return;
-    await widget.state.addFlashcard(result.front, result.back, result.tags, deck: result.deck);
-    // ensure deck is tracked
-    if (result.deck.isNotEmpty) await widget.state.createDeck(result.deck);
-    setState(() {});
+    await openCardDialog(context, widget.state, decks: _allDecks, deck: defaultDeck);
+    if (mounted) setState(() {});
   }
 
   Future<void> _editCard(Flashcard card) async {
-    final result = await showDialog<({String front, String back, List<String> tags, String deck})>(
-      context: context,
-      builder: (_) => _CardDialog(card: card, decks: _allDecks, defaultDeck: card.deck),
-    );
-    if (result == null) return;
-    await widget.state.updateFlashcard(card, result.front, result.back, result.tags, deck: result.deck);
-    if (result.deck.isNotEmpty) await widget.state.createDeck(result.deck);
-    setState(() {});
+    await openCardDialog(context, widget.state, decks: _allDecks, card: card);
+    if (mounted) setState(() {});
   }
 
   Future<void> _newDeck() async {
@@ -377,7 +412,13 @@ class _DeckTile extends StatefulWidget {
     this.onDelete,
     this.onRename,
     this.color,
+    this.onPlace,
+    this.onMove,
   });
+  /// A deck dragged onto this one: put it above (or below, when after).
+  final void Function(String deck, bool after)? onPlace;
+  /// Move up (-1) / down (1), from the right-click menu.
+  final void Function(int delta)? onMove;
   final String label;
   final int count;
   final bool selected;
@@ -392,9 +433,85 @@ class _DeckTile extends StatefulWidget {
 
 class _DeckTileState extends State<_DeckTile> {
   bool _hovered = false;
+  /// While a deck is dragged over: -1 drop above, 1 below, 0 none.
+  int _drop = 0;
+
+  int _zone(Offset global) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return 1;
+    return box.globalToLocal(global).dy < box.size.height / 2 ? -1 : 1;
+  }
+
+  Future<void> _menu(Offset at) async {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    PopupMenuItem<String> item(String v, IconData i, String t) => PopupMenuItem(
+          value: v, height: 34,
+          child: Row(children: [Icon(i, size: 15, color: Palette.muted), const SizedBox(width: 10),
+            Text(t, style: const TextStyle(fontSize: 13))]));
+    final v = await showMenu<String>(
+      context: context,
+      color: Palette.panelHi,
+      position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
+      items: [
+        item('up', Icons.arrow_upward, 'Move up'),
+        item('down', Icons.arrow_downward, 'Move down'),
+        item('rename', Icons.drive_file_rename_outline, 'Rename…'),
+        item('delete', Icons.delete_outline, 'Delete…'),
+      ],
+    );
+    switch (v) {
+      case 'up': widget.onMove?.call(-1);
+      case 'down': widget.onMove?.call(1);
+      case 'rename': widget.onRename?.call();
+      case 'delete': widget.onDelete?.call();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final tile = _tile();
+    if (widget.onPlace == null) return tile;
+    const edge = BorderSide(color: Palette.accent, width: 2);
+    return DragTarget<_DeckDrag>(
+      onWillAcceptWithDetails: (d) => d.data.name != widget.label,
+      onMove: (d) { final z = _zone(d.offset); if (z != _drop) setState(() => _drop = z); },
+      onLeave: (_) => setState(() => _drop = 0),
+      onAcceptWithDetails: (d) {
+        final z = _zone(d.offset);
+        setState(() => _drop = 0);
+        widget.onPlace!(d.data.name, z > 0);
+      },
+      builder: (_, __, ___) => GestureDetector(
+        onSecondaryTapDown: (d) => _menu(d.globalPosition),
+        child: Draggable<_DeckDrag>(
+          data: _DeckDrag(widget.label),
+          dragAnchorStrategy: pointerDragAnchorStrategy,
+          feedback: Material(
+            color: Colors.transparent,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(10, 5, 10, 5),
+              decoration: BoxDecoration(
+                color: Palette.panelHi,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: Palette.accent.withValues(alpha: 0.5)),
+              ),
+              child: Text(widget.label, style: const TextStyle(fontSize: 12, color: Palette.text)),
+            ),
+          ),
+          childWhenDragging: Opacity(opacity: 0.4, child: tile),
+          child: Container(
+            decoration: BoxDecoration(border: Border(
+              top: _drop < 0 ? edge : BorderSide.none,
+              bottom: _drop > 0 ? edge : BorderSide.none,
+            )),
+            child: tile,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tile() {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -440,6 +557,12 @@ class _DeckTileState extends State<_DeckTile> {
       ),
     );
   }
+}
+
+/// A deck being dragged in the sidebar.
+class _DeckDrag {
+  const _DeckDrag(this.name);
+  final String name;
 }
 
 // ── stats view ───────────────────────────────────────────────────────────────
@@ -993,7 +1116,7 @@ class _StudyViewState extends State<_StudyView> {
               duration: const Duration(milliseconds: 200),
               child: _flipped
                   ? _CardFace(key: const ValueKey('back'), text: card.back, label: 'Answer',
-                      color: Palette.accent.withValues(alpha: 0.08))
+                      example: card.example, color: Palette.accent.withValues(alpha: 0.08))
                   : _CardFace(key: const ValueKey('front'), text: card.front, label: 'Space / tap to reveal'),
             ),
           ),
@@ -1064,13 +1187,8 @@ class _StudyViewState extends State<_StudyView> {
   Future<void> _editCurrentCard() async {
     if (_idx >= _queue.length) return;
     final card = _queue[_idx];
-    final result = await showDialog<({String front, String back, List<String> tags, String deck})>(
-      context: context,
-      builder: (_) => _CardDialog(card: card, decks: widget.state.flashcardDecks, defaultDeck: card.deck),
-    );
-    if (result == null || !mounted) return;
-    await widget.state.updateFlashcard(card, result.front, result.back, result.tags, deck: result.deck);
-    setState(() {});
+    await openCardDialog(context, widget.state, decks: widget.state.flashcardDecks, card: card);
+    if (mounted) setState(() {});
   }
 
   Future<void> _buryCurrentCard() async {
@@ -1138,9 +1256,10 @@ class _MiniStats extends StatelessWidget {
 }
 
 class _CardFace extends StatelessWidget {
-  const _CardFace({super.key, required this.text, required this.label, this.color});
+  const _CardFace({super.key, required this.text, required this.label, this.example = '', this.color});
   final String text;
   final String label;
+  final String example;
   final Color? color;
 
   @override
@@ -1159,6 +1278,11 @@ class _CardFace extends StatelessWidget {
             style: Txt.label),
         const SizedBox(height: 20),
         _RichCardText(text: text),
+        if (example.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Text('E.g. $example', textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 15, color: Palette.muted, height: 1.4)),
+        ],
       ]),
     );
   }
@@ -1214,6 +1338,67 @@ class _RatingBtn extends StatelessWidget {
 
 // ── browse view ──────────────────────────────────────────────────────────────
 
+/// Questions saved while reading whose answers aren't written yet: a table;
+/// click one to write its answer (it then becomes a card).
+class _ToWriteView extends StatelessWidget {
+  const _ToWriteView({required this.state, required this.decks, required this.deck, required this.onChanged});
+  final AppState state;
+  final String? deck;
+  final List<String> decks;
+  final VoidCallback onChanged;
+
+  static const _dim = TextStyle(fontSize: 12, color: Palette.muted);
+
+  @override
+  Widget build(BuildContext context) {
+    final list = [...state.cardsToWrite.where((q) => deck == null || q.deck == deck)]
+      ..sort((a, b) => a.created.compareTo(b.created));
+    return ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 40), children: [
+      GlowPanel(
+        padding: EdgeInsets.zero,
+        child: Column(children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(18, 12, 12, 8),
+            child: Row(children: [
+              Expanded(flex: 5, child: Text('QUESTION', style: Txt.label)),
+              Expanded(flex: 3, child: Text('PAPER', style: Txt.label)),
+              Expanded(flex: 2, child: Text('FIELD', style: Txt.label)),
+              SizedBox(width: 40),
+            ]),
+          ),
+          for (final c in list) ...[
+            const Divider(height: 1, color: Palette.line),
+            HoverBuilder(builder: (context, hover) => InkWell(
+              onTap: () async {
+                await openCardDialog(context, state, decks: decks, toWrite: c);
+                onChanged();
+              },
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 10, 12, 10),
+                child: Row(children: [
+                  Expanded(flex: 5, child: Text(c.front, style: const TextStyle(fontSize: 13))),
+                  Expanded(flex: 3, child: Text(c.paper, style: _dim, overflow: TextOverflow.ellipsis)),
+                  Expanded(flex: 2, child: Text(c.tags.join(', '), style: _dim)),
+                  SizedBox(
+                    width: 40,
+                    child: hover
+                        ? IconButton(
+                            tooltip: 'Delete',
+                            icon: const Icon(Icons.close, size: 16, color: Palette.muted),
+                            onPressed: () async { await state.deleteCardToWrite(c.id); onChanged(); },
+                          )
+                        : null,
+                  ),
+                ]),
+              ),
+            )),
+          ],
+        ]),
+      ),
+    ]);
+  }
+}
+
 class _BrowseView extends StatelessWidget {
   const _BrowseView({
     required this.cards,
@@ -1240,6 +1425,7 @@ class _BrowseView extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
         child: TextField(
+          cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
           controller: searchCtrl,
           style: const TextStyle(fontSize: 13),
           decoration: InputDecoration(
@@ -1476,25 +1662,49 @@ class _StatRow extends StatelessWidget {
 /// [source]: shown above the fields, not saved on the card.
 Future<String?> showNewCardDialog(BuildContext context, AppState state,
     {String front = '', String back = '', int? frontCursor, Widget? source, String deck = ''}) async {
-  final decks = ({...state.allDecks, if (deck.isNotEmpty) deck}.toList()..sort());
-  final result = await showDialog<({String front, String back, List<String> tags, String deck})>(
+  final decks = [...state.allDecks, if (deck.isNotEmpty && !state.allDecks.contains(deck)) deck];
+  final r = await openCardDialog(context, state, decks: decks, deck: deck, front: front, back: back,
+      frontCursor: frontCursor, source: source);
+  return r?.deck;
+}
+
+typedef CardForm = ({String front, String back, String example, List<String> tags, String deck, String paper});
+
+/// New card, edit [card], or write the answer to [toWrite]. An empty answer on a
+/// new card keeps it as a question to write (never studied until answered).
+Future<CardForm?> openCardDialog(BuildContext context, AppState state,
+    {required List<String> decks, Flashcard? card, CardToWrite? toWrite, String deck = '', String front = '',
+    String back = '', int? frontCursor, Widget? source}) async {
+  final r = await showDialog<CardForm>(
     context: context,
-    builder: (_) => _CardDialog(decks: decks, defaultDeck: deck, initialFront: front,
+    builder: (_) => _CardDialog(state: state, card: card, toWrite: toWrite, decks: decks,
+        defaultDeck: card?.deck ?? toWrite?.deck ?? deck, initialFront: toWrite?.front ?? front,
         initialBack: back, frontCursor: frontCursor, source: source),
   );
-  if (result == null) return null;
-  await state.addFlashcard(result.front, result.back, result.tags, deck: result.deck);
-  if (result.deck.isNotEmpty) await state.createDeck(result.deck);
-  return result.deck;
+  if (r == null) return null;
+  if (card != null) {
+    await state.updateFlashcard(card, r.front, r.back, r.tags, deck: r.deck, paper: r.paper, example: r.example);
+  } else if (r.back.isEmpty) {
+    await state.saveCardToWrite(id: toWrite?.id, front: r.front, deck: r.deck, tags: r.tags, paper: r.paper);
+  } else if (toWrite != null) {
+    await state.answerCardToWrite(toWrite.id, front: r.front, back: r.back, example: r.example, deck: r.deck,
+        tags: r.tags, paper: r.paper);
+  } else {
+    await state.addFlashcard(r.front, r.back, r.tags, deck: r.deck, paper: r.paper, example: r.example);
+  }
+  if (r.deck.isNotEmpty) await state.createDeck(r.deck);
+  return r;
 }
 
 class _CardDialog extends StatefulWidget {
-  const _CardDialog({this.card, required this.decks, this.defaultDeck = '', this.initialFront = '',
-      this.initialBack = '', this.frontCursor, this.source});
+  const _CardDialog({required this.state, this.card, this.toWrite, required this.decks, this.defaultDeck = '',
+      this.initialFront = '', this.initialBack = '', this.frontCursor, this.source});
+  final AppState state;
   final String initialBack;
   final int? frontCursor;
   final Widget? source;
   final Flashcard? card;
+  final CardToWrite? toWrite;
   final List<String> decks;
   final String defaultDeck;
   final String initialFront;
@@ -1506,76 +1716,154 @@ class _CardDialog extends StatefulWidget {
 class _CardDialogState extends State<_CardDialog> {
   late final TextEditingController _frontCtrl;
   late final TextEditingController _backCtrl;
+  late final TextEditingController _exampleCtrl;
+  late final TextEditingController _paperCtrl;
+  final _newTagCtrl = TextEditingController();
   late String _deck;
+  late List<String> _tags;
 
   @override
   void initState() {
     super.initState();
-    _frontCtrl = TextEditingController(text: widget.card?.front ?? widget.initialFront);
-    _backCtrl = TextEditingController(text: widget.card?.back ?? widget.initialBack);
+    final c = widget.card;
+    _frontCtrl = TextEditingController(text: c?.front ?? widget.initialFront);
+    _backCtrl = TextEditingController(text: c?.back ?? widget.initialBack);
+    _exampleCtrl = TextEditingController(text: c?.example ?? '');
+    _paperCtrl = TextEditingController(text: c?.paper ?? widget.toWrite?.paper ?? '');
+    _tags = [...(c?.tags ?? widget.toWrite?.tags ?? const <String>[])];
     final at = widget.frontCursor;
-    if (at != null && widget.card == null) {
+    if (at != null && c == null) {
       _frontCtrl.selection = TextSelection.collapsed(offset: at.clamp(0, _frontCtrl.text.length));
     }
     _deck = widget.defaultDeck;
+    _backCtrl.addListener(() => setState(() {}));
+    _paperCtrl.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
-    _frontCtrl.dispose();
-    _backCtrl.dispose();
+    for (final c in [_frontCtrl, _backCtrl, _exampleCtrl, _paperCtrl, _newTagCtrl]) {
+      c.dispose();
+    }
     super.dispose();
   }
+
+  bool get _canBeQuestion => widget.card == null;
 
   void _submit() {
     final front = _frontCtrl.text.trim();
     final back = _backCtrl.text.trim();
-    if (front.isEmpty || back.isEmpty) return;
-    final tags = widget.card?.tags ?? [];
-    Navigator.pop(context, (front: front, back: back, tags: tags, deck: _deck));
+    if (front.isEmpty || (back.isEmpty && !_canBeQuestion)) return;
+    Navigator.pop<CardForm>(context, (front: front, back: back, example: _exampleCtrl.text.trim(), tags: _tags,
+        deck: _deck, paper: _paperCtrl.text.trim()));
   }
 
+  void _addTag() {
+    final t = _newTagCtrl.text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '-');
+    if (t.isNotEmpty && !_tags.contains(t)) setState(() => _tags.add(t));
+    _newTagCtrl.clear();
+  }
+
+  Widget _field(TextEditingController c, String label, {int maxLines = 1, bool autofocus = false}) => EnterField(
+        controller: c,
+        autofocus: autofocus,
+        maxLines: maxLines,
+        decoration: InputDecoration(labelText: label),
+        onEnter: () => FocusScope.of(context).nextFocus(),
+      );
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.card == null ? 'New card' : 'Edit card'),
-    content: SizedBox(
-      width: 440,
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (widget.source != null) ...[widget.source!, const SizedBox(height: 14)],
-        TextField(
-          controller: _frontCtrl,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Question'),
-          onSubmitted: (_) => FocusScope.of(context).nextFocus(),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _backCtrl,
-          maxLines: 3,
-          decoration: const InputDecoration(labelText: 'Answer'),
-          onSubmitted: (_) => FocusScope.of(context).nextFocus(),
-        ),
-        if (widget.decks.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: widget.decks.contains(_deck) ? _deck : '',
-            decoration: const InputDecoration(labelText: 'Deck', isDense: true),
-            items: [
-              const DropdownMenuItem(value: '', child: Text('— No deck —')),
-              for (final d in widget.decks)
-                DropdownMenuItem(value: d, child: Text(d)),
+  Widget build(BuildContext context) {
+    final all = {...widget.state.cardTags, ..._tags}.toList();
+    final paper = _paperCtrl.text.trim();
+    final fromPaper = widget.state.cardsFromPaper(paper, exceptId: widget.card?.id ?? widget.toWrite?.id);
+    final question = _canBeQuestion && _backCtrl.text.trim().isEmpty;
+    return AlertDialog(
+      title: Text(widget.card != null ? 'Edit card' : widget.toWrite != null ? 'Write the answer' : 'New card'),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (widget.source != null) ...[widget.source!, const SizedBox(height: 14)],
+            _field(_frontCtrl, 'Question', autofocus: widget.toWrite == null),
+            const SizedBox(height: 12),
+            EnterField(
+              controller: _backCtrl,
+              autofocus: widget.toWrite != null,
+              maxLines: 6,
+              decoration: const InputDecoration(labelText: 'Answer'),
+              onEnter: () => FocusScope.of(context).nextFocus(),
+            ),
+            const SizedBox(height: 12),
+            _field(_exampleCtrl, 'Example', maxLines: 2),
+            if (widget.decks.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: widget.decks.contains(_deck) ? _deck : '',
+                decoration: const InputDecoration(labelText: 'Deck', isDense: true),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('— No deck —')),
+                  for (final d in widget.decks)
+                    DropdownMenuItem(value: d, child: Text(d)),
+                ],
+                onChanged: (v) => setState(() => _deck = v ?? ''),
+              ),
             ],
-            onChanged: (v) => setState(() => _deck = v ?? ''),
-          ),
-        ],
-      ]),
-    ),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-      TextButton(onPressed: _submit,
-          child: Text(widget.card == null ? 'Add' : 'Save')),
-    ],
-  );
+            const SizedBox(height: 14),
+            Text('FIELD', style: Txt.label),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              for (final t in all)
+                FilterChip(
+                  label: Text(t, style: const TextStyle(fontSize: 12)),
+                  selected: _tags.contains(t),
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (on) => setState(() => on ? _tags.add(t) : _tags.remove(t)),
+                ),
+              SizedBox(
+                width: 130,
+                child: TextField(
+                  controller: _newTagCtrl,
+                  cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+                  style: const TextStyle(fontSize: 12),
+                  decoration: const InputDecoration(labelText: 'New field', isDense: true),
+                  onSubmitted: (_) => _addTag(),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 14),
+            Autocomplete<String>(
+              initialValue: TextEditingValue(text: _paperCtrl.text),
+              optionsBuilder: (v) => widget.state.cardPapers
+                  .where((p) => v.text.isNotEmpty && p.toLowerCase().contains(v.text.toLowerCase()) && p != v.text),
+              onSelected: (p) => _paperCtrl.text = p,
+              fieldViewBuilder: (context, ctrl, focus, onSubmit) {
+                ctrl.addListener(() { if (_paperCtrl.text != ctrl.text) _paperCtrl.text = ctrl.text; });
+                return TextField(
+                  controller: ctrl,
+                  focusNode: focus,
+                  cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+                  decoration: const InputDecoration(labelText: 'Paper'),
+                  onSubmitted: (_) => onSubmit(),
+                );
+              },
+            ),
+            if (paper.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              // Counting this one: the 6th from a paper shows in the warning colour.
+              Text('${fromPaper + 1} of $cardsPerPaper from this paper',
+                  style: TextStyle(fontSize: 12, color: fromPaper + 1 > cardsPerPaper ? Palette.warn : Palette.muted)),
+            ],
+          ]),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(onPressed: _submit,
+            child: Text(question ? 'Save question' : widget.card == null ? 'Add' : 'Save')),
+      ],
+    );
+  }
 }
 
 // ── reusable name dialog ──────────────────────────────────────────────────────
@@ -1609,6 +1897,7 @@ class _NameDialogState extends State<_NameDialog> {
     content: SizedBox(
       width: 360,
       child: TextField(
+        cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
         controller: _ctrl,
         autofocus: true,
         decoration: InputDecoration(hintText: widget.hint),
@@ -1746,6 +2035,33 @@ class _RichCardText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final parts = splitCodeBlocks(text);
+    if (parts.length == 1 && !parts.first.code) return _inline(parts.first.text);
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      for (final (i, p) in parts.indexed) ...[
+        if (i > 0) const SizedBox(height: 12),
+        p.code ? _codeBlock(p.text) : _inline(p.text),
+      ],
+    ]);
+  }
+
+  static Widget _codeBlock(String code) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: Palette.bg,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Palette.line),
+        ),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Text(code,
+              style: const TextStyle(fontFamily: 'Menlo', fontFamilyFallback: ['monospace'],
+                  fontSize: 14, height: 1.45, color: Palette.text)),
+        ),
+      );
+
+  Widget _inline(String text) {
     const base = TextStyle(fontSize: 20, height: 1.5);
     final spans = <InlineSpan>[];
     final re = RegExp(r'\*\*(.+?)\*\*|\*(.+?)\*|`(.+?)`');
@@ -1778,7 +2094,7 @@ class _RichCardText extends StatelessWidget {
     }
     if (pos < text.length) spans.add(TextSpan(text: text.substring(pos)));
     return RichText(
-      text: TextSpan(style: base.copyWith(color: Palette.text), children: spans),
+      text: TextSpan(style: base.copyWith(color: Palette.text, fontFamily: Typing.fontFamily), children: spans),
       textAlign: TextAlign.center,
     );
   }

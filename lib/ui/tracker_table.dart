@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../core/models.dart';
+import '../core/relist.dart';
 import '../core/tracker.dart';
 import 'theme.dart';
 
@@ -162,6 +164,7 @@ class _TrackerTableState extends State<TrackerTable> {
               width: 220,
               height: 32,
               child: TextField(
+                cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                 onChanged: (v) => setState(() => query = v),
                 style: const TextStyle(fontSize: 13),
                 decoration: InputDecoration(
@@ -319,8 +322,11 @@ class _TrackerTableState extends State<TrackerTable> {
       border: const Border(bottom: BorderSide(color: Palette.line)),
       [
         picCell,
-        _InlineText(value: r.name, style: const TextStyle(fontSize: 13),
-            onSave: (v) => save(r.copyWith(name: v))),
+        Row(children: [
+          Expanded(child: _InlineText(value: r.name, style: const TextStyle(fontSize: 13),
+              onSave: (v) => save(r.copyWith(name: v)))),
+          if (r.relisted.isNotEmpty) _RelistedBadge(r.relisted),
+        ]),
         _InlineStatus(status: r.status,
             onSave: (v) {
               final prev = r.status.toLowerCase();
@@ -450,6 +456,7 @@ class _InlineTextState extends State<_InlineText> {
   Widget build(BuildContext context) {
     if (_editing) {
       return TextField(
+        cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
         controller: _ctrl, autofocus: true,
         style: widget.style ?? const TextStyle(fontSize: 13),
         decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 4)),
@@ -495,6 +502,7 @@ class _InlineNumState extends State<_InlineNum> {
     const num = TextStyle(fontSize: 13, fontFeatures: [ui.FontFeature.tabularFigures()]);
     if (_editing) {
       return TextField(
+        cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
         controller: _ctrl, autofocus: true,
         style: num,
         decoration: InputDecoration(isDense: true, prefixText: widget.prefix,
@@ -598,6 +606,7 @@ class _InlinePlatformState extends State<_InlinePlatform> {
   Widget build(BuildContext context) {
     if (_editingOther) {
       return TextField(
+        cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
         controller: _ctrl, autofocus: true,
         style: const TextStyle(fontSize: 13),
         decoration: const InputDecoration(isDense: true, hintText: 'Platform name',
@@ -644,8 +653,8 @@ class _AppPic extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final path = row.picturePath;
-    final hasImage = path != null && File(path).existsSync();
+    final path = state.picturePathFor(row);
+    final hasImage = path != null;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -688,6 +697,39 @@ class _AppPic extends StatelessWidget {
                   child: const Icon(Icons.add_photo_alternate_outlined, size: 18, color: Palette.muted),
                 ),
         ),
+      ),
+    );
+  }
+}
+
+/// On a row that has been relisted: the latest discount, with when in a tooltip.
+class _RelistedBadge extends StatelessWidget {
+  const _RelistedBadge(this.relisted);
+  final Map<int, String> relisted;
+
+  @override
+  Widget build(BuildContext context) {
+    final stages = relisted.keys.toList()..sort();
+    final last = stages.last;
+    String day(String k) {
+      final d = parseYmd(k);
+      const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return '${d.day} ${m[d.month - 1]}';
+    }
+    return Tooltip(
+      message: [for (final st in stages) 'Relisted ${relistStages[st]}% off on ${day(relisted[st]!)}'].join('\n'),
+      child: Container(
+        margin: const EdgeInsets.only(left: 6, right: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: Palette.warn.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.autorenew, size: 11, color: Palette.warn),
+          const SizedBox(width: 3),
+          Text('${relistStages[last]}%', style: const TextStyle(fontSize: 10, color: Palette.warn)),
+        ]),
       ),
     );
   }

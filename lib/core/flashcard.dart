@@ -10,6 +10,8 @@ class Flashcard {
     this.tags = const [],
     this.source = 'anki',
     this.deck = '',
+    this.paper = '',
+    this.example = '',
     DateTime? created,
     this.due,
     this.interval = 0,
@@ -29,6 +31,10 @@ class Flashcard {
   List<String> tags;
   String source; // 'anki' | 'keyword'
   String deck;   // '' = no deck (root)
+  /// Where the idea came from (a paper, an article), for concept cards.
+  String paper;
+  /// One example in your own words, shown under the answer.
+  String example;
   final DateTime created;
 
   // SM-2 spaced repetition state
@@ -188,6 +194,8 @@ class Flashcard {
     tags = o.tags;
     source = o.source;
     deck = o.deck;
+    paper = o.paper;
+    example = o.example;
     due = o.due;
     interval = o.interval;
     easeFactor = o.easeFactor;
@@ -210,6 +218,8 @@ class Flashcard {
         if (tags.isNotEmpty) 'tags': tags,
         'source': source,
         if (deck.isNotEmpty) 'deck': deck,
+        if (paper.isNotEmpty) 'paper': paper,
+        if (example.isNotEmpty) 'example': example,
         'created': created.toIso8601String(),
         if (due != null) 'due': due!.toIso8601String(),
         'interval': interval,
@@ -230,6 +240,8 @@ class Flashcard {
         tags: List<String>.from(j['tags'] as List? ?? []),
         source: j['source'] as String? ?? 'anki',
         deck: j['deck'] as String? ?? '',
+        paper: j['paper'] as String? ?? '',
+        example: j['example'] as String? ?? '',
         created: DateTime.parse(j['created'] as String),
         due: j['due'] != null ? DateTime.parse(j['due'] as String) : null,
         interval: (j['interval'] as num?)?.toInt() ?? 0,
@@ -417,3 +429,64 @@ String _stripHtml(String html) {
       .replaceAll('&quot;', '"')
       .trim();
 }
+
+/// Splits card text into plain parts and ``` fenced code blocks. A fence is a
+/// line starting with ``` (a language word after it is dropped); an unclosed
+/// block runs to the end. Code keeps its spaces; plain parts lose the line
+/// breaks that touched a fence.
+List<({String text, bool code})> splitCodeBlocks(String text) {
+  final out = <({String text, bool code})>[];
+  final buf = <String>[];
+  var inCode = false;
+  void flush() {
+    if (buf.isEmpty) return;
+    final t = buf.join('\n');
+    if (inCode || t.trim().isNotEmpty) out.add((text: t, code: inCode));
+    buf.clear();
+  }
+  for (final line in text.split('\n')) {
+    if (line.trimLeft().startsWith('```')) {
+      flush();
+      inCode = !inCode;
+    } else {
+      buf.add(line);
+    }
+  }
+  flush();
+  return out;
+}
+
+/// A question saved while reading, before you've written its answer. Not a card
+/// yet, so it is never studied; writing the answer makes it one
+/// (data/cards_to_write.json).
+class CardToWrite {
+  CardToWrite({required this.id, required this.front, this.deck = '', this.tags = const [], this.paper = '', DateTime? created})
+      : created = created ?? DateTime.now().toUtc();
+  final String id;
+  String front;
+  String deck;
+  List<String> tags;
+  String paper;
+  final DateTime created;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'front': front,
+        if (deck.isNotEmpty) 'deck': deck,
+        if (tags.isNotEmpty) 'tags': tags,
+        if (paper.isNotEmpty) 'paper': paper,
+        'created': created.toIso8601String(),
+      };
+
+  factory CardToWrite.fromJson(Map<String, dynamic> j) => CardToWrite(
+        id: j['id'] as String,
+        front: j['front'] as String? ?? '',
+        deck: j['deck'] as String? ?? '',
+        tags: List<String>.from(j['tags'] as List? ?? []),
+        paper: j['paper'] as String? ?? '',
+        created: DateTime.tryParse(j['created'] as String? ?? ''),
+      );
+}
+
+/// New cards from one paper: the advice is about five, so the reading stays the work.
+const cardsPerPaper = 5;

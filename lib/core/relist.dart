@@ -39,3 +39,24 @@ List<RelistDue> relistDue(Iterable<TrackerRow> rows, DateTime today, Set<String>
   }
   return out;
 }
+
+/// A relist reminder's title split up: "Relist <name>: 15% off (min £9.98)".
+class RelistTitle {
+  RelistTitle(this.name, this.percent, this.stage, this.min);
+  final String name;
+  final int percent;
+  /// Days up the reminder is for (21 or 42).
+  final int stage;
+  final double? min;
+
+  static final _re = RegExp(r'^Relist (.+): (\d+)% off(?: \(min £([\d.]+)\))?$');
+
+  static RelistTitle? parse(String title) {
+    final m = _re.firstMatch(title);
+    if (m == null) return null;
+    final pct = int.parse(m.group(2)!);
+    final stage = relistStages.entries.where((e) => e.value == pct).firstOrNull?.key;
+    if (stage == null) return null;
+    return RelistTitle(m.group(1)!, pct, stage, double.tryParse(m.group(3) ?? ''));
+  }
+}
