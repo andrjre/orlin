@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:orlin/app_state.dart';
 import 'package:orlin/core/liyals_files.dart';
 import 'package:orlin/core/models.dart';
-import 'package:orlin/core/rota.dart';
 import 'package:orlin/core/store.dart';
 import 'package:orlin/core/calisthenics.dart';
 import 'package:orlin/core/exercise_catalog.dart';
