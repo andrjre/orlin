@@ -7,6 +7,7 @@ import 'app_state.dart';
 import 'core/liyals_files.dart';
 import 'core/store.dart';
 import 'ui/calendar_page.dart';
+import 'ui/cursor_layer.dart';
 import 'ui/exercise_page.dart';
 import 'ui/finances_page.dart';
 import 'ui/flashcards_page.dart';
@@ -20,8 +21,15 @@ import 'ui/welcome.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  Typing.loadFonts();
   final state = AppState(DataStore.standard(), LiyalsFolders.standard())
     ..init();
+  // Settings › Typing feeds the theme (caret and font of every text field).
+  state.addListener(() {
+    final t = state.settings.typing;
+    final now = Typing.prefs.value;
+    if (t.caret != now.caret || t.font != now.font) Typing.prefs.value = t;
+  });
   runApp(OrlinApp(state: state));
 }
 
@@ -32,12 +40,19 @@ class OrlinApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return ValueListenableBuilder(
+      valueListenable: Typing.prefs,
+      builder: (_, __, ___) => MaterialApp(
       title: 'Orlin',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      // Above the Navigator, so dialogs and menus are under the cursor too.
+      builder: (context, child) => ListenableBuilder(
+        listenable: state,
+        builder: (_, __) => CursorLayer(prefs: state.settings.cursor, child: child!),
+      ),
       home: _Root(state: state),
-    );
+    ));
   }
 }
 
@@ -57,170 +72,21 @@ class _RootState extends State<_Root> {
     return ListenableBuilder(
       listenable: widget.state,
       builder: (context, _) {
-        final glow = widget.state.settings.cursorGlow;
-        return _GlowCursor(
-          enabled: glow,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ExcludeFocus(
-                  excluding: !entered, child: Shell(state: widget.state)),
-              if (!entered)
-                WelcomeScreen(
-                  state: widget.state,
-                  onEnter: () => setState(() => entered = true),
-                ),
-            ],
-          ),
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ExcludeFocus(
+                excluding: !entered, child: Shell(state: widget.state)),
+            if (!entered)
+              WelcomeScreen(
+                state: widget.state,
+                onEnter: () => setState(() => entered = true),
+              ),
+          ],
         );
       },
     );
   }
-}
-
-// ------------------------------------------------------------------ glow cursor
-
-class _GlowCursor extends StatefulWidget {
-  const _GlowCursor({required this.child, required this.enabled});
-  final Widget child;
-  final bool enabled;
-
-  @override
-  State<_GlowCursor> createState() => _GlowCursorState();
-}
-
-class _GlowCursorState extends State<_GlowCursor> {
-  Offset _target = Offset.zero;
-  Offset _pos = Offset.zero;
-  double _radius = 11.0;
-  bool _clickable = false;
-  bool _visible = false;
-  Offset? _lastChecked;
-  late final Ticker _ticker;
-
-  @override
-  void initState() {
-    super.initState();
-    _ticker = Ticker(_onTick)..start();
-  }
-
-  void _onTick(Duration _) {
-    final nextPos = Offset(
-      _pos.dx + (_target.dx - _pos.dx) * 0.25,
-      _pos.dy + (_target.dy - _pos.dy) * 0.25,
-    );
-    // Only re-run hit test when the target actually moved.
-    if (_lastChecked != _target) {
-      _lastChecked = _target;
-      _clickable = _hitTestClickable();
-    }
-    final targetRadius = _clickable ? 17.0 : 11.0;
-    final nextRadius = _radius + (targetRadius - _radius) * 0.25;
-    if ((nextPos - _pos).distance > 0.3 ||
-        (nextRadius - _radius).abs() > 0.05) {
-      setState(() {
-        _pos = nextPos;
-        _radius = nextRadius;
-      });
-    }
-  }
-
-  /// Independent hit test: finds whether anything at [_target] declares a
-  /// click/text cursor, ignoring our own suppression overlay.
-  bool _hitTestClickable() {
-    try {
-      final result = HitTestResult();
-      RendererBinding.instance.renderViews.first
-          .hitTest(result, position: _target);
-      for (final entry in result.path) {
-        final t = entry.target;
-        if (t is RenderMouseRegion) {
-          final c = t.cursor;
-          if (c == SystemMouseCursors.click || c == SystemMouseCursors.text)
-            return true;
-        }
-      }
-    } catch (_) {}
-    return false;
-  }
-
-  @override
-  void dispose() {
-    _ticker.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.enabled) return widget.child;
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerHover: (e) {
-        _target = e.position;
-        if (!_visible)
-          setState(() {
-            _visible = true;
-            _pos = e.position;
-          });
-      },
-      child: Stack(
-        children: [
-          widget.child,
-          // Full-screen overlay placed ABOVE the content so it is the
-          // innermost hit-test annotation — cursor:none wins over every
-          // button/link cursor beneath it.  translucent so clicks still
-          // reach widget.child.
-          Positioned.fill(
-            child: MouseRegion(
-              cursor: SystemMouseCursors.none,
-              hitTestBehavior: HitTestBehavior.translucent,
-              onExit: (_) => setState(() => _visible = false),
-              child: const SizedBox.expand(),
-            ),
-          ),
-          if (_visible)
-            Positioned(
-              left: _pos.dx - 20,
-              top: _pos.dy - 20,
-              child: IgnorePointer(
-                child: CustomPaint(
-                  size: const Size(40, 40),
-                  painter: _CirclePainter(_radius),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CirclePainter extends CustomPainter {
-  const _CirclePainter(this.radius);
-  final double radius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    // soft outer glow scales with radius
-    canvas.drawCircle(
-        c,
-        radius + 5,
-        Paint()
-          ..color = Palette.accent.withValues(alpha: 0.15)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9));
-    // crisp ring
-    canvas.drawCircle(
-        c,
-        radius,
-        Paint()
-          ..color = Palette.accent.withValues(alpha: 0.85)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5);
-  }
-
-  @override
-  bool shouldRepaint(covariant _CirclePainter old) => old.radius != radius;
 }
 
 // ------------------------------------------------------------------ shell
@@ -300,27 +166,29 @@ class _ShellState extends State<Shell> {
     if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.keyZ)
       return false;
     final kb = HardwareKeyboard.instance;
-    if (!kb.isMetaPressed ||
-        kb.isShiftPressed ||
-        kb.isControlPressed ||
-        kb.isAltPressed) return false;
+    if (!kb.isMetaPressed || kb.isControlPressed || kb.isAltPressed) return false;
     final ctx = FocusManager.instance.primaryFocus?.context;
     if (ctx != null &&
         (ctx.widget is EditableText ||
             ctx.findAncestorStateOfType<EditableTextState>() != null))
       return false;
+    // On Notes with a note open, Cmd+Z belongs to that note (after a picture is
+    // pasted or clicked, focus is outside its text).
+    if (index == 4 && ModalRoute.of(context)?.isCurrent != false &&
+        (NotesPage.undoHook?.call(kb.isShiftPressed) ?? false)) return true;
+    if (kb.isShiftPressed) return false;
     _undo();
     return true;
   }
 
   Future<void> _undo() async {
-    final label = await widget.state.undo();
+    final label = await widget.state.undo(page: index);
     final m = _messenger.currentState;
     if (m == null) return;
     m.hideCurrentSnackBar();
     m.showSnackBar(SnackBar(
       duration: const Duration(seconds: 2),
-      content: Text(label == null ? 'Nothing to undo' : 'Undone: $label'),
+      content: Text(label == null ? 'Nothing to undo on this page' : 'Undone: $label'),
     ));
   }
 
@@ -338,6 +206,13 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) {
     final s = widget.state;
+    s.page = index; // undo steps are made and undone per page
+    // A note asked to open from another page (Today's Revise today): go to Notes.
+    if (s.openNoteRequest != null && index != 4) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && s.openNoteRequest != null) setState(() => index = 4);
+      });
+    }
     final title = index < _mainDests.length ? _mainDests[index].$2 : 'Settings';
     final settingsIndex = _mainDests.length; // 8
 

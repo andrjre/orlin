@@ -33,7 +33,7 @@ WEB_DIR  = Path.home() / 'orlin' / 'web'
 # Leave MAC_HOST empty to disable write-back sync.
 MAC_USER = ''          # e.g. 'andre'
 MAC_HOST = ''          # e.g. 'andres-mac.local' or '192.168.1.5'
-MAC_DATA = ''          # e.g. '/Users/andre/Documents/orlin/data'
+MAC_DATA = ''          # e.g. '/Users/andre/Documents/projects/orlin/data'
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── OPTIONAL CONFIG FILE ──────────────────────────────────────────────────────
@@ -448,10 +448,14 @@ def _toggle_task(task_id: str, today: str) -> None:
     _sync_file_to_mac('tasks.json')
 
 
-def _add_task(title: str) -> None:
-    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-    task_id = str(int(_time.time() * 1000))
+def _add_task(title: str, task_id: str = '', created: str = '') -> None:
+    """The phone sends its own id and day, so a task added offline and ticked
+    before it reached the Pi is still the same task when both arrive."""
+    today = created if _re.match(r'^\d{4}-\d{2}-\d{2}$', created or '') else datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    task_id = task_id if _re.match(r'^[\w-]{1,40}$', task_id or '') else str(int(_time.time() * 1000))
     tasks = _load_tasks()
+    if any(t.get('id') == task_id for t in tasks):
+        return
     tasks.insert(0, {'id': task_id, 'title': title, 'created': today})
     _save_tasks(tasks)
     _sync_file_to_mac('tasks.json')
@@ -614,25 +618,38 @@ _READABLE = {
     'flashcard_decks': 'flashcard_decks.json', 'review_log': 'review_log.json',
     'reselling': 'reselling.json', 'settings': 'settings.json', 'goals': 'goals.json',
     'study_sessions': 'study_sessions.json', 'habit_order': 'habit_order.json',
+    'cards_to_write': 'cards_to_write.json',
     'rota': 'cache/rota_current.json', 'health_settings': 'health_settings.json',
     'favourite_foods': 'favourite_foods.json', 'exams': 'exams.json', 'calories': 'calories.json',
+    'routines': 'cache/routines.json',
 }
 _file_lock = threading.Lock()
 
 
+_mac_down_until = 0.0
+
+
 def _pull_file(rel: str) -> None:
     """Fetch one file from the Mac if its copy is newer, so a write here starts
-    from the latest data instead of a copy up to 30s old. Best-effort."""
-    if not MAC_HOST or not MAC_USER or not MAC_DATA:
+    from the latest data instead of a copy up to 30s old. Best-effort, and
+    quick: while the Mac is asleep or away it is skipped for a minute after a
+    failed try, instead of making every phone change wait for a timeout
+    (changes still reach the Mac as patches when it is back)."""
+    global _mac_down_until
+    if not MAC_HOST or not MAC_USER or not MAC_DATA or _time.time() < _mac_down_until:
         return
     try:
-        subprocess.run(
-            ['rsync', '-az', '--update', '--timeout=4',
+        r = subprocess.run(
+            ['rsync', '-az', '--update', '--timeout=3',
+             '-e', 'ssh -o ConnectTimeout=2 -o BatchMode=yes',
              f'{MAC_USER}@{MAC_HOST}:{MAC_DATA}/{rel}', str(DATA_DIR / rel)],
-            timeout=6, capture_output=True,
+            timeout=4, capture_output=True,
         )
+        # 255: ssh could not connect; 23/24: the file isn't there (fine).
+        if r.returncode in (255, 12, 30, 35):
+            _mac_down_until = _time.time() + 60
     except Exception:
-        pass
+        _mac_down_until = _time.time() + 60
 
 
 def _read_json(rel: str, default):
@@ -740,7 +757,9 @@ def _set_habit_value(name: str, date: str, value: float) -> None:
     _update_json('habits.json', [], fn)
 
 
-def _review_card(card: dict, correct: bool, today: str) -> None:
+def _review_card(card: dict, correct: bool, today: str, undo: bool = False) -> None:
+    """Saves a reviewed card and counts the review. With undo, [card] is the card
+    as it was before the review being taken back, and the count goes down."""
     cid = card.get('id')
     def fn(cards):
         for i, c in enumerate(cards):
@@ -753,7 +772,10 @@ def _review_card(card: dict, correct: bool, today: str) -> None:
     _update_json('flashcards.json', [], fn)
     def log(rl):
         e = rl.get(today) or [0, 0]
-        rl[today] = [e[0] + (1 if correct else 0), e[1] + 1]
+        if undo:
+            rl[today] = [max(0, e[0] - (1 if correct else 0)), max(0, e[1] - 1)]
+        else:
+            rl[today] = [e[0] + (1 if correct else 0), e[1] + 1]
         return rl
     _update_json('review_log.json', {}, log)
 
@@ -773,6 +795,9 @@ def _load_health_settings() -> dict:
 
 class _ThreadingServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
+    # The phone opens many connections at once when it loads (each its own TLS
+    # handshake); the default queue of 5 dropped some, which then waited seconds.
+    request_queue_size = 128
 
 
 # ── password ──────────────────────────────────────────────────────────────────
@@ -780,7 +805,7 @@ class _ThreadingServer(ThreadingMixIn, HTTPServer):
 # server is open, as before. The phone logs in once (/api/login) and keeps a
 # cookie; the Mac app sends the password in an X-Orlin-Key header.
 PASSWORD_FILE = Path.home() / 'orlin' / 'sync' / 'password'
-_OPEN_PATHS = {'', '/index.html', '/manifest.json', '/icon.svg', '/zxing.min.js',
+_OPEN_PATHS = {'', '/index.html', '/manifest.json', '/icon.svg', '/zxing.min.js', '/sw.js',
                '/portions.json', '/foods_uk.json', '/api/login', '/orlin-ca.crt', '/orlin.mobileconfig'}
 
 # HTTPS: ~/orlin/sync/tls/server.crt + server.key (signed by the home CA made on
@@ -802,6 +827,9 @@ def _token(pw: str) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
+    # A phone that drops off mid-request (sleep, lost Wi-Fi) frees its thread after this.
+    timeout = 30
+
     def _authed(self, path: str) -> bool:
         """True if the request may go on; otherwise answers 401 itself."""
         pw = _password()
@@ -863,6 +891,9 @@ class Handler(BaseHTTPRequestHandler):
             self._file(WEB_DIR / 'zxing.min.js', 'text/javascript')
         elif path == '/icon.svg':
             self._file(WEB_DIR / 'icon.svg', 'image/svg+xml')
+        elif path == '/sw.js':
+            # Keeps the page itself on the phone so it opens without the Pi (https only).
+            self._file(WEB_DIR / 'sw.js', 'text/javascript')
         elif path.startswith('/data/'):
             rel = path[6:]
             if '..' in rel:
@@ -1096,7 +1127,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._err(400, 'title required')
                 return
             try:
-                _add_task(title)
+                _add_task(title, str(body.get('id') or ''), str(body.get('created') or ''))
                 self._json({'ok': True})
             except Exception as e:
                 self._err(500, str(e))
@@ -1326,7 +1357,7 @@ class Handler(BaseHTTPRequestHandler):
             if not card.get('id') or not _re.match(r'^\d{4}-\d{2}-\d{2}$', today):
                 self._err(400, 'card and today required'); return
             try:
-                _review_card(card, bool(body.get('correct')), today)
+                _review_card(card, bool(body.get('correct')), today, bool(body.get('undo')))
                 self._json({'ok': True})
             except ValueError as e:
                 self._err(404, str(e))
@@ -1344,8 +1375,17 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/api/flashcards/edit':
             front = (body.get('front') or '').strip(); back = (body.get('back') or '').strip()
             deck = (body.get('deck') or '').strip(); cid = body.get('id') or ''
+            # Concept cards (like the Mac's card dialog): field tags, the paper, an example.
+            extra = {'tags': [str(t) for t in (body.get('tags') or []) if str(t).strip()],
+                     'paper': (body.get('paper') or '').strip(), 'example': (body.get('example') or '').strip()}
+            to_write = body.get('toWriteId') or ''  # answering a saved question: it becomes this card
             if not front or not back:
                 self._err(400, 'front and back required'); return
+            def put_extra(c):
+                for k, v in extra.items():
+                    if k in body:
+                        if v: c[k] = v
+                        else: c.pop(k, None)
             try:
                 out = {}
                 def fn(cards):
@@ -1355,6 +1395,7 @@ class Handler(BaseHTTPRequestHandler):
                                 c['front'] = front; c['back'] = back
                                 if deck: c['deck'] = deck
                                 else: c.pop('deck', None)
+                                put_extra(c)
                                 out['card'] = c
                                 return cards
                         raise ValueError('card not found')
@@ -1363,10 +1404,13 @@ class Handler(BaseHTTPRequestHandler):
                     c = {'id': nid, 'front': front, 'back': back, 'source': 'manual',
                          'created': _now_iso(), 'interval': 0, 'easeFactor': 2.5, 'lapses': 0, 'reviews': 0}
                     if deck: c['deck'] = deck
+                    put_extra(c)
                     cards.append(c)
                     out['card'] = c
                     return cards
                 _update_json('flashcards.json', [], fn)
+                if to_write:
+                    _update_json('cards_to_write.json', [], lambda l: [x for x in l if x.get('id') != to_write])
                 if deck:
                     def addDeck(ds):
                         return ds if deck in ds else sorted(ds + [deck])
@@ -1374,6 +1418,42 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({'ok': True, 'card': out['card']})
             except ValueError as e:
                 self._err(404, str(e))
+            except Exception as e:
+                self._err(500, str(e))
+        elif path in ('/api/towrite/save', '/api/towrite/delete'):
+            # Questions saved while reading, answer not written yet (AppState.saveCardToWrite).
+            tid = body.get('id') or ''
+            try:
+                out = {}
+                def fn(l):
+                    if path.endswith('delete'):
+                        return [x for x in l if x.get('id') != tid]
+                    front = (body.get('front') or '').strip()
+                    if not front:
+                        raise ValueError('front required')
+                    item = next((x for x in l if tid and x.get('id') == tid), None)
+                    if item is None:
+                        import random
+                        item = {'id': format(int(_time.time() * 1000), 'x') + format(random.randrange(0xfffff), '05x'),
+                                'created': _now_iso()}
+                        l.append(item)
+                    item['front'] = front
+                    for k in ('deck', 'paper'):
+                        v = (body.get(k) or '').strip()
+                        if v: item[k] = v
+                        else: item.pop(k, None)
+                    tags = [str(t) for t in (body.get('tags') or []) if str(t).strip()]
+                    if tags: item['tags'] = tags
+                    else: item.pop('tags', None)
+                    out['item'] = item
+                    return l
+                _update_json('cards_to_write.json', [], fn)
+                deck = (body.get('deck') or '').strip()
+                if deck and not path.endswith('delete'):
+                    _update_json('flashcard_decks.json', [], lambda ds: ds if deck in ds else sorted(ds + [deck]))
+                self._json({'ok': True, **out})
+            except ValueError as e:
+                self._err(400, str(e))
             except Exception as e:
                 self._err(500, str(e))
         elif path == '/api/flashcards/delete':
@@ -1411,6 +1491,43 @@ class Handler(BaseHTTPRequestHandler):
                 dest.write_bytes(raw)
                 _sync_file_to_mac(f'notes/images/{name}')
                 self._json({'ok': True, 'name': name})
+            except Exception as e:
+                self._err(500, str(e))
+        elif path in ('/api/rota/use', '/api/rota/restore'):
+            # A built-in plan (cache/routines.json, written by the Mac) becomes the
+            # rota from today; the rota it replaces is kept in rota_previous.json.
+            # Like AppState.useRoutine / restorePreviousRota on the Mac.
+            today = body.get('today', '')
+            if not _re.match(r'^\d{4}-\d{2}-\d{2}$', today):
+                self._err(400, 'today required'); return
+            try:
+                with _file_lock:
+                    _pull_file('settings.json')
+                    st = _read_json('settings.json', {})
+                    if path.endswith('use'):
+                        name = body.get('name') or ''
+                        r = next((x for x in _read_json('cache/routines.json', []) if x.get('name') == name), None)
+                        if r is None:
+                            self._err(404, 'no such routine'); return
+                        # The workouts it replaces are kept, every time (like useRoutine).
+                        _write_json('rota_previous.json', _read_json('cache/rota_current.json', []))
+                        new = r['rota']
+                        st['rotaRoutine'] = name
+                    else:
+                        # Swap with the kept workouts (like restorePreviousRota).
+                        _pull_file('rota_previous.json')
+                        new = _read_json('rota_previous.json', [])
+                        if not new:
+                            self._err(404, 'nothing to bring back'); return
+                        _write_json('rota_previous.json', _read_json('cache/rota_current.json', []))
+                        st.pop('rotaRoutine', None)
+                    st['rotaStart'] = today
+                    st.pop('homeInstead', None)
+                    _write_json('rota.json', new)
+                    if new:
+                        _write_json('cache/rota_current.json', new)
+                    _write_json('settings.json', st)
+                self._json({'ok': True, 'rota': new, 'settings': st})
             except Exception as e:
                 self._err(500, str(e))
         elif path == '/api/rota/home':
@@ -1458,10 +1575,12 @@ class Handler(BaseHTTPRequestHandler):
                 if has_dl or (title and t.get('deadlineEventId')):
                     evid = t.get('deadlineEventId') or info.get('old_ev')
                     def efn(evs):
+                        old_ev = next((e for e in evs if e.get('id') == evid), {})
                         evs = [e for e in evs if e.get('id') != evid]
                         if t.get('deadline') and t.get('deadlineEventId'):
+                            # Keeps a colour picked on the Mac's calendar.
                             evs.append({'id': evid, 'title': t['title'], 'start': t['deadline'],
-                                        'color': 4293024860, 'isDeadline': True})
+                                        'color': old_ev.get('color', 4293024860), 'isDeadline': True})
                         return evs
                     if evid: _update_json('events.json', [], efn)
                 self._json({'ok': True, 'task': t})
@@ -1766,6 +1885,8 @@ class Handler(BaseHTTPRequestHandler):
                         if not (k.get(key) or '').strip(): k.pop(key, None)
                     old = next((x for x in kws if x.get('id') == kid), None)
                     if old: k.setdefault('created', old.get('created') or _now_iso())
+                    if old and old.get('aliases') and 'aliases' not in k: k['aliases'] = old['aliases']
+                    if old and old.get('global') and 'global' not in k: k['global'] = True
                     return [x for x in kws if x.get('id') != kid] + [k]
                 _update_json('keywords.json', [], kfn)
                 cid = 'kw_' + kid

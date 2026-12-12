@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../core/calendar.dart';
+import '../core/local_event.dart';
 import '../core/tasks.dart';
 import 'theme.dart';
 import 'today_page.dart' show CheckOrb;
@@ -69,6 +70,7 @@ Future<CalendarEvent?> pickEvent(BuildContext context, AppState state, {String? 
           height: 460,
           child: Column(children: [
             TextField(
+              cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
               controller: q,
               autofocus: true,
               onChanged: (_) => setS(() {}),
@@ -121,10 +123,10 @@ class TaskEventChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final e = state.eventForTask(task);
     if (e == null) return const SizedBox.shrink();
-    final due = task.deadline != null && task.deadlineEventId == null && task.deadline == e.start;
-    final soon = !task.done && e.start.difference(DateTime.now()).inHours < 48;
-    final col = soon ? Palette.warn : Palette.accent;
-    final when = '${_day(e.start.toLocal())}${_hasTime(e) ? ' ${_hhmm(e.start.toLocal())}' : ''}';
+    // Planned for this event: done during it, so show its time span (not a deadline).
+    final col = Palette.accent;
+    final span = _hasTime(e) ? ' ${_hhmm(e.start.toLocal())}${e.end != null ? '–${_hhmm(e.end!.toLocal())}' : ''}' : '';
+    final when = '${_day(e.start.toLocal())}$span';
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
@@ -143,7 +145,7 @@ class TaskEventChip extends StatelessWidget {
             Icon(Icons.event_outlined, size: 11, color: col),
             const SizedBox(width: 4),
             Flexible(
-              child: Text('${due ? 'Due by ' : 'For '}${e.title} · $when · ${relDays(e.start)}',
+              child: Text('${e.title} · $when · ${relDays(e.start)}',
                   overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: col)),
             ),
             const SizedBox(width: 4),
@@ -169,7 +171,6 @@ class EventTasks extends StatefulWidget {
 
 class _EventTasksState extends State<EventTasks> {
   final _ctrl = TextEditingController();
-  bool _due = true;
 
   @override
   void dispose() {
@@ -178,7 +179,7 @@ class _EventTasksState extends State<EventTasks> {
   }
 
   Future<void> _add() async {
-    final t = await widget.state.addTaskForEvent(widget.event, _ctrl.text, dueByEvent: _due);
+    final t = await widget.state.addTaskForEvent(widget.event, _ctrl.text);
     if (t != null) _ctrl.clear();
   }
 
@@ -190,6 +191,8 @@ class _EventTasksState extends State<EventTasks> {
           final mine = s.tasksForEvent(widget.event.uid)..sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0));
           final done = mine.where((t) => t.done).length;
           final others = s.tasks.where((t) => !t.done && !t.isRelist && !mine.contains(t)).toList();
+          // A repeating event of Orlin's own: its tasks can come back every time.
+          final series = s.localEvents.where((x) => x.id == localIdOf(widget.event.uid) && x.repeats).firstOrNull;
           return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Row(children: [
               const Text('TASKS', style: Txt.label),
@@ -229,6 +232,16 @@ class _EventTasksState extends State<EventTasks> {
                             color: t.done ? Palette.muted : Palette.text,
                             decoration: t.done ? TextDecoration.lineThrough : null)),
                   ),
+                  if (series != null && t.eventUid == widget.event.uid)
+                    () {
+                      final on = series.repeatTasks.contains(t.title);
+                      return IconButton(
+                        tooltip: on ? 'On every ${series.title} (click for this one only)' : 'Add to every ${series.title}',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.repeat, size: 15, color: on ? Palette.accent : Palette.muted),
+                        onPressed: () => s.setRepeatTask(series, t.title, !on),
+                      );
+                    }(),
                   if (t.eventUid == widget.event.uid)
                     IconButton(
                       tooltip: 'Unlink',
@@ -238,10 +251,29 @@ class _EventTasksState extends State<EventTasks> {
                     ),
                 ]),
               ),
+            // On a later day: the series' repeat tasks, made on the day itself.
+            if (series != null)
+              for (final title in series.repeatTasks)
+                if (!mine.any((t) => t.title == title))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(children: [
+                      const Icon(Icons.radio_button_unchecked, size: 20, color: Palette.line),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(title, style: const TextStyle(fontSize: 13, color: Palette.muted))),
+                      IconButton(
+                        tooltip: 'On every ${series.title} (click to stop)',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.repeat, size: 15, color: Palette.accent),
+                        onPressed: () => s.setRepeatTask(series, title, false),
+                      ),
+                    ]),
+                  ),
             const SizedBox(height: 4),
             Row(children: [
               Expanded(
                 child: TextField(
+                  cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                   controller: _ctrl,
                   style: const TextStyle(fontSize: 13),
                   onSubmitted: (_) => _add(),
@@ -255,17 +287,6 @@ class _EventTasksState extends State<EventTasks> {
                     focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Palette.accent)),
                   ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Tooltip(
-                message: 'The task\'s deadline is this event',
-                child: FilterChip(
-                  label: const Text('Due by this', style: TextStyle(fontSize: 12)),
-                  selected: _due,
-                  showCheckmark: false,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (v) => setState(() => _due = v),
                 ),
               ),
               IconButton(icon: const Icon(Icons.add, size: 18), color: Palette.accent, onPressed: _add),

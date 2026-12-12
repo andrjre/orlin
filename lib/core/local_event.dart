@@ -1,6 +1,7 @@
 import 'calendar.dart';
 import 'models.dart' show ymd;
 
+
 /// How often a local event repeats. Stored as its name; '' = one-off.
 enum Repeat { none, daily, weekdays, weekly, monthly, custom }
 
@@ -70,9 +71,11 @@ class LocalEvent {
     Set<int>? weekdays,
     Set<String>? doneDates,
     Set<String>? skipDates,
+    List<String>? repeatTasks,
   })  : weekdays = weekdays ?? {},
         doneDates = doneDates ?? {},
-        skipDates = skipDates ?? {};
+        skipDates = skipDates ?? {},
+        repeatTasks = repeatTasks ?? [];
 
   final String id;
   String title;
@@ -103,6 +106,10 @@ class LocalEvent {
 
   /// yyyy-mm-dd days removed from a repeating series ("Skip this one").
   Set<String> skipDates;
+
+  /// Task titles made for every occurrence of a repeating event ("Weigh" for
+  /// Weigh In). A skipped day gets none.
+  List<String> repeatTasks;
 
   bool get repeats => repeat != Repeat.none;
 
@@ -194,6 +201,7 @@ class LocalEvent {
         },
         if (doneDates.isNotEmpty) 'doneDates': (doneDates.toList()..sort()),
         if (skipDates.isNotEmpty) 'skipDates': (skipDates.toList()..sort()),
+        if (repeatTasks.isNotEmpty) 'repeatTasks': repeatTasks,
       };
 
   factory LocalEvent.fromJson(Map<String, dynamic> j) => LocalEvent(
@@ -212,5 +220,6 @@ class LocalEvent {
         weekdays: {...((j['weekdays'] as List?) ?? const []).cast<int>()},
         doneDates: {...((j['doneDates'] as List?) ?? const []).cast<String>()},
         skipDates: {...((j['skipDates'] as List?) ?? const []).cast<String>()},
+        repeatTasks: [...((j['repeatTasks'] as List?) ?? const []).cast<String>()],
       );
 }

@@ -102,14 +102,20 @@ class Settings {
     Set<String>? taskTags,
     Set<String>? deletedTaskIds,
     Set<String>? kwUnlinked,
-    this.cursorGlow = true,
     this.cexHourlyRate = 0.0,
+    CursorPrefs? cursor,
+    TypingPrefs? typing,
     List<CalendarFeed>? calendars,
     List<String>? extraFolders,
+    List<String>? folderOrder,
+    List<String>? deckOrder,
     Map<String, String>? folderDecks,
     this.rotaStart,
     this.homeInstead,
-  })  : folderDecks = folderDecks ?? {},
+    this.rotaRoutine,
+  })  : cursor = cursor ?? CursorPrefs(),
+        typing = typing ?? TypingPrefs(),
+        folderDecks = folderDecks ?? {},
         archived = archived ?? {'Ordering in'},
         pinned = pinned ?? {},
         hiddenPicks = hiddenPicks ?? {},
@@ -120,7 +126,9 @@ class Settings {
         deletedTaskIds = deletedTaskIds ?? {},
         kwUnlinked = kwUnlinked ?? {},
         calendars = calendars ?? [],
-        extraFolders = extraFolders ?? [];
+        extraFolders = extraFolders ?? [],
+        folderOrder = folderOrder ?? [],
+        deckOrder = deckOrder ?? [];
 
   final Set<String> archived;
   final Set<String> pinned;
@@ -135,15 +143,25 @@ class Settings {
   final Set<String> deletedTaskIds;
   /// "noteId|word" (word lower case): a keyword word not linked in that note.
   final Set<String> kwUnlinked;
-  bool cursorGlow;
   double cexHourlyRate; // 0 = not set
+  CursorPrefs cursor;
+  TypingPrefs typing;
   List<CalendarFeed> calendars;
   /// Folder names that exist independently of any note (persist even when empty).
   List<String> extraFolders;
+  /// Folder paths in the order they were arranged by dragging. Only the order
+  /// among folders with the same parent matters; folders not listed come after,
+  /// sorted by name.
+  List<String> folderOrder;
+  /// Flashcard decks in the order arranged in Cards; decks not listed come after.
+  List<String> deckOrder;
   /// Note folder path -> flashcard deck. Subfolders inherit the link.
   final Map<String, String> folderDecks;
   /// yyyy-mm-dd that counts as Day 1 of the workout rota (core/rota.dart).
   String? rotaStart;
+  /// The built-in routine in use as the rota (Use as my rota); the rota from
+  /// before it is in data/rota_previous.json.
+  String? rotaRoutine;
   /// "yyyy-mm-dd|<home routine title>" when that day's gym session is being
   /// done at home instead. Ignored on any other day.
   String? homeInstead;
@@ -158,12 +176,16 @@ class Settings {
         if (taskTags.isNotEmpty) 'taskTags': taskTags.toList()..sort(),
         if (deletedTaskIds.isNotEmpty) 'deletedTaskIds': deletedTaskIds.toList()..sort(),
         if (kwUnlinked.isNotEmpty) 'kwUnlinked': kwUnlinked.toList()..sort(),
-        'cursorGlow': cursorGlow,
         if (cexHourlyRate > 0) 'cexHourlyRate': cexHourlyRate,
+        'cursor': cursor.toJson(),
+        'typing': typing.toJson(),
         'calendars': [for (final c in calendars) c.toJson()],
         'extraFolders': extraFolders..sort(),
+        if (folderOrder.isNotEmpty) 'folderOrder': folderOrder,
+        if (deckOrder.isNotEmpty) 'deckOrder': deckOrder,
         if (folderDecks.isNotEmpty) 'folderDecks': folderDecks,
         if (rotaStart != null) 'rotaStart': rotaStart,
+        if (rotaRoutine != null) 'rotaRoutine': rotaRoutine,
         if (homeInstead != null) 'homeInstead': homeInstead,
       };
 
@@ -189,16 +211,109 @@ class Settings {
       taskTags: {for (final s in (j['taskTags'] as List? ?? const [])) s as String},
       deletedTaskIds: {for (final s in (j['deletedTaskIds'] as List? ?? const [])) s as String},
       kwUnlinked: {for (final s in (j['kwUnlinked'] as List? ?? const [])) s as String},
-      cursorGlow: (j['cursorGlow'] as bool?) ?? true,
       cexHourlyRate: (j['cexHourlyRate'] as num?)?.toDouble() ?? 0.0,
+      typing: j['typing'] is Map<String, dynamic>
+          ? TypingPrefs.fromJson(j['typing'] as Map<String, dynamic>)
+          : null,
+      cursor: j['cursor'] is Map<String, dynamic>
+          ? CursorPrefs.fromJson(j['cursor'] as Map<String, dynamic>)
+          // Before 9 Dec: one switch, cursorGlow (the ring, smoothed).
+          : CursorPrefs(style: j['cursorGlow'] == false ? CursorStyle.system : CursorStyle.ring),
       calendars: calendars,
       extraFolders: [for (final s in (j['extraFolders'] as List? ?? const [])) s as String],
+      folderOrder: [for (final s in (j['folderOrder'] as List? ?? const [])) s as String],
+      deckOrder: [for (final s in (j['deckOrder'] as List? ?? const [])) s as String],
       folderDecks: {
         for (final e in (j['folderDecks'] as Map<String, dynamic>? ?? const {}).entries)
           e.key: e.value as String,
       },
       rotaStart: j['rotaStart'] as String?,
+      rotaRoutine: j['rotaRoutine'] as String?,
       homeInstead: j['homeInstead'] as String?,
     );
   }
+}
+
+enum CursorStyle { system, ring, dot, ringDot }
+
+/// The app's own pointer (drawn by ui/cursor_layer.dart); system = the normal macOS one.
+class CursorPrefs {
+  CursorPrefs({
+    this.style = CursorStyle.ring,
+    this.size = 1,
+    this.smoothing = 2,
+    this.react = true,
+    this.ripple = true,
+    this.glow = true,
+  });
+
+  CursorStyle style;
+  /// 0 small, 1 medium, 2 large.
+  int size;
+  /// 0 off, 1 light, 2 smooth.
+  int smoothing;
+  /// Grows over buttons and links, turns into a text bar over text.
+  bool react;
+  /// A ring spreads out on each click.
+  bool ripple;
+  /// Soft halo around the ring.
+  bool glow;
+
+  double get scale => const [0.8, 1.0, 1.3][size.clamp(0, 2)];
+  /// Time constant of the follow, in seconds (0 = sticks to the pointer).
+  double get lag => const [0.0, 0.035, 0.07][smoothing.clamp(0, 2)];
+
+  CursorPrefs copyWith({CursorStyle? style, int? size, int? smoothing, bool? react, bool? ripple, bool? glow}) =>
+      CursorPrefs(
+        style: style ?? this.style,
+        size: size ?? this.size,
+        smoothing: smoothing ?? this.smoothing,
+        react: react ?? this.react,
+        ripple: ripple ?? this.ripple,
+        glow: glow ?? this.glow,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'style': style.name,
+        'size': size,
+        'smoothing': smoothing,
+        'react': react,
+        'ripple': ripple,
+        'glow': glow,
+      };
+
+  factory CursorPrefs.fromJson(Map<String, dynamic> j) => CursorPrefs(
+        style: CursorStyle.values.where((v) => v.name == j['style']).firstOrNull ?? CursorStyle.ring,
+        size: (j['size'] as num?)?.toInt() ?? 1,
+        smoothing: (j['smoothing'] as num?)?.toInt() ?? 2,
+        react: j['react'] as bool? ?? true,
+        ripple: j['ripple'] as bool? ?? true,
+        glow: j['glow'] as bool? ?? true,
+      );
+}
+
+enum CaretStyle { line, thick, block }
+
+/// The text caret and the font of text you type (every text field).
+class TypingPrefs {
+  TypingPrefs({this.caret = CaretStyle.line, this.font = 'system', this.spell = true});
+
+  CaretStyle caret;
+  /// system, sfmono, menlo or monaco.
+  String font;
+  /// Red underline under misspelled words in notes.
+  bool spell;
+
+  static const fonts = ['system', 'sfmono', 'menlo', 'monaco'];
+
+  TypingPrefs copyWith({CaretStyle? caret, String? font, bool? spell}) =>
+      TypingPrefs(caret: caret ?? this.caret, font: font ?? this.font, spell: spell ?? this.spell);
+
+  Map<String, dynamic> toJson() => {'caret': caret.name, 'font': font, if (!spell) 'spell': false};
+
+  factory TypingPrefs.fromJson(Map<String, dynamic> j) => TypingPrefs(
+        caret: CaretStyle.values.where((v) => v.name == j['caret']).firstOrNull ?? CaretStyle.line,
+        font: fonts.contains(j['font']) ? j['font'] as String : 'system',
+        spell: j['spell'] != false,
+      );
 }

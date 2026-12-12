@@ -33,15 +33,12 @@ class _SettingsPageState extends State<SettingsPage> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
           children: [
-            const SectionTitle('Appearance'),
-            _SettingRow(
-              icon: Icons.mouse_outlined,
-              title: 'Cursor glow',
-              subtitle: '',
-              value: widget.state.settings.cursorGlow,
-              onToggle: widget.state.toggleCursorGlow,
-            ),
-            const SizedBox(height: 24),
+            const SectionTitle('Cursor'),
+            _CursorSettings(state: widget.state),
+            const SizedBox(height: 28),
+            const SectionTitle('Text'),
+            _TypingSettings(state: widget.state),
+            const SizedBox(height: 28),
             const SectionTitle('Calendars'),
             if (calendars.isNotEmpty) ...[
               GlowPanel(
@@ -186,6 +183,7 @@ class _CalendarFeedRowState extends State<_CalendarFeedRow> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         TextField(
+          cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
           controller: _nameCtrl,
           autofocus: true,
           style: const TextStyle(fontSize: 13),
@@ -198,6 +196,7 @@ class _CalendarFeedRowState extends State<_CalendarFeedRow> {
         ),
         const SizedBox(height: 8),
         TextField(
+          cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
           controller: _urlCtrl,
           style: const TextStyle(fontSize: 11),
           decoration: const InputDecoration(
@@ -256,6 +255,7 @@ class _AddCalendarForm extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
             controller: nameCtrl,
             autofocus: true,
             style: const TextStyle(fontSize: 13),
@@ -269,6 +269,7 @@ class _AddCalendarForm extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
             controller: urlCtrl,
             style: const TextStyle(fontSize: 11),
             decoration: const InputDecoration(
@@ -302,52 +303,121 @@ class _AddCalendarForm extends StatelessWidget {
   }
 }
 
-class _SettingRow extends StatelessWidget {
-  const _SettingRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.onToggle,
-  });
 
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final bool value;
-  final VoidCallback onToggle;
+class _CursorSettings extends StatelessWidget {
+  const _CursorSettings({required this.state});
+  final AppState state;
 
   @override
   Widget build(BuildContext context) {
+    final c = state.settings.cursor;
+    void set(CursorPrefs n) => state.setCursor(n);
+    final own = c.style != CursorStyle.system;
     return GlowPanel(
-      padding: const EdgeInsets.fromLTRB(18, 14, 12, 14),
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: Palette.accent),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w600)),
-                if (subtitle.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(subtitle,
-                      style:
-                          const TextStyle(fontSize: 12, color: Palette.muted)),
-                ],
-              ],
-            ),
-          ),
-          Switch(
-            value: value,
-            onChanged: (_) => onToggle(),
-            activeThumbColor: Palette.accent,
-          ),
+      padding: EdgeInsets.zero,
+      child: Column(children: _divided([
+        _row('Style', SegmentedButton<CursorStyle>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          segments: const [
+            ButtonSegment(value: CursorStyle.system, label: Text('Normal')),
+            ButtonSegment(value: CursorStyle.ring, label: Text('Ring')),
+            ButtonSegment(value: CursorStyle.dot, label: Text('Dot')),
+            ButtonSegment(value: CursorStyle.ringDot, label: Text('Ring + dot')),
+          ],
+          selected: {c.style},
+          onSelectionChanged: (v) => set(c.copyWith(style: v.first)),
+        )),
+        if (own) ...[
+          _row('Size', _pick(['Small', 'Medium', 'Large'], c.size, (i) => set(c.copyWith(size: i)))),
+          _row('Smoothing', _pick(['Off', 'Light', 'Smooth'], c.smoothing, (i) => set(c.copyWith(smoothing: i)))),
+          _switch('Reacts to buttons and text', c.react, (v) => set(c.copyWith(react: v))),
+          _switch('Ripple on click', c.ripple, (v) => set(c.copyWith(ripple: v))),
+          _switch('Glow', c.glow, (v) => set(c.copyWith(glow: v))),
         ],
-      ),
+      ])),
     );
   }
+
+  static List<Widget> _divided(List<Widget> rows) => [
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const Divider(height: 1, color: Palette.line),
+          rows[i],
+        ],
+      ];
+
+  static Widget _pick(List<String> labels, int value, void Function(int) on) => SegmentedButton<int>(
+        showSelectedIcon: false,
+        style: const ButtonStyle(visualDensity: VisualDensity.compact),
+        segments: [for (var i = 0; i < labels.length; i++) ButtonSegment(value: i, label: Text(labels[i]))],
+        selected: {value},
+        onSelectionChanged: (v) => on(v.first),
+      );
+
+  static Widget _switch(String label, bool value, void Function(bool) on) =>
+      _row(label, Switch(value: value, onChanged: on));
+
+  static Widget _row(String label, Widget control) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(children: [
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 13, color: Palette.text))),
+          control,
+        ]),
+      );
+}
+
+class _TypingSettings extends StatelessWidget {
+  const _TypingSettings({required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = state.settings.typing;
+    void set(TypingPrefs n) => state.setTyping(n);
+    return GlowPanel(
+      padding: EdgeInsets.zero,
+      child: Column(children: _CursorSettings._divided([
+        _CursorSettings._row('Caret', SegmentedButton<CaretStyle>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          segments: const [
+            ButtonSegment(value: CaretStyle.line, label: Text('Line')),
+            ButtonSegment(value: CaretStyle.thick, label: Text('Thick')),
+            ButtonSegment(value: CaretStyle.block, label: Text('Block')),
+          ],
+          selected: {t.caret},
+          onSelectionChanged: (v) => set(t.copyWith(caret: v.first)),
+        )),
+        _CursorSettings._row('Font', SegmentedButton<String>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          segments: [
+            for (final f in TypingPrefs.fonts)
+              ButtonSegment(
+                value: f,
+                label: Text(Typing.fontNames[f]!,
+                    style: TextStyle(fontFamily: f == 'system' ? null : Typing.fontNames[f])),
+              ),
+          ],
+          selected: {t.font},
+          onSelectionChanged: (v) => set(t.copyWith(font: v.first)),
+        )),
+        _CursorSettings._row('Spell check in notes', Switch(
+          value: t.spell,
+          onChanged: (v) => set(t.copyWith(spell: v)),
+        )),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          child: TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+            controller: _sample,
+            maxLines: 2,
+            minLines: 2,
+          ),
+        ),
+      ])),
+    );
+  }
+
+  static final _sample = TextEditingController();
 }

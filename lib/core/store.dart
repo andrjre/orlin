@@ -63,6 +63,7 @@ class DataStore {
   File get _localEvents => File('$root/data/events.json');
   File get _flashcards => File('$root/data/flashcards.json');
   File get _flashcardDecks => File('$root/data/flashcard_decks.json');
+  File get _cardsToWrite => File('$root/data/cards_to_write.json');
   File get _habitOrder => File('$root/data/habit_order.json');
   File get _taskOrder  => File('$root/data/task_order.json');
   File get _weight => File('$root/data/weight.json');
@@ -211,6 +212,18 @@ class DataStore {
   Future<void> saveRota(List<RotaSession> rota) =>
       _write(_rota, [for (final s in rota) s.toJson()]);
 
+  File get _rotaPrevious => File('$root/data/rota_previous.json');
+
+  /// The rota from before a built-in routine replaced it.
+  Future<List<RotaSession>?> loadPreviousRota() async {
+    if (!await _rotaPrevious.exists()) return null;
+    final list = jsonDecode(await _rotaPrevious.readAsString()) as List;
+    return [for (final j in list) RotaSession.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> savePreviousRota(List<RotaSession> rota) =>
+      _write(_rotaPrevious, [for (final s in rota) s.toJson()]);
+
   Future<List<LocalEvent>> loadLocalEvents() async {
     if (!await _localEvents.exists()) return [];
     final list = jsonDecode(await _localEvents.readAsString()) as List;
@@ -237,6 +250,14 @@ class DataStore {
 
   Future<void> saveFlashcardDecks(List<String> decks) =>
       _write(_flashcardDecks, decks);
+
+  Future<List<CardToWrite>> loadCardsToWrite() async {
+    if (!await _cardsToWrite.exists()) return [];
+    final list = jsonDecode(await _cardsToWrite.readAsString()) as List;
+    return [for (final j in list) CardToWrite.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveCardsToWrite(List<CardToWrite> l) => _write(_cardsToWrite, [for (final c in l) c.toJson()]);
 
   Future<List<WeightEntry>> loadWeight() async {
     if (!await _weight.exists()) return [];
@@ -473,4 +494,8 @@ class DataStore {
   /// The rota in use, mirrored for the web version (which can't run Dart).
   Future<void> saveRotaMirror(List<RotaSession> rota) =>
       _write(File('$root/data/cache/rota_current.json'), [for (final s in rota) s.toJson()]);
+
+  /// The built-in calisthenics routines, for the web version.
+  Future<void> saveRoutinesMirror(List<Map<String, dynamic>> routines) =>
+      _write(File('$root/data/cache/routines.json'), routines);
 }

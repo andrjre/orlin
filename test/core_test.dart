@@ -317,4 +317,29 @@ void main() {
     final fresh = applyPatchOps(<String, dynamic>{}, jsonDecode('[[["tags",["#","x"]],true]]') as List) as Map;
     expect(fresh['tags'], ['x']);
   });
+
+  test('weeklyRuns: goal changes stay in one run, a unit change splits, last week has the full goal', () {
+    // Mon 30 Nov 2026 .. Tue 8 Dec 2026. Goal 90 min until 3 Dec, then 120, from 8 Dec 180.
+    final h = Habit(name: 'Study', unit: 'min', goal: 180, history: [
+      const GoalPeriod('2026-12-03', 'min', 90),
+      const GoalPeriod('2026-12-08', 'min', 120),
+    ]);
+    h.entries['2026-12-01'] = const HabitEntry(60);
+    h.entries['2026-12-07'] = const HabitEntry(30);
+    final runs = weeklyRuns(h, DateTime.utc(2026, 11, 30), DateTime.utc(2026, 12, 8));
+    expect(runs.length, 1);
+    final w = runs.single.weeks;
+    expect(w.map((e) => e.week), [DateTime.utc(2026, 11, 30), DateTime.utc(2026, 12, 7)]);
+    expect(w[0].value, 60);
+    expect(w[0].goal, 90 * 3 + 120 * 4);
+    expect(w[1].value, 30);
+    expect(w[1].goal, 120 + 180 * 6);
+
+    final u = Habit(name: 'Read', unit: 'pages', goal: 10,
+        history: [const GoalPeriod('2026-12-03', 'min', 20)]);
+    final split = weeklyRuns(u, DateTime.utc(2026, 11, 30), DateTime.utc(2026, 12, 8));
+    expect(split.map((r) => r.unit), ['pages', 'min']);
+    expect(split.last.to, DateTime.utc(2026, 12, 2));
+  });
 }
+

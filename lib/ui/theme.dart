@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+import 'dart:io';
+
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
 import '../core/models.dart';
+import '../core/tasks.dart';
 
 /// Neutral palette: near-black with a soft slate accent and quiet glows.
 class Palette {
@@ -39,7 +43,57 @@ const calendarLocalColor = Color(0xFFD0D4D8);
 /// All habits share the accent; no per-habit colours.
 Color habitTone(Habit h) => Palette.accent;
 
+/// Caret and app font, from Settings › Typing. Every TextField takes its caret
+/// from here (cursorWidth/cursorRadius/cursorColor); the font goes through the
+/// theme to all text, and painted text reads [fontFamily]. OrlinApp rebuilds the
+/// theme when [prefs] changes, and text fields rebuild with it.
+class Typing {
+  static final prefs = ValueNotifier<TypingPrefs>(TypingPrefs());
+
+  static double get caretWidth => switch (prefs.value.caret) {
+        CaretStyle.line => 2.0,
+        CaretStyle.thick => 3.5,
+        CaretStyle.block => 9.0,
+      };
+  /// Null keeps the platform's own (rounded line on macOS).
+  static Radius? get caretRadius => prefs.value.caret == CaretStyle.block ? const Radius.circular(1.5) : null;
+  /// See-through, so the letter under the block still shows.
+  static Color? get caretColor =>
+      prefs.value.caret == CaretStyle.block ? Palette.accent.withValues(alpha: 0.55) : null;
+
+  static String? get fontFamily => switch (prefs.value.font) {
+        'sfmono' => 'SF Mono',
+        'menlo' => 'Menlo',
+        'monaco' => 'Monaco',
+        _ => null,
+      };
+
+  static const fontNames = {'system': 'System', 'sfmono': 'SF Mono', 'menlo': 'Menlo', 'monaco': 'Monaco'};
+
+  /// SF Mono ships inside macOS but isn't reachable by name; load it from its file.
+  static Future<void> loadFonts() async {
+    try {
+      final f = File('/System/Library/Fonts/SFNSMono.ttf');
+      if (!f.existsSync()) return;
+      final bytes = await f.readAsBytes();
+      await (FontLoader('SF Mono')..addFont(Future.value(ByteData.view(bytes.buffer)))).load();
+    } catch (_) {}
+  }
+}
+
 ThemeData buildTheme() {
+  final t = _baseTheme();
+  final family = Typing.fontFamily;
+  if (family == null) return t;
+  // The whole app: every text style in the theme, and through it the default
+  // text style of every page. Painted text (charts, graph) reads Typing.fontFamily.
+  return t.copyWith(
+    textTheme: t.textTheme.apply(fontFamily: family),
+    primaryTextTheme: t.primaryTextTheme.apply(fontFamily: family),
+  );
+}
+
+ThemeData _baseTheme() {
   const scheme = ColorScheme.dark(
     primary: Palette.accent,
     secondary: Palette.accent,

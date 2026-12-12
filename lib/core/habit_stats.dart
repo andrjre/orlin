@@ -113,3 +113,69 @@ double dayIntensity(Habit h, HabitEntry? e) => completionStrength(completion(h, 
 
 /// Heatmap intensity for [day], judged by the goal that applied that day.
 double dayIntensityOn(Habit h, String day) => dayIntensity(h.asOf(day), h.entries[day]);
+
+/// One week's total. [goal] is the week's share of the daily goal (the goal
+/// of each day as it was set up then, added up), null when there was none.
+class WeekTotal {
+  const WeekTotal(this.week, this.value, this.goal);
+  final DateTime week; // Monday
+  final double value;
+  final double? goal;
+}
+
+/// A stretch of days logged in one unit.
+class WeekRun {
+  const WeekRun(this.unit, this.from, this.to, this.weeks);
+  final String unit;
+  final DateTime from, to;
+  final List<WeekTotal> weeks; // every week from [from] to [to], oldest first
+}
+
+/// Weekly totals from [from] to [to], split only where the unit changed
+/// (goal changes alone stay in one run), newest run first. Weeks with nothing
+/// logged are there with value 0, so a run is an even row of weeks.
+List<WeekRun> weeklyRuns(Habit h, DateTime from, DateTime to) {
+  final runs = <WeekRun>[];
+  final start = dayOnly(from), end = dayOnly(to);
+  if (end.isBefore(start)) return runs;
+  String? unit;
+  DateTime? runFrom;
+  final weeks = <DateTime, ({double v, double g, bool hasGoal})>{};
+  void close(DateTime last) {
+    if (unit == null) return;
+    final keys = weeks.keys.toList()..sort();
+    runs.insert(0, WeekRun(unit, runFrom!, last, [
+      for (final k in keys) WeekTotal(k, weeks[k]!.v, weeks[k]!.hasGoal ? weeks[k]!.g : null),
+    ]));
+    weeks.clear();
+  }
+  // The last week runs to Sunday so its goal is the whole week's goal
+  // (later days count nothing logged yet).
+  final last = weekStart(end).add(const Duration(days: 6));
+  for (var d = start; !d.isAfter(last); d = d.add(const Duration(days: 1))) {
+    final key = ymd(d);
+    final setup = h.asOf(key);
+    if (d.isAfter(end)) {
+      final w = weekStart(d);
+      final cur = weeks[w]!;
+      final g = setup.goal;
+      weeks[w] = (v: cur.v, g: cur.g + (g ?? 0), hasGoal: cur.hasGoal || g != null);
+      continue;
+    }
+    if (setup.unit != unit) {
+      close(d.subtract(const Duration(days: 1)));
+      unit = setup.unit;
+      runFrom = d;
+    }
+    final w = weekStart(d);
+    final cur = weeks[w] ?? (v: 0.0, g: 0.0, hasGoal: false);
+    final g = setup.goal;
+    weeks[w] = (
+      v: cur.v + (h.entries[key]?.value ?? 0),
+      g: cur.g + (g ?? 0),
+      hasGoal: cur.hasGoal || g != null,
+    );
+  }
+  close(end);
+  return runs;
+}

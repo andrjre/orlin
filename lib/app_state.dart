@@ -21,14 +21,21 @@ import 'core/habit_stats.dart';
 import 'core/listing.dart';
 import 'core/liyals_files.dart';
 import 'core/models.dart';
+import 'core/keyword_graph.dart';
+import 'core/natural_sort.dart';
 import 'core/notes.dart';
 import 'core/relist.dart';
+import 'core/calisthenics.dart';
+import 'core/revision.dart';
 import 'core/rota.dart';
 import 'core/store.dart';
 import 'core/study.dart';
 import 'core/tasks.dart';
 import 'core/tracker.dart';
 import 'core/weight.dart';
+
+/// The colour a new deadline gets on the calendar (it can be changed there).
+const deadlineRed = Color(0xFFE25C5C);
 
 class AppState extends ChangeNotifier {
   AppState(this.store, this.liyals);
@@ -267,30 +274,133 @@ class AppState extends ChangeNotifier {
     await store.saveHabits(habits);
   }
 
+  // ------------------------------------------------- correcting saved sessions
+
+  /// Moves [habit]'s entry on [day] by [delta] minutes (never below 0), so the
+  /// habit follows a session that was changed, added or deleted.
+  void _shiftTimedMinutes(String habit, String day, int delta) {
+    final h = habits[habit];
+    if (h == null || delta == 0) return;
+    final old = h.entries[day];
+    final v = math.max(0, (old?.value ?? 0) + delta).toDouble();
+    if (v == 0 && (old == null || old.memo.isEmpty)) {
+      h.entries.remove(day);
+    } else {
+      h.entries[day] = HabitEntry(v, old?.memo ?? '');
+    }
+  }
+
+  Future<void> _saveSessionsAndHabits() async {
+    studySessions.sort((a, b) => b.start.compareTo(a.start));
+    await store.saveStudySessions(studySessions);
+    await store.saveHabits(habits);
+    notifyListeners();
+  }
+
+  /// Replaces [old] with a session of [minutes] starting at [start] (local time).
+  Future<void> editStudySession(StudySession old, {required DateTime start, required int minutes}) async {
+    final i = studySessions.indexOf(old);
+    if (i < 0) return;
+    _checkpoint('Edit session', {UndoPart.study, UndoPart.habits});
+    final next = StudySession(start: start.toUtc(), minutes: math.max(1, minutes), habit: old.habit, note: old.note);
+    studySessions[i] = next;
+    _shiftTimedMinutes(old.habitName, ymd(old.start.toLocal()), -old.minutes);
+    _shiftTimedMinutes(next.habitName, ymd(next.start.toLocal()), next.minutes);
+    await _saveSessionsAndHabits();
+  }
+
+  /// Logs time that wasn't timed: [minutes] of [habit] starting at [start] (local time).
+  Future<void> logStudySession(String habit, {required DateTime start, required int minutes}) async {
+    if (minutes <= 0) return;
+    _checkpoint('Add session', {UndoPart.study, UndoPart.habits});
+    final x = StudySession(start: start.toUtc(), minutes: minutes, habit: habit == 'Study' ? null : habit);
+    studySessions.add(x);
+    _shiftTimedMinutes(habit, ymd(start), minutes);
+    await _saveSessionsAndHabits();
+  }
+
+  Future<void> deleteStudySession(StudySession x) async {
+    if (!studySessions.contains(x)) return;
+    _checkpoint('Delete session', {UndoPart.study, UndoPart.habits});
+    studySessions.remove(x);
+    _shiftTimedMinutes(x.habitName, ymd(x.start.toLocal()), -x.minutes);
+    await _saveSessionsAndHabits();
+  }
+
+  /// One rule for deadlines: each is a task with its own calendar entry.
+  /// - a done task keeps no deadline (its entry goes);
+  /// - a task with a deadline gets an entry if it has none (made on the phone,
+  ///   or before this rule), and follows the entry's title and date;
+  /// - a deadline entry with no task (made before this rule) becomes a task,
+  ///   unless it is already past.
+  /// Exams (ex_) are left alone. A task linked to an event is planned for it:
+  /// that is never its deadline.
   Future<void> _syncDeadlineEventTitles() async {
     var dirty = false;
     var tasksDirty = false;
+    final linked = <String>{};
     for (final t in tasks) {
-      // Done tasks keep no deadline (cleans up ones ticked off before this rule existed).
-      if (t.done && (t.deadline != null || t.deadlineEventId != null)) {
-        final id = t.deadlineEventId ?? 'td_${t.id}';
-        final before = localEvents.length;
-        localEvents.removeWhere((e) => e.id == id);
-        if (localEvents.length != before) dirty = true;
-        t.deadline = null;
-        t.deadlineEventId = null;
-        tasksDirty = true;
+      if (t.done) {
+        if (t.deadline != null || t.deadlineEventId != null) {
+          final id = t.deadlineEventId ?? 'td_${t.id}';
+          final before = localEvents.length;
+          localEvents.removeWhere((e) => e.id == id);
+          if (localEvents.length != before) dirty = true;
+          t.deadline = null;
+          t.deadlineEventId = null;
+          tasksDirty = true;
+        }
         continue;
       }
-      if (t.deadlineEventId == null) continue;
-      final idx = localEvents.indexWhere((e) => e.id == t.deadlineEventId);
-      if (idx >= 0 && localEvents[idx].title != t.title) {
-        localEvents[idx].title = t.title;
-        dirty = true;
+      if (t.eventUid != null) linked.add(localIdOf(t.eventUid!));
+      // "Due by" a linked event (an old option): the event is when it's planned, not a deadline.
+      if (t.deadline != null && t.deadlineEventId == null && t.eventUid != null && t.deadline == t.eventStart) {
+        t.deadline = null;
+        tasksDirty = true;
       }
+      if (t.deadline == null) continue;
+      final idx = t.deadlineEventId == null ? -1 : localEvents.indexWhere((e) => e.id == t.deadlineEventId);
+      if (idx < 0) {
+        final e = LocalEvent(id: t.deadlineEventId ?? 'td_${t.id}', title: t.title, start: t.deadline!,
+            color: deadlineRed.toARGB32(), isDeadline: true);
+        localEvents.add(e);
+        t.deadlineEventId = e.id;
+        dirty = tasksDirty = true;
+      } else {
+        final e = localEvents[idx];
+        if (e.title != t.title) { e.title = t.title; dirty = true; }
+        if (e.start != t.deadline) { t.deadline = e.start; tasksDirty = true; } // moved on the calendar
+      }
+      linked.add(t.deadlineEventId!);
+    }
+    for (final e in localEvents) {
+      if (!e.isDeadline || e.id.startsWith('ex_') || linked.contains(e.id)) continue;
+      if (e.start.isBefore(today)) continue; // past ones stay on the calendar as they were
+      tasks.add(Task(id: 't${DateTime.now().microsecondsSinceEpoch}${e.id.hashCode.abs() % 1000}',
+          title: e.title, created: todayKey, deadline: e.start, deadlineEventId: e.id));
+      linked.add(e.id);
+      tasksDirty = true;
     }
     if (dirty) await store.saveLocalEvents(localEvents);
     if (tasksDirty) await store.saveTasks(tasks);
+  }
+
+  /// Changes a deadline from the calendar: its task follows. An exam's entry
+  /// only takes the colour (its date and name live with the exam).
+  Future<void> editDeadline(LocalEvent e, {required String title, required DateTime start, required int color}) async {
+    _checkpoint('Edit deadline', {UndoPart.events, UndoPart.tasks});
+    e.color = color;
+    if (!e.id.startsWith('ex_')) {
+      e.title = title;
+      e.start = start;
+      for (final t in tasks.where((t) => t.deadlineEventId == e.id)) {
+        t.title = title;
+        t.deadline = start;
+      }
+      await store.saveTasks(tasks);
+    }
+    await store.saveLocalEvents(localEvents);
+    notifyListeners();
   }
 
   /// Makes sure today's entry of every timed habit is at least the minutes
@@ -348,9 +458,34 @@ class AppState extends ChangeNotifier {
   }
 
   /// Today's rota session, or null on Sundays.
+  /// Today's rota session, or null on Sundays and rest days.
   RotaSession? get rotaToday {
     final i = rotaIndex(rotaStart, today, rota.length);
-    return i == null ? null : rota[i];
+    return i == null || isRestDay(rota[i]) ? null : rota[i];
+  }
+
+  /// Copies a built-in plan into the rota (your workouts, editable), starting
+  /// today. The workouts it replaces are kept so [restorePreviousRota] can bring them back.
+  Future<void> useRoutine(Routine r) async {
+    await store.savePreviousRota(rota);
+    settings.rotaRoutine = r.name;
+    settings.rotaStart = ymd(today);
+    settings.homeInstead = null;
+    await store.saveSettings(settings);
+    await saveRota(routineAsRota(r));
+  }
+
+  /// Back to the rota from before [useRoutine].
+  /// Swaps with the kept one, so pressing it twice changes nothing.
+  Future<void> restorePreviousRota() async {
+    final prev = await store.loadPreviousRota();
+    if (prev == null) return;
+    await store.savePreviousRota(rota);
+    settings.rotaRoutine = null;
+    settings.rotaStart = ymd(today);
+    settings.homeInstead = null;
+    await store.saveSettings(settings);
+    await saveRota(prev);
   }
 
   /// What today's workout actually is: the rota's session, or the home routine
@@ -623,6 +758,61 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// What tracked goals read (habits, workouts, cards, liyals profit, weight).
+  GoalData get goalData => GoalData(
+        habits: habits.values.toList(),
+        workoutDays: [for (final g in gym) g.date],
+        cardsByDay: {for (final e in reviewLog.entries) e.key: e.value[1]},
+        profitByDay: () {
+          final m = <String, double>{};
+          for (final r in appEntries) {
+            if (r.sold == null || r.profit == null || !r.isSold) continue;
+            final k = ymd(dayOnly(r.sold!));
+            m[k] = (m[k] ?? 0) + r.profit!;
+          }
+          return m;
+        }(),
+        weights: [for (final w in weightEntries) (w.date, w.kg)],
+      );
+
+  GoalProgress goalProgressOf(Goal g) => goalProgress(g, goalData, today);
+
+  /// "Revise today" for each exam in the next [revisionWindow] days, soonest first.
+  List<RevisionPlan> get revisionPlans {
+    final t = ymd(today);
+    final soon = exams.where((e) {
+      final d = parseYmd(e.date).difference(today).inDays;
+      return d >= 0 && d <= revisionWindow;
+    }).toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
+    if (soon.isEmpty) return const [];
+    final noteMaps = [for (final n in notes) {'id': n.id, 'title': n.title, 'folder': n.folder}];
+    final sessions = [for (final s in studySessions) if (s.note != null) s.toJson()];
+    final cards = [for (final c in ankiCards) if (c.id.startsWith('kw_')) c.toJson()];
+    final kws = [for (final k in keywords) k.toJson()];
+    final flags = [for (final f in noteFlags) f.toJson()];
+    return [
+      for (final e in soon)
+        revisionPlan(
+          exam: e.toJson(),
+          notes: noteMaps,
+          folderDecks: settings.folderDecks,
+          decks: allDecks,
+          sessions: sessions,
+          cards: cards,
+          keywords: kws,
+          flags: flags,
+          today: t,
+        ),
+    ].whereType<RevisionPlan>().toList();
+  }
+
+  /// Body weight now (latest entry), for new weight goals.
+  double? get latestKg {
+    if (weightEntries.isEmpty) return null;
+    return ([...weightEntries]..sort((a, b) => a.date.compareTo(b.date))).last.kg;
+  }
+
   // Notes & keywords
   List<Note> notes = [];
   List<Keyword> keywords = [];
@@ -682,11 +872,13 @@ class AppState extends ChangeNotifier {
       localEvents = await store.loadLocalEvents();
       rota = await store.loadRota() ?? defaultRota;
       unawaited(store.saveRotaMirror(rota));
+      unawaited(store.saveRoutinesMirror(routinesJson()));
       _habitOrder = await store.loadHabitOrder();
       _taskOrder  = await store.loadTaskOrder();
       ankiCards = await store.loadFlashcards();
       await _syncKeywordNames(notes); // after cards are loaded: it may save them
       flashcardDecks = await store.loadFlashcardDecks();
+      cardsToWrite = await store.loadCardsToWrite();
       weightEntries = await store.loadWeight();
       studySessions = await store.loadStudySessions();
       await _restoreStudyTimer();
@@ -703,8 +895,10 @@ class AppState extends ChangeNotifier {
       noteFlags = await store.loadNoteFlags();
       exams = await store.loadExams();
       appEntries = (await store.loadReselling()).map(TrackerRow.fromJson).toList();
+      await syncRelists();
       if (habits.isEmpty) await importLatest();
       await _syncDeadlineEventTitles();
+      await _syncRepeatTasks();
       await _syncCaloriesHabit();
       await _syncStudyHabit();
       await _syncWorkoutHabit(todayKey, clear: false);
@@ -734,13 +928,17 @@ class AppState extends ChangeNotifier {
   /// one step: snapshots taken within 400 ms join the same step.
   final List<_UndoStep> _undo = [];
   DateTime? _undoOpenUntil;
+  /// The page on screen (the shell's index). Each undo step remembers the page
+  /// it was made on, and Cmd+Z only undoes steps made on the page you're on.
+  int page = -1;
   bool get canUndo => _undo.isNotEmpty;
   String? get undoLabel => _undo.isEmpty ? null : _undo.last.label;
 
   void _checkpoint(String label, Set<UndoPart> parts) {
     if (_undoing || loading) return;
     final now = DateTime.now();
-    final open = _undoOpenUntil != null && now.isBefore(_undoOpenUntil!) && _undo.isNotEmpty;
+    final open = _undoOpenUntil != null && now.isBefore(_undoOpenUntil!) && _undo.isNotEmpty
+        && _undo.last.page == page;
     _undoOpenUntil = now.add(const Duration(milliseconds: 400));
     if (open) {
       final step = _undo.last;
@@ -749,16 +947,33 @@ class AppState extends ChangeNotifier {
       }
       return;
     }
-    _undo.add(_UndoStep(label, {for (final part in parts) part: _dump(part)}));
+    _undo.add(_UndoStep(label, page, {for (final part in parts) part: _dump(part)}));
     if (_undo.length > 40) _undo.removeAt(0);
   }
 
   bool _undoing = false;
 
-  /// Reverts the last action. Returns its label, or null if there was nothing to undo.
-  Future<String?> undo() async {
-    if (_undo.isEmpty) return null;
-    final step = _undo.removeLast();
+  /// The step Cmd+Z on [page] would undo: the newest one made on that page,
+  /// unless a newer step from another page changed the same data (undoing it
+  /// would then wipe that later change too).
+  int _undoIndexFor(int page) {
+    for (var i = _undo.length - 1; i >= 0; i--) {
+      if (_undo[i].page != page) continue;
+      final parts = _undo[i].data.keys.toSet();
+      for (var j = i + 1; j < _undo.length; j++) {
+        if (_undo[j].data.keys.any(parts.contains)) return -1;
+      }
+      return i;
+    }
+    return -1;
+  }
+
+  /// Reverts the last action made on [page] (default: the page on screen).
+  /// Returns its label, or null if there was nothing to undo there.
+  Future<String?> undo({int? page}) async {
+    final i = _undoIndexFor(page ?? this.page);
+    if (i < 0) return null;
+    final step = _undo.removeAt(i);
     _undoOpenUntil = null;
     _undoing = true;
     try {
@@ -768,6 +983,8 @@ class AppState extends ChangeNotifier {
     } finally {
       _undoing = false;
     }
+    if (step.data.containsKey(UndoPart.tasks)) await syncRelists();
+    if (step.data.containsKey(UndoPart.events)) await _syncRepeatTasks();
     notifyListeners();
     return step.label;
   }
@@ -789,6 +1006,7 @@ class AppState extends ChangeNotifier {
         // old folders (note text has the editor's own undo).
         UndoPart.notes => {for (final n in notes) n.id: n.toFileContent()},
         UndoPart.keywords => [for (final k in keywords) k.toJson()],
+        UndoPart.study => [for (final x in studySessions) x.toJson()],
       });
 
   Future<void> _restore(UndoPart part, String json) async {
@@ -857,6 +1075,9 @@ class AppState extends ChangeNotifier {
       case UndoPart.keywords:
         keywords = [for (final r in rows()) Keyword.fromJson(r)];
         await store.saveKeywords(keywords);
+      case UndoPart.study:
+        studySessions = [for (final r in rows()) StudySession.fromJson(r)];
+        await store.saveStudySessions(studySessions);
       case UndoPart.flags:
         noteFlags = [for (final r in rows()) PlacedFlag.fromJson(r)];
         lastFlagChange = DateTime.now();
@@ -878,11 +1099,13 @@ class AppState extends ChangeNotifier {
       localEvents = await store.loadLocalEvents();
       rota = await store.loadRota() ?? defaultRota;
       unawaited(store.saveRotaMirror(rota));
+      unawaited(store.saveRoutinesMirror(routinesJson()));
       _habitOrder = await store.loadHabitOrder();
       _taskOrder  = await store.loadTaskOrder();
       ankiCards = await store.loadFlashcards();
       await _syncKeywordNames(notes); // after cards are loaded: it may save them
       flashcardDecks = await store.loadFlashcardDecks();
+      cardsToWrite = await store.loadCardsToWrite();
       weightEntries = await store.loadWeight();
       studySessions = await store.loadStudySessions();
       paychecks = await store.loadPaychecks();
@@ -1121,10 +1344,16 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
-  Future<void> toggleCursorGlow() async {
-    settings.cursorGlow = !settings.cursorGlow;
-    await store.saveSettings(settings);
+  Future<void> setTyping(TypingPrefs t) async {
+    settings.typing = t;
     notifyListeners();
+    await store.saveSettings(settings);
+  }
+
+  Future<void> setCursor(CursorPrefs c) async {
+    settings.cursor = c;
+    notifyListeners();
+    await store.saveSettings(settings);
   }
 
   Future<void> archive(Habit h) async {
@@ -1164,7 +1393,10 @@ class AppState extends ChangeNotifier {
 
   List<Task> get todayTasks {
     // Relists are kept out of the task list, Focus and event linking.
-    final base = tasks.where((t) => !t.isRelist && t.visibleOn(todayKey)).toList();
+    // Tasks planned for an event on a later day wait for that day (see plannedTasks).
+    // Tasks with a deadline live on the Deadlines tab, not here.
+    final base = tasks.where((t) =>
+        !t.isRelist && t.visibleOn(todayKey) && !_plannedLater(t) && (t.done || t.deadline == null)).toList();
     final undone = base.where((t) => !t.done).toList();
     final done   = base.where((t) =>  t.done).toList();
     // Newest first: ids carry the creation time in microseconds.
@@ -1228,24 +1460,48 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> addTask(String title) async {
-    _checkpoint('Add task', {UndoPart.tasks});
+  /// Adds a task; with [deadline] it also goes on the calendar.
+  Future<void> addTask(String title, {DateTime? deadline}) async {
+    _checkpoint('Add task', {UndoPart.tasks, UndoPart.events});
     final t = title.trim();
     if (t.isEmpty) return;
-    tasks.add(Task(id: 't${DateTime.now().microsecondsSinceEpoch}', title: t, created: todayKey));
+    final task = Task(id: 't${DateTime.now().microsecondsSinceEpoch}', title: t, created: todayKey);
+    tasks.add(task);
+    if (deadline != null) {
+      final e = LocalEvent(id: 'td_${task.id}', title: t, start: deadline,
+          color: deadlineRed.toARGB32(), isDeadline: true);
+      localEvents.add(e);
+      task.deadline = deadline;
+      task.deadlineEventId = e.id;
+      await store.saveLocalEvents(localEvents);
+    }
     await store.saveTasks(tasks);
     notifyListeners();
   }
+
+  /// The day (yyyy-mm-dd, local) of the event [t] is planned for, or null.
+  String? plannedDay(Task t) => t.eventUid == null || t.eventStart == null ? null : ymd(t.eventStart!.toLocal());
+
+  bool _plannedLater(Task t) {
+    final d = plannedDay(t);
+    return !t.done && d != null && d.compareTo(todayKey) > 0;
+  }
+
+  /// Open tasks planned for events from today on, by when the event starts.
+  List<Task> get plannedTasks {
+    final out = [for (final t in tasks) if (!t.done && !t.isRelist && (plannedDay(t) ?? '').compareTo(todayKey) >= 0) t];
+    return out..sort((a, b) => a.eventStart!.compareTo(b.eventStart!));
+  }
+
+  /// Open tasks with a deadline, soonest first.
+  List<Task> get deadlineTasks => [for (final t in tasks) if (!t.done && t.deadline != null && !t.isRelist) t]
+    ..sort((a, b) => a.deadline!.compareTo(b.deadline!));
 
   // ------------------------------------------------- tasks <-> calendar events
 
   /// Links [t] to calendar event [e] (null unlinks).
   Future<void> linkTaskToEvent(Task t, CalendarEvent? e) async {
     _checkpoint('Link task', {UndoPart.tasks});
-    // "Due by" the old event: its deadline was that event, so it goes too.
-    if (t.deadline != null && t.deadlineEventId == null && t.eventStart != null && t.deadline == t.eventStart) {
-      t.deadline = e?.start;
-    }
     t.eventUid = e?.uid;
     t.eventTitle = e?.title;
     t.eventStart = e?.start;
@@ -1253,15 +1509,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Adds a task for event [e]. With [dueByEvent] the task's deadline is the
-  /// event's start (no separate deadline event, the event itself is the date).
-  Future<Task?> addTaskForEvent(CalendarEvent e, String title, {bool dueByEvent = false}) async {
+  /// Adds a task planned for event [e] (done during it, e.g. at the library).
+  Future<Task?> addTaskForEvent(CalendarEvent e, String title) async {
     _checkpoint('Add task', {UndoPart.tasks, UndoPart.events});
     final tt = title.trim();
     if (tt.isEmpty) return null;
     final t = Task(id: 't${DateTime.now().microsecondsSinceEpoch}', title: tt, created: todayKey,
-        eventUid: e.uid, eventTitle: e.title, eventStart: e.start,
-        deadline: dueByEvent ? e.start : null);
+        eventUid: e.uid, eventTitle: e.title, eventStart: e.start);
     tasks.add(t);
     await store.saveTasks(tasks);
     notifyListeners();
@@ -1294,21 +1548,10 @@ class AppState extends ChangeNotifier {
       if (t.eventTitle != e.title || t.eventStart != e.start) {
         t.eventTitle = e.title;
         t.eventStart = e.start;
-        if (t.deadline != null && t.deadlineEventId == null) t.deadline = e.start;
         changed = true;
       }
     }
     if (changed) await store.saveTasks(tasks);
-  }
-
-  /// A deadline made in the calendar also becomes a task, tied to that event.
-  Future<void> addDeadlineWithTask(LocalEvent deadlineEvent) async {
-    _checkpoint('New deadline', {UndoPart.tasks, UndoPart.events});
-    await createLocalEvent(deadlineEvent);
-    tasks.add(Task(id: 't${DateTime.now().microsecondsSinceEpoch}', title: deadlineEvent.title,
-        created: todayKey, deadline: deadlineEvent.start, deadlineEventId: deadlineEvent.id));
-    await store.saveTasks(tasks);
-    notifyListeners();
   }
 
   Future<void> toggleTask(Task t) async {
@@ -1321,7 +1564,40 @@ class AppState extends ChangeNotifier {
       t.deadline = null;
     }
     await store.saveTasks(tasks);
+    if (t.isRelist) await syncRelists();
     notifyListeners();
+  }
+
+  /// Marks each item's spreadsheet row with the relists ticked off (here or on
+  /// the phone), and clears the mark when a relist is unticked.
+  Future<void> syncRelists() async {
+    var changed = false;
+    for (final t in tasks) {
+      final r = RelistTitle.parse(t.title);
+      if (r == null) continue;
+      for (var i = 0; i < appEntries.length; i++) {
+        final row = appEntries[i];
+        if (row.name != r.name) continue;
+        final has = row.relisted[r.stage];
+        if (t.done && has == null) {
+          appEntries[i] = row.copyWith()..relisted[r.stage] = t.doneOn!;
+          changed = true;
+        } else if (!t.done && has != null) {
+          appEntries[i] = row.copyWith()..relisted.remove(r.stage);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) return;
+    await store.saveReselling(appEntries.map((r) => r.toJson()).toList());
+    notifyListeners();
+  }
+
+  /// Relist reminders ticked off in the last [days] days, newest first.
+  List<Task> relistsDone({int days = 14}) {
+    final from = ymd(today.subtract(Duration(days: days)));
+    return [for (final t in tasks) if (t.isRelist && t.done && t.doneOn!.compareTo(from) >= 0) t]
+      ..sort((a, b) => b.doneOn!.compareTo(a.doneOn!));
   }
 
   Future<void> deleteTask(Task t) async {
@@ -1389,11 +1665,12 @@ class AppState extends ChangeNotifier {
       t.deadline = null;
     } else {
       t.deadline = deadline;
+      final had = localEvents.where((e) => e.id == t.deadlineEventId).firstOrNull;
       final event = LocalEvent(
         id: t.deadlineEventId ?? 'td_${t.id}',
         title: t.title,
         start: deadline,
-        color: const Color(0xFFE25C5C).toARGB32(),
+        color: had?.color ?? deadlineRed.toARGB32(), // keeps a colour picked on the calendar
         isDeadline: true,
       );
       if (t.deadlineEventId == null) {
@@ -1583,6 +1860,16 @@ class AppState extends ChangeNotifier {
 
   /// Opens a macOS file picker, copies the chosen image into data/pictures/,
   /// and saves the path on the row.
+  /// The row's picture on disk, or null. A path from before the project moved
+  /// (~/Documents/orlin) is found again by file name in data/pictures.
+  String? picturePathFor(TrackerRow row) {
+    final path = row.picturePath;
+    if (path == null || path.isEmpty) return null;
+    if (File(path).existsSync()) return path;
+    final here = File('${store.root}/data/pictures/${path.split('/').last}');
+    return here.existsSync() ? here.path : null;
+  }
+
   Future<void> pickPictureForEntry(TrackerRow row) async {
     try {
       final result = await Process.run('osascript', [
@@ -1661,6 +1948,8 @@ class AppState extends ChangeNotifier {
           final m = await tf.lastModified();
           if (_tasksMtime != null && m.isAfter(_tasksMtime!) && store.written[tf.path] != m) {
             tasks = await store.loadTasks();
+            await syncRelists(); // relists ticked on the phone
+            await _syncDeadlineEventTitles(); // deadlines set on the phone
             changed = true;
           }
           _tasksMtime = m;
@@ -1676,6 +1965,9 @@ class AppState extends ChangeNotifier {
         }
         if (await _reloadChangedNotes()) changed = true;
         if (await _reloadOtherFiles()) changed = true;
+        // Repeating events' tasks: new days come into the week ahead, and a day
+        // skipped on the phone loses its tasks.
+        if (await _syncRepeatTasks()) changed = true;
         if (changed) notifyListeners();
       } catch (_) {}
     });
@@ -1717,6 +2009,10 @@ class AppState extends ChangeNotifier {
         if (await target.exists()) data = jsonDecode(await target.readAsString());
         data = applyPatchOps(data, p['ops'] as List);
         final tmp = File('${target.path}.inbox.tmp');
+        // Settings go into memory first: otherwise a save from here before the
+        // watcher reloaded them wrote the old copy back over the phone's change
+        // (an archived habit came back).
+        if (rel == 'settings.json' && data is Map<String, dynamic>) settings = Settings.fromJson(data);
         await tmp.writeAsString(const JsonEncoder.withIndent(' ').convert(data));
         await tmp.rename(target.path);
         seen.add(name);
@@ -1782,12 +2078,17 @@ class AppState extends ChangeNotifier {
       'note_flags.json': () async => noteFlags = await store.loadNoteFlags(),
       'keywords.json': () async => keywords = await store.loadKeywords(),
       'goals.json': () async => goals = await store.loadGoals(),
+      'rota.json': () async {
+        rota = await store.loadRota() ?? defaultRota;
+        unawaited(store.saveRotaMirror(rota));
+      },
       'habit_order.json': () async => _habitOrder = await store.loadHabitOrder(),
       'reselling.json': () async =>
           appEntries = (await store.loadReselling()).map(TrackerRow.fromJson).toList(),
       'exams.json': () async => exams = await store.loadExams(),
       'custom_foods.json': () async => customFoods = await store.loadCustomFoods(),
       'flashcard_decks.json': () async => flashcardDecks = await store.loadFlashcardDecks(),
+      'cards_to_write.json': () async => cardsToWrite = await store.loadCardsToWrite(),
       'flashcards.json': () async {
         final fresh = await store.loadFlashcards();
         final byId = {for (final c in ankiCards) c.id: c};
@@ -1875,6 +2176,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _pullFromPi() async {
+    // Tests run on a throwaway folder: never mix the real Pi's tasks into it.
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
     try {
       final client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 5);
@@ -1928,14 +2231,14 @@ class AppState extends ChangeNotifier {
 
   // ---------------------------------------------------------------- notes
 
-  Future<Note> createNote() async {
+  Future<Note> createNote({String folder = ''}) async {
     // Millisecond ids, made unique: two notes in the same millisecond got one id.
     var ms = DateTime.now().millisecondsSinceEpoch;
     while (notes.any((n) => n.id == '$ms')) {
       ms++;
     }
     final id = '$ms';
-    final n = Note(id: id, title: '');
+    final n = Note(id: id, title: '')..folder = folder;
     notes.insert(0, n);
     await store.saveNote(n);
     notifyListeners();
@@ -2085,10 +2388,35 @@ class AppState extends ChangeNotifier {
   }
 
   /// Every deck name in use: created decks plus decks cards point at.
-  List<String> get allDecks => ({
-        ...flashcardDecks,
-        ...ankiCards.map((c) => c.deck).where((d) => d.isNotEmpty),
-      }.toList()..sort());
+  /// Every deck, in the order arranged in Cards (new decks at the end).
+  List<String> get allDecks {
+    final all = {...flashcardDecks, ...ankiCards.map((c) => c.deck).where((d) => d.isNotEmpty)};
+    final o = settings.deckOrder;
+    return [
+      for (final d in o.toSet()) if (all.contains(d)) d,
+      ...(all.where((d) => !o.contains(d)).toList()..sort()),
+    ];
+  }
+
+  /// Puts [deck] just above (or below, when [after]) [target].
+  Future<void> placeDeck(String deck, String target, {required bool after}) async {
+    if (deck == target) return;
+    final list = allDecks..remove(deck);
+    final at = list.indexOf(target);
+    if (at < 0) return;
+    list.insert(after ? at + 1 : at, deck);
+    settings.deckOrder = list;
+    notifyListeners(); // move at once; the save follows
+    await store.saveSettings(settings);
+  }
+
+  /// Moves [deck] one place up (-1) or down (1).
+  Future<void> moveDeckBy(String deck, int delta) async {
+    final list = allDecks;
+    final i = list.indexOf(deck), j = i + delta;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    await placeDeck(deck, list[j], after: delta > 0);
+  }
 
   /// Deck a new card from a note in [folder] should start in: the folder's
   /// link if that deck exists, else a deck named like the folder or one of
@@ -2158,6 +2486,50 @@ class AppState extends ChangeNotifier {
     await _renameFolderPath(from, newPath);
   }
 
+  /// Orders folder paths with the same parent: as arranged by dragging, then
+  /// the rest by name.
+  int compareFolders(String a, String b) {
+    final o = settings.folderOrder;
+    final ia = o.indexOf(a), ib = o.indexOf(b);
+    if (ia >= 0 && ib >= 0) return ia.compareTo(ib);
+    if (ia >= 0) return -1;
+    if (ib >= 0) return 1;
+    return naturalCompare(a, b);
+  }
+
+  /// Puts folder [from] just above (or below, when [after]) folder [target],
+  /// moving it into [target]'s parent first if needed.
+  Future<void> placeFolder(String from, String target, {required bool after}) async {
+    if (from == target || target.startsWith('$from/')) return;
+    String parentOf(String p) => p.contains('/') ? p.substring(0, p.lastIndexOf('/')) : '';
+    final parent = parentOf(target);
+    var path = from;
+    if (parentOf(from) != parent) {
+      final name = from.split('/').last;
+      path = parent.isEmpty ? name : '$parent/$name';
+      if (allFolderPaths.contains(path)) return; // a folder with that name is already there
+      await _renameFolderPath(from, path);
+    }
+    final siblings = allFolderPaths.where((f) => f != path && parentOf(f) == parent).toList()
+      ..sort(compareFolders);
+    final at = siblings.indexOf(target);
+    siblings.insert(after ? at + 1 : at, path);
+    settings.folderOrder
+      ..removeWhere((f) => siblings.contains(f) || !allFolderPaths.contains(f))
+      ..addAll(siblings);
+    notifyListeners(); // move at once; the save follows
+    await store.saveSettings(settings);
+  }
+
+  /// Moves folder [path] one place up (-1) or down (1) among its siblings.
+  Future<void> moveFolderBy(String path, int delta) async {
+    String parentOf(String p) => p.contains('/') ? p.substring(0, p.lastIndexOf('/')) : '';
+    final sibs = allFolderPaths.where((f) => parentOf(f) == parentOf(path)).toList()..sort(compareFolders);
+    final i = sibs.indexOf(path), j = i + delta;
+    if (i < 0 || j < 0 || j >= sibs.length) return;
+    await placeFolder(path, sibs[j], after: delta > 0);
+  }
+
   /// All folder paths in use (explicit folders and folders holding notes).
   Set<String> get allFolderPaths {
     final out = <String>{...settings.extraFolders};
@@ -2202,6 +2574,16 @@ class AppState extends ChangeNotifier {
     settings.extraFolders
       ..clear()
       ..addAll(updated);
+
+    // So does its place in the order.
+    for (var i = 0; i < settings.folderOrder.length; i++) {
+      final f = settings.folderOrder[i];
+      if (f == from) {
+        settings.folderOrder[i] = newPath;
+      } else if (f.startsWith('$from/')) {
+        settings.folderOrder[i] = '$newPath/${f.substring(from.length + 1)}';
+      }
+    }
 
     // Deck links follow the folder.
     final links = Map<String, String>.of(settings.folderDecks);
@@ -2255,9 +2637,12 @@ class AppState extends ChangeNotifier {
   DateTime? lastFlagChange;
   /// The last undo step is a Notes-page action (flags, deleting a note or folder),
   /// which the note editor's Cmd+Z should undo before its own text.
-  bool get undoIsFlag => _undo.isNotEmpty &&
-      const {'Add flag', 'Move flag', 'Edit flag', 'Remove flag', 'Delete note', 'Delete folder'}
-          .contains(_undo.last.label);
+  bool get undoIsFlag {
+    final i = _undoIndexFor(page);
+    return i >= 0 &&
+        const {'Add flag', 'Move flag', 'Edit flag', 'Remove flag', 'Delete note', 'Delete folder'}
+            .contains(_undo[i].label);
+  }
 
   Future<PlacedFlag> addNoteFlag(String noteId, double x, double y,
       {FlagType type = FlagType.general, String comment = '', int? line, double dy = 0, String anchor = ''}) async {
@@ -2386,6 +2771,69 @@ class AppState extends ChangeNotifier {
     await store.saveKeywords(keywords);
     notifyListeners();
     return k;
+  }
+
+  /// The folder (subject) of the note keyword [k] was made in: where it links.
+  String keywordHome(Keyword k) => notes.where((n) => n.id == k.noteId).firstOrNull?.folder ?? '';
+
+  /// Keywords that link in a note in [folder].
+  List<Keyword> keywordsLinkingIn(String folder) =>
+      [for (final k in keywords) if (keywordLinksIn(global: k.global, home: keywordHome(k), folder: folder)) k];
+
+  /// Lets [k] link in every note (true) or only in its own subject (false).
+  Future<void> setKeywordGlobal(Keyword k, bool on) async {
+    _checkpoint(on ? 'Link keyword everywhere' : 'Link keyword in its subject', {UndoPart.keywords});
+    k.global = on;
+    await store.saveKeywords(keywords);
+    notifyListeners();
+  }
+
+  /// Makes [phrase] stand for keyword [k] wherever it's written. If [phrase]
+  /// is a keyword of its own ("PCB" into "process control block"), that keyword
+  /// is folded in: it goes, its other phrases come along, and its definition is
+  /// kept only when [k] has none.
+  Future<void> addKeywordAlias(Keyword k, String phrase) async {
+    String norm(String w) => w.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final p = phrase.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (p.isEmpty || norm(p) == norm(k.word)) return;
+    final merged = [for (final o in keywords) if (o.id != k.id && norm(o.word) == norm(p)) o];
+    if (merged.isEmpty && k.aliases.any((a) => norm(a) == norm(p))) return;
+    _checkpoint('Add to keyword', {UndoPart.keywords, if (merged.isNotEmpty) UndoPart.cards});
+    final extra = [p, for (final o in merged) ...o.aliases];
+    // A phrase stands for one keyword only.
+    for (final o in keywords) {
+      o.aliases.removeWhere((a) => extra.any((e) => norm(e) == norm(a)));
+    }
+    for (final e in extra) {
+      if (norm(e) != norm(k.word) && !k.aliases.any((a) => norm(a) == norm(e))) k.aliases.add(e);
+    }
+    String? def;
+    for (final o in merged) {
+      keywords.removeWhere((x) => x.id == o.id);
+      ankiCards.removeWhere((c) => c.id == 'kw_${o.id}');
+      if (!k.isFlashcard && def == null && o.isFlashcard) def = o.definition;
+    }
+    if (def != null) {
+      await setDefinition(k, def); // saves keywords and cards
+    } else {
+      await store.saveKeywords(keywords);
+      if (merged.isNotEmpty) await store.saveFlashcards(ankiCards);
+    }
+    notifyListeners();
+  }
+
+  /// The keyword [word] is a phrase of, if any.
+  Keyword? keywordWithAlias(String word) {
+    final w = word.trim().toLowerCase();
+    return keywords.where((k) => k.aliases.any((a) => a.toLowerCase() == w)).firstOrNull;
+  }
+
+  Future<void> removeKeywordAlias(Keyword k, String phrase) async {
+    if (!k.aliases.contains(phrase)) return;
+    _checkpoint('Remove from keyword', {UndoPart.keywords});
+    k.aliases.remove(phrase);
+    await store.saveKeywords(keywords);
+    notifyListeners();
   }
 
   Future<void> setDefinition(Keyword k, String definition, {String? deck, String? front}) async {
@@ -2548,11 +2996,14 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> updateFlashcard(Flashcard card, String front, String back, List<String> tags, {String? deck}) async {
+  Future<void> updateFlashcard(Flashcard card, String front, String back, List<String> tags,
+      {String? deck, String? paper, String? example}) async {
     card.front = front;
     card.back = back;
     card.tags = tags;
     if (deck != null) card.deck = deck;
+    if (paper != null) card.paper = paper;
+    if (example != null) card.example = example;
     // A keyword card edited in Cards keeps its keyword in step; the word in
     // the note is never changed.
     if (card.id.startsWith('kw_')) {
@@ -2607,13 +3058,90 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> addFlashcard(String front, String back, List<String> tags, {String deck = ''}) async {
-    final rng = math.Random();
-    final id = '${DateTime.now().millisecondsSinceEpoch.toRadixString(16)}'
-        '${rng.nextInt(0xfffff).toRadixString(16).padLeft(5, '0')}';
-    ankiCards.add(Flashcard(id: id, front: front, back: back, tags: tags, source: 'manual', deck: deck));
+  Future<void> addFlashcard(String front, String back, List<String> tags,
+      {String deck = '', String paper = '', String example = ''}) async {
+    ankiCards.add(Flashcard(id: _newCardId(), front: front, back: back, tags: tags, source: 'manual', deck: deck,
+        paper: paper, example: example));
     await store.saveFlashcards(ankiCards);
     notifyListeners();
+  }
+
+  String _newCardId() {
+    final rng = math.Random();
+    return '${DateTime.now().millisecondsSinceEpoch.toRadixString(16)}'
+        '${rng.nextInt(0xfffff).toRadixString(16).padLeft(5, '0')}';
+  }
+
+  // ── concept cards: fields (tags), papers, questions still to answer ──
+
+  /// Questions saved while reading, answer not written yet (never studied).
+  List<CardToWrite> cardsToWrite = [];
+
+  /// Every tag used on a card or a question to write, by how often, most first.
+  /// Fields: card tags you chose. Tags with a colon (note:…, imported Anki tags) are
+  /// the app's own bookkeeping, not fields.
+  static bool isField(String t) => !t.contains(':');
+
+  /// Fields used by cards (or questions to write) in [deck].
+  List<String> cardTagsIn(String deck) {
+    final used = {
+      for (final c in ankiCards) if (c.deck == deck) ...c.tags,
+      for (final c in cardsToWrite) if (c.deck == deck) ...c.tags,
+    };
+    return cardTags.where(used.contains).toList();
+  }
+
+  List<String> get cardTags {
+    final n = <String, int>{};
+    for (final t in [for (final c in ankiCards) ...c.tags, for (final c in cardsToWrite) ...c.tags]
+        .where(isField)) {
+      n[t] = (n[t] ?? 0) + 1;
+    }
+    return n.keys.toList()..sort((a, b) => n[b]!.compareTo(n[a]!) != 0 ? n[b]!.compareTo(n[a]!) : a.compareTo(b));
+  }
+
+  /// Papers cards came from, newest first.
+  List<String> get cardPapers {
+    final last = <String, DateTime>{};
+    for (final (p, d) in [for (final c in ankiCards) (c.paper, c.created), for (final c in cardsToWrite) (c.paper, c.created)]) {
+      if (p.isEmpty) continue;
+      if (last[p] == null || d.isAfter(last[p]!)) last[p] = d;
+    }
+    return last.keys.toList()..sort((a, b) => last[b]!.compareTo(last[a]!));
+  }
+
+  /// Cards and questions to write from [paper] (case and spaces ignored).
+  int cardsFromPaper(String paper, {String? exceptId}) {
+    final k = paper.trim().toLowerCase();
+    if (k.isEmpty) return 0;
+    return ankiCards.where((c) => c.id != exceptId && c.paper.trim().toLowerCase() == k).length +
+        cardsToWrite.where((c) => c.id != exceptId && c.paper.trim().toLowerCase() == k).length;
+  }
+
+  Future<void> saveCardToWrite({String? id, required String front, String deck = '', List<String> tags = const [],
+      String paper = ''}) async {
+    final c = id == null ? null : cardsToWrite.where((x) => x.id == id).firstOrNull;
+    if (c == null) {
+      cardsToWrite.add(CardToWrite(id: _newCardId(), front: front, deck: deck, tags: tags, paper: paper));
+    } else {
+      c..front = front..deck = deck..tags = tags..paper = paper;
+    }
+    await store.saveCardsToWrite(cardsToWrite);
+    if (deck.isNotEmpty) await createDeck(deck);
+    notifyListeners();
+  }
+
+  Future<void> deleteCardToWrite(String id) async {
+    cardsToWrite.removeWhere((c) => c.id == id);
+    await store.saveCardsToWrite(cardsToWrite);
+    notifyListeners();
+  }
+
+  /// The answer is written: the question becomes a card.
+  Future<void> answerCardToWrite(String id, {required String front, required String back, String example = '',
+      String deck = '', List<String> tags = const [], String paper = ''}) async {
+    await addFlashcard(front, back, tags, deck: deck, paper: paper, example: example);
+    await deleteCardToWrite(id);
   }
 
   Future<void> deleteFlashcard(Flashcard card) async {
@@ -2626,6 +3154,10 @@ class AppState extends ChangeNotifier {
   Future<void> createDeck(String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || flashcardDecks.contains(trimmed)) return;
+    // A new deck goes at the end. A card may already use the name (saved before
+    // the deck), so it is left out first: listed twice broke the deck menus.
+    settings.deckOrder = [...allDecks.where((d) => d != trimmed), trimmed];
+    await store.saveSettings(settings);
     flashcardDecks = ([...flashcardDecks, trimmed]..sort());
     await store.saveFlashcardDecks(flashcardDecks);
     notifyListeners();
@@ -2639,6 +3171,7 @@ class AppState extends ChangeNotifier {
       k.deck = '';
     }
     settings.folderDecks.removeWhere((_, d) => d == name);
+    settings.deckOrder.remove(name);
     await store.saveKeywords(keywords);
     await store.saveSettings(settings);
     flashcardDecks.remove(name);
@@ -2658,6 +3191,7 @@ class AppState extends ChangeNotifier {
       k.deck = trimmed;
     }
     settings.folderDecks.updateAll((_, d) => d == oldName ? trimmed : d);
+    settings.deckOrder = [for (final d in settings.deckOrder) d == oldName ? trimmed : d];
     await store.saveKeywords(keywords);
     await store.saveSettings(settings);
     final idx = flashcardDecks.indexOf(oldName);
@@ -2696,18 +3230,85 @@ class AppState extends ChangeNotifier {
     }
     await store.saveLocalEvents(localEvents);
     await _refreshTaskEventSnapshots();
+    await _syncRepeatTasks();
     notifyListeners();
+  }
+
+  /// Repeating events' tasks are made on the day (a daily event would otherwise
+  /// fill Planned with copies); the calendar shows them on later occurrences.
+  static const repeatTaskDays = 1;
+
+  /// Makes [title] a task for every occurrence of repeating event [e] (or stops it).
+  Future<void> setRepeatTask(LocalEvent e, String title, bool on) async {
+    _checkpoint(on ? 'Repeat task' : 'Stop repeating task', {UndoPart.events, UndoPart.tasks});
+    e.repeatTasks.remove(title);
+    if (on) {
+      e.repeatTasks.add(title);
+    } else {
+      // Unticked copies on later days go; today's stays.
+      tasks.removeWhere((t) => !t.done && t.title == title && (t.eventUid ?? '').startsWith('${e.id}@') &&
+          t.eventUid!.substring(e.id.length + 1).compareTo(todayKey) > 0);
+      await store.saveTasks(tasks);
+    }
+    await store.saveLocalEvents(localEvents);
+    await _syncRepeatTasks();
+    notifyListeners();
+  }
+
+  /// Each repeating event with repeat tasks gets them for its occurrence today
+  /// ([repeatTaskDays]); a skipped day, a day already gone by, or a
+  /// title no longer repeated loses its unticked ones. True if anything changed.
+  Future<bool> _syncRepeatTasks() async {
+    var changed = false;
+    final byId = {for (final e in localEvents) e.id: e};
+    // Remove the ones that no longer belong.
+    tasks.removeWhere((t) {
+      final uid = t.eventUid;
+      if (t.done || uid == null || !uid.contains('@')) return false;
+      final at = uid.indexOf('@');
+      final e = byId[uid.substring(0, at)];
+      final day = uid.substring(at + 1);
+      if (e == null || !e.repeatTasks.contains(t.title)) return false;
+      final gone = e.skipDates.contains(day) || day.compareTo(todayKey) < 0;
+      if (gone) changed = true;
+      return gone;
+    });
+    var n = 0;
+    for (final e in localEvents) {
+      if (!e.repeats || e.repeatTasks.isEmpty) continue;
+      final s0 = e.start.toLocal();
+      for (var i = 0; i < repeatTaskDays; i++) {
+        final d = today.add(Duration(days: i));
+        if (!e.occursOn(d)) continue;
+        final uid = '${e.id}@${ymd(d)}';
+        for (final title in e.repeatTasks) {
+          if (tasks.any((t) => t.eventUid == uid && t.title == title)) continue;
+          tasks.add(Task(
+            id: 't${DateTime.now().microsecondsSinceEpoch}${n++}',
+            title: title,
+            created: todayKey,
+            eventUid: uid,
+            eventTitle: e.title,
+            eventStart: DateTime(d.year, d.month, d.day, s0.hour, s0.minute),
+          ));
+          changed = true;
+        }
+      }
+    }
+    if (changed) await store.saveTasks(tasks);
+    return changed;
   }
 
   /// Drop one occurrence of a repeating event (uid "<id>@<yyyy-mm-dd>").
   Future<void> skipOccurrence(String uid) async {
-    _checkpoint('Skip event', {UndoPart.events});
+    _checkpoint('Skip event', {UndoPart.events, UndoPart.tasks});
     final at = uid.indexOf('@');
     if (at < 0) return;
     final e = localEvents.where((x) => x.id == uid.substring(0, at)).firstOrNull;
     if (e == null) return;
     e.skipDates.add(uid.substring(at + 1));
     await store.saveLocalEvents(localEvents);
+    await _syncRepeatTasks(); // that day's repeat tasks go with it
     notifyListeners();
   }
 
@@ -2725,10 +3326,10 @@ class AppState extends ChangeNotifier {
     _checkpoint('Delete event', {UndoPart.events, UndoPart.tasks});
     localEvents.removeWhere((e) => e.id == id);
     await store.saveLocalEvents(localEvents);
-    // Tasks keep their date but lose the link to the deleted event.
+    // A task whose deadline entry is deleted no longer has a deadline (the task stays).
     var changed = false;
     for (final t in tasks) {
-      if (t.deadlineEventId == id) { t.deadlineEventId = null; changed = true; }
+      if (t.deadlineEventId == id) { t.deadlineEventId = null; t.deadline = null; changed = true; }
     }
     if (changed) await store.saveTasks(tasks);
     notifyListeners();
@@ -2892,10 +3493,11 @@ class AppState extends ChangeNotifier {
 }
 
 /// Which data an undo step snapshots.
-enum UndoPart { habits, tasks, food, gym, events, paychecks, water, weight, cards, goals, settings, flags, notes, keywords }
+enum UndoPart { habits, tasks, food, gym, events, paychecks, water, weight, cards, goals, settings, flags, notes, keywords, study }
 
 class _UndoStep {
-  _UndoStep(this.label, this.data);
+  _UndoStep(this.label, this.page, this.data);
   final String label;
+  final int page;
   final Map<UndoPart, String> data;
 }

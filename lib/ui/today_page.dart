@@ -17,13 +17,33 @@ import 'habits_page.dart' show showEditHabitDialog;
 import 'event_links.dart';
 import 'week_review.dart';
 import 'exams_ui.dart';
+import 'goals_ui.dart';
+import 'revision_ui.dart';
 import 'theme.dart';
 
 const _gold = Palette.bright;
-const _days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const _days = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday'
+];
 const _fullMonths = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ];
 
 class TodayPage extends StatefulWidget {
@@ -42,6 +62,8 @@ class _TodayPageState extends State<TodayPage> {
   final _taskFocus = FocusNode();
   String? _activeTag; // tag filter for tasks
   bool _week = false; // showing the week review instead of the day
+  int _list = 0; // 0 Tasks, 1 Deadlines, 2 Planned
+  bool get _deadlines => _list == 1;
 
   @override
   void initState() {
@@ -54,6 +76,41 @@ class _TodayPageState extends State<TodayPage> {
     _taskCtl.dispose();
     _taskFocus.dispose();
     super.dispose();
+  }
+
+  /// Planned tasks under a heading per day: "MON 7 DEC  ·  TOMORROW".
+  List<Widget> _plannedByDay(AppState s) {
+    final out = <Widget>[];
+    String? day;
+    for (final t in s.plannedTasks) {
+      final d = s.plannedDay(t)!;
+      if (d != day) {
+        day = d;
+        final dt = parseYmd(d);
+        out.add(Padding(
+          padding: EdgeInsets.only(top: out.isEmpty ? 0 : 10, bottom: 8),
+          child: Text(
+              '${const [
+                'Mon',
+                'Tue',
+                'Wed',
+                'Thu',
+                'Fri',
+                'Sat',
+                'Sun'
+              ][dt.weekday - 1]} ${dt.day} ${months[dt.month - 1]}  ·  ${relDays(dt)}'
+                  .toUpperCase(),
+              style: Txt.label),
+        ));
+      }
+      out.add(Padding(
+        key: ValueKey('pl_${t.id}'),
+        padding: const EdgeInsets.only(bottom: 8),
+        child: _TaskTile(
+            task: t, state: s, allTags: s.settings.taskTags.toList()..sort()),
+      ));
+    }
+    return out;
   }
 
   String get _viewKey => ymd(_viewDate);
@@ -73,10 +130,14 @@ class _TodayPageState extends State<TodayPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_week) return WeekReview(state: widget.state, onBack: () => setState(() => _week = false));
+    if (_week)
+      return WeekReview(
+          state: widget.state, onBack: () => setState(() => _week = false));
     final s = widget.state;
     final habits = s.todayHabits;
-    final done = habits.where((h) => goalHit(h.asOf(_viewKey), s.entryOn(h, _viewKey))).length;
+    final done = habits
+        .where((h) => goalHit(h.asOf(_viewKey), s.entryOn(h, _viewKey)))
+        .length;
     final total = habits.length;
     final complete = total > 0 && done == total;
 
@@ -85,326 +146,511 @@ class _TodayPageState extends State<TodayPage> {
       final wide = !w.isInfinite && w >= 820;
       final narrow = w.isInfinite || w < 480;
       return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: ListView(
-            padding: narrow
-                ? const EdgeInsets.fromLTRB(16, 20, 16, 40)
-                : const EdgeInsets.fromLTRB(32, 28, 20, 40),
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            _NavArrow(
-                              icon: Icons.chevron_left,
-                              onTap: () => setState(() => _viewDate = _viewDate.subtract(const Duration(days: 1))),
-                            ),
-                            const SizedBox(width: 2),
-                            Text(
-                              _days[_viewDate.weekday - 1],
-                              style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w700, color: Palette.text),
-                            ),
-                            const SizedBox(width: 2),
-                            _NavArrow(
-                              icon: Icons.chevron_right,
-                              onTap: _viewDate.isBefore(_tomorrow)
-                                  ? () => setState(() => _viewDate = _viewDate.add(const Duration(days: 1)))
-                                  : null,
-                            ),
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            Text('${_viewDate.day} ${_fullMonths[_viewDate.month - 1]}',
-                                style: const TextStyle(fontSize: 15, color: Palette.muted, letterSpacing: 0.5)),
-                            if (!_isToday) ...[
-                              const SizedBox(width: 10),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(8),
-                                  color: Palette.accent.withValues(alpha: 0.12),
-                                ),
-                                child: Text(_relativeLabel(),
-                                    style: const TextStyle(fontSize: 11, color: Palette.accent, fontWeight: FontWeight.w600)),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: ListView(
+              padding: narrow
+                  ? const EdgeInsets.fromLTRB(16, 20, 16, 40)
+                  : const EdgeInsets.fromLTRB(32, 28, 20, 40),
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              _NavArrow(
+                                icon: Icons.chevron_left,
+                                onTap: () => setState(() => _viewDate =
+                                    _viewDate
+                                        .subtract(const Duration(days: 1))),
+                              ),
+                              const SizedBox(width: 2),
+                              Text(
+                                _days[_viewDate.weekday - 1],
+                                style: const TextStyle(
+                                    fontSize: 34,
+                                    fontWeight: FontWeight.w700,
+                                    color: Palette.text),
+                              ),
+                              const SizedBox(width: 2),
+                              _NavArrow(
+                                icon: Icons.chevron_right,
+                                onTap: _viewDate.isBefore(_tomorrow)
+                                    ? () => setState(() => _viewDate =
+                                        _viewDate.add(const Duration(days: 1)))
+                                    : null,
                               ),
                             ],
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          complete
-                              ? 'Everything done. Enjoy it.'
-                              : '${total - done} left to tick${_isToday ? ' today' : ''}',
-                          style: TextStyle(fontSize: 13, color: complete ? _gold : Palette.accent, letterSpacing: 0.4),
-                        ),
-                      ],
+                          ),
+                          Row(
+                            children: [
+                              Text(
+                                  '${_viewDate.day} ${_fullMonths[_viewDate.month - 1]}',
+                                  style: const TextStyle(
+                                      fontSize: 15,
+                                      color: Palette.muted,
+                                      letterSpacing: 0.5)),
+                              if (!_isToday) ...[
+                                const SizedBox(width: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(8),
+                                    color:
+                                        Palette.accent.withValues(alpha: 0.12),
+                                  ),
+                                  child: Text(_relativeLabel(),
+                                      style: const TextStyle(
+                                          fontSize: 11,
+                                          color: Palette.accent,
+                                          fontWeight: FontWeight.w600)),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            complete
+                                ? 'Everything done. Enjoy it.'
+                                : '${total - done} left to tick${_isToday ? ' today' : ''}',
+                            style: TextStyle(
+                                fontSize: 13,
+                                color: complete ? _gold : Palette.accent,
+                                letterSpacing: 0.4),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  _ProgressRing(done: done, total: total),
+                    _ProgressRing(done: done, total: total),
+                  ],
+                ),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 400),
+                  transitionBuilder: (c, a) => SizeTransition(
+                      sizeFactor: a,
+                      child: FadeTransition(opacity: a, child: c)),
+                  child: complete
+                      ? const Padding(
+                          key: ValueKey('complete'),
+                          padding: EdgeInsets.only(top: 20),
+                          child: GlowPanel(
+                            glow: _gold,
+                            child: Row(
+                              children: [
+                                Icon(Icons.auto_awesome, color: _gold),
+                                SizedBox(width: 12),
+                                Text('Day complete',
+                                    style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w700,
+                                        color: _gold)),
+                              ],
+                            ),
+                          ),
+                        )
+                      : const SizedBox.shrink(key: ValueKey('open')),
+                ),
+                if (!wide) ...[
+                  const SizedBox(height: 28),
+                  _StudyTimerCard(state: s),
                 ],
-              ),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 400),
-                transitionBuilder: (c, a) => SizeTransition(sizeFactor: a, child: FadeTransition(opacity: a, child: c)),
-                child: complete
-                    ? const Padding(
-                        key: ValueKey('complete'),
-                        padding: EdgeInsets.only(top: 20),
-                        child: GlowPanel(
-                          glow: _gold,
+                if (_isToday) ...[
+                  const SizedBox(height: 28),
+                  _FocusPanel(state: s),
+                ],
+                const SizedBox(height: 28),
+                SectionTitle(
+                  'Habits',
+                  trailing: _isToday
+                      ? TextButton.icon(
+                          onPressed: () => setState(() => editing = !editing),
+                          icon: Icon(editing ? Icons.check : Icons.tune,
+                              size: 16),
+                          label: Text(editing ? 'Done' : 'Manage'),
+                        )
+                      : null,
+                ),
+                if (editing)
+                  ReorderableListView(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    buildDefaultDragHandles: false,
+                    onReorderItem: (o, n) =>
+                        s.reorderHabits(o, n > o ? n + 1 : n),
+                    children: [
+                      for (var i = 0; i < habits.length; i++)
+                        Padding(
+                          key: ValueKey(habits[i].name),
+                          padding: const EdgeInsets.only(bottom: 6),
                           child: Row(
                             children: [
-                              Icon(Icons.auto_awesome, color: _gold),
-                              SizedBox(width: 12),
-                              Text('Day complete', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: _gold)),
-                            ],
-                          ),
-                        ),
-                      )
-                    : const SizedBox.shrink(key: ValueKey('open')),
-              ),
-              if (!wide) ...[
-                const SizedBox(height: 28),
-                _StudyTimerCard(state: s),
-              ],
-              if (_isToday) ...[
-                const SizedBox(height: 28),
-                _FocusPanel(state: s),
-              ],
-              const SizedBox(height: 28),
-              SectionTitle(
-                'Habits',
-                trailing: _isToday
-                    ? TextButton.icon(
-                        onPressed: () => setState(() => editing = !editing),
-                        icon: Icon(editing ? Icons.check : Icons.tune, size: 16),
-                        label: Text(editing ? 'Done' : 'Manage'),
-                      )
-                    : null,
-              ),
-              if (editing)
-                ReorderableListView(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  buildDefaultDragHandles: false,
-                  onReorderItem: (o, n) => s.reorderHabits(o, n > o ? n + 1 : n),
-                  children: [
-                    for (var i = 0; i < habits.length; i++)
-                      Padding(
-                        key: ValueKey(habits[i].name),
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          children: [
-                            ReorderableDragStartListener(
-                              index: i,
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.grab,
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(0, 0, 8, 0),
-                                  child: Icon(Icons.drag_handle, size: 20, color: Palette.muted),
+                              ReorderableDragStartListener(
+                                index: i,
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.grab,
+                                  child: Padding(
+                                    padding:
+                                        const EdgeInsets.fromLTRB(0, 0, 8, 0),
+                                    child: Icon(Icons.drag_handle,
+                                        size: 20, color: Palette.muted),
+                                  ),
                                 ),
                               ),
-                            ),
-                            Expanded(child: _HabitTile(habit: habits[i], state: s, editing: true, dateKey: _viewKey)),
-                          ],
-                        ),
-                      ),
-                  ],
-                )
-              else
-                LayoutBuilder(builder: (ctx, bc) {
-                  final cols = (!bc.maxWidth.isInfinite && bc.maxWidth >= 440) ? 2 : 1;
-                  return Column(children: [
-                    for (var i = 0; i < habits.length; i += cols)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        // Same height side by side (a habit with parts is taller).
-                        child: IntrinsicHeight(child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(child: _HabitTile(key: ValueKey(habits[i].name), habit: habits[i], state: s, editing: false, dateKey: _viewKey)),
-                            if (cols > 1) ...[
-                              const SizedBox(width: 8),
                               Expanded(
-                                child: i + 1 < habits.length
-                                    ? _HabitTile(key: ValueKey(habits[i + 1].name), habit: habits[i + 1], state: s, editing: false, dateKey: _viewKey)
-                                    : const SizedBox.shrink(),
-                              ),
+                                  child: _HabitTile(
+                                      habit: habits[i],
+                                      state: s,
+                                      editing: true,
+                                      dateKey: _viewKey)),
                             ],
-                          ],
-                        )),
-                      ),
-                  ]);
-                }),
-              if (habits.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 10),
-                  child: Text('No active habits. Add one below.', style: TextStyle(color: Palette.muted)),
-                ),
-              if (editing)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: () => showDialog<void>(context: context, builder: (_) => NewHabitDialog(state: s)),
-                    icon: const Icon(Icons.add),
-                    label: const Text('New habit'),
+                          ),
+                        ),
+                    ],
+                  )
+                else
+                  LayoutBuilder(builder: (ctx, bc) {
+                    final cols =
+                        (!bc.maxWidth.isInfinite && bc.maxWidth >= 440) ? 2 : 1;
+                    return Column(children: [
+                      for (var i = 0; i < habits.length; i += cols)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          // Same height side by side (a habit with parts is taller).
+                          child: IntrinsicHeight(
+                              child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(
+                                  child: _HabitTile(
+                                      key: ValueKey(habits[i].name),
+                                      habit: habits[i],
+                                      state: s,
+                                      editing: false,
+                                      dateKey: _viewKey)),
+                              if (cols > 1) ...[
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: i + 1 < habits.length
+                                      ? _HabitTile(
+                                          key: ValueKey(habits[i + 1].name),
+                                          habit: habits[i + 1],
+                                          state: s,
+                                          editing: false,
+                                          dateKey: _viewKey)
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
+                            ],
+                          )),
+                        ),
+                    ]);
+                  }),
+                if (habits.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 10),
+                    child: Text('No active habits. Add one below.',
+                        style: TextStyle(color: Palette.muted)),
                   ),
-                ),
-              const SizedBox(height: 32),
-              // Relists live on Finances › Spreadsheet; todayTasks leaves them out.
-              SectionTitle('Tasks  ·  ${s.todayTasks.where((t) => !t.done).length}'),
-              TextField(
-                controller: _taskCtl,
-                focusNode: _taskFocus,
-                decoration: InputDecoration(
-                  hintText: 'Add a task and press Enter',
-                  prefixIcon: const Icon(Icons.add, color: Palette.accent),
-                  filled: true,
-                  fillColor: Palette.panel,
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Palette.line)),
-                  enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Palette.line)),
-                ),
-                onSubmitted: (v) async {
-                  await s.addTask(v);
-                  _taskCtl.clear();
-                  _taskFocus.requestFocus();
-                },
-              ),
-              // Tag filter chips
-              if (s.settings.taskTags.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                if (editing)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () => showDialog<void>(
+                          context: context,
+                          builder: (_) => NewHabitDialog(state: s)),
+                      icon: const Icon(Icons.add),
+                      label: const Text('New habit'),
+                    ),
+                  ),
+                const SizedBox(height: 32),
+                // Relists live on Finances › Relists; todayTasks leaves them out.
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
                   child: Row(children: [
-                    if (_activeTag != null)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ActionChip(
-                          label: const Text('All', style: TextStyle(fontSize: 11)),
-                          onPressed: () => setState(() => _activeTag = null),
-                          backgroundColor: Palette.panel,
-                          side: BorderSide(color: Palette.line),
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ),
-                    for (final tag in s.settings.taskTags.toList()..sort())
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: FilterChip(
-                          label: Text(tag, style: const TextStyle(fontSize: 11)),
-                          selected: _activeTag == tag,
-                          onSelected: (_) => setState(() => _activeTag = _activeTag == tag ? null : tag),
-                          selectedColor: Palette.accent.withValues(alpha: 0.15),
-                          checkmarkColor: Palette.accent,
-                          side: BorderSide(color: _activeTag == tag ? Palette.accent : Palette.line),
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          visualDensity: VisualDensity.compact,
-                          showCheckmark: false,
-                        ),
-                      ),
+                    _ListTab(
+                        'Tasks  ·  ${s.todayTasks.where((t) => !t.done).length}',
+                        _list == 0,
+                        () => setState(() => _list = 0)),
+                    const SizedBox(width: 18),
+                    _ListTab('Deadlines  ·  ${s.deadlineTasks.length}',
+                        _list == 1, () => setState(() => _list = 1)),
+                    const SizedBox(width: 18),
+                    _ListTab('Planned  ·  ${s.plannedTasks.length}', _list == 2,
+                        () => setState(() => _list = 2)),
                   ]),
                 ),
-              ],
-              const SizedBox(height: 12),
-              () {
-                final allTasks = s.todayTasks;
-                final undone = allTasks.where((t) => !t.done).toList();
-                final done   = allTasks.where((t) =>  t.done).toList();
-                final filtered = _activeTag == null
-                    ? undone
-                    : undone.where((t) => t.tags.contains(_activeTag)).toList();
-                final canDrag = _activeTag == null && filtered.length > 1;
-                if (filtered.isEmpty && done.isEmpty) {
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Text('No tasks.',
-                        style: const TextStyle(fontSize: 13, color: Palette.muted)),
-                  );
-                }
-                return Column(children: [
-                  if (filtered.isNotEmpty)
-                    ReorderableListView(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      buildDefaultDragHandles: false,
-                      onReorderItem: canDrag ? (o, n) => s.reorderTasksIn(filtered, o, n > o ? n + 1 : n) : (_, __) {},
-                      children: [
-                        for (var i = 0; i < filtered.length; i++)
+                TextField(
+                  cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+                  controller: _taskCtl,
+                  focusNode: _taskFocus,
+                  decoration: InputDecoration(
+                    hintText: switch (_list) {
+                      1 => 'Add a deadline and press Enter',
+                      2 => 'Add a task, then pick the event to do it at',
+                      _ => 'Add a task and press Enter',
+                    },
+                    prefixIcon: const Icon(Icons.add, color: Palette.accent),
+                    filled: true,
+                    fillColor: Palette.panel,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Palette.line)),
+                    enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Palette.line)),
+                  ),
+                  onSubmitted: (v) async {
+                    if (v.trim().isEmpty) return;
+                    if (_deadlines) {
+                      final dl = await _askDeadline(context);
+                      if (dl == null) return; // keeps the text to try again
+                      await s.addTask(v, deadline: dl);
+                    } else if (_list == 2) {
+                      final e = await pickEvent(context, s);
+                      if (e == null) return;
+                      await s.addTaskForEvent(e, v);
+                    } else {
+                      await s.addTask(v);
+                    }
+                    _taskCtl.clear();
+                    _taskFocus.requestFocus();
+                  },
+                ),
+                if (_list == 2) ...[
+                  const SizedBox(height: 12),
+                  if (s.plannedTasks.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                          'Nothing planned. Open an event on the calendar to add tasks to it.',
+                          style: TextStyle(fontSize: 13, color: Palette.muted)),
+                    )
+                  else
+                    ..._plannedByDay(s),
+                ] else if (_deadlines) ...[
+                  const SizedBox(height: 12),
+                  if (s.deadlineTasks.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 6),
+                      child: Text('No deadlines.',
+                          style: TextStyle(fontSize: 13, color: Palette.muted)),
+                    )
+                  else
+                    for (final t in s.deadlineTasks)
+                      Padding(
+                        key: ValueKey('dl_${t.id}'),
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: _TaskTile(
+                            task: t,
+                            state: s,
+                            allTags: s.settings.taskTags.toList()..sort()),
+                      ),
+                ] else ...[
+                  // Tag filter chips
+                  if (s.settings.taskTags.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(children: [
+                        if (_activeTag != null)
                           Padding(
-                            key: ValueKey(filtered[i].id),
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: _TaskTile(
-                              task: filtered[i],
-                              state: s,
-                              allTags: s.settings.taskTags.toList()..sort(),
-                              dragIndex: canDrag ? i : null,
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ActionChip(
+                              label: const Text('All',
+                                  style: TextStyle(fontSize: 11)),
+                              onPressed: () =>
+                                  setState(() => _activeTag = null),
+                              backgroundColor: Palette.panel,
+                              side: BorderSide(color: Palette.line),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 4),
+                              visualDensity: VisualDensity.compact,
                             ),
                           ),
-                      ],
+                        for (final tag in s.settings.taskTags.toList()..sort())
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: FilterChip(
+                              label: Text(tag,
+                                  style: const TextStyle(fontSize: 11)),
+                              selected: _activeTag == tag,
+                              onSelected: (_) => setState(() =>
+                                  _activeTag = _activeTag == tag ? null : tag),
+                              selectedColor:
+                                  Palette.accent.withValues(alpha: 0.15),
+                              checkmarkColor: Palette.accent,
+                              side: BorderSide(
+                                  color: _activeTag == tag
+                                      ? Palette.accent
+                                      : Palette.line),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 4),
+                              visualDensity: VisualDensity.compact,
+                              showCheckmark: false,
+                            ),
+                          ),
+                      ]),
                     ),
-                  for (final t in done)
-                    Padding(
-                      key: ValueKey('done_${t.id}'),
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: _TaskTile(task: t, state: s, allTags: s.settings.taskTags.toList()..sort()),
-                    ),
-                ]);
-              }(),
-              _TaskArchive(state: s),
-              if (!wide) ...[
-                const SizedBox(height: 28),
-                _WeekStrip(state: s, viewDate: _viewDate, onStats: () => setState(() => _week = true)),
-                const SizedBox(height: 20),
-                _EventsCard(state: s),
-                const SizedBox(height: 20),
-                _GymCard(state: s),
-                const SizedBox(height: 20),
-                _FlashcardDueCard(state: s),
-                const SizedBox(height: 20),
-                _CalorieBudgetCard(state: s),
-                const SizedBox(height: 20),
-                _WeeklyHabitsCard(state: s),
+                  ],
+                  const SizedBox(height: 12),
+                  () {
+                    final allTasks = s.todayTasks;
+                    final undone = allTasks.where((t) => !t.done).toList();
+                    final done = allTasks.where((t) => t.done).toList();
+                    final filtered = _activeTag == null
+                        ? undone
+                        : undone
+                            .where((t) => t.tags.contains(_activeTag))
+                            .toList();
+                    final canDrag = _activeTag == null && filtered.length > 1;
+                    if (filtered.isEmpty && done.isEmpty) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Text('No tasks.',
+                            style: const TextStyle(
+                                fontSize: 13, color: Palette.muted)),
+                      );
+                    }
+                    return Column(children: [
+                      if (filtered.isNotEmpty)
+                        ReorderableListView(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          buildDefaultDragHandles: false,
+                          onReorderItem: canDrag
+                              ? (o, n) => s.reorderTasksIn(
+                                  filtered, o, n > o ? n + 1 : n)
+                              : (_, __) {},
+                          children: [
+                            for (var i = 0; i < filtered.length; i++)
+                              Padding(
+                                key: ValueKey(filtered[i].id),
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: _TaskTile(
+                                  task: filtered[i],
+                                  state: s,
+                                  allTags: s.settings.taskTags.toList()..sort(),
+                                  dragIndex: canDrag ? i : null,
+                                ),
+                              ),
+                          ],
+                        ),
+                      for (final t in done)
+                        Padding(
+                          key: ValueKey('done_${t.id}'),
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _TaskTile(
+                              task: t,
+                              state: s,
+                              allTags: s.settings.taskTags.toList()..sort()),
+                        ),
+                    ]);
+                  }(),
+                  _TaskArchive(state: s),
+                ],
+                if (!wide) ...[
+                  const SizedBox(height: 28),
+                  _WeekStrip(
+                      state: s,
+                      viewDate: _viewDate,
+                      onStats: () => setState(() => _week = true)),
+                  const SizedBox(height: 20),
+                  RevisionCard(state: s),
+                  TodayGoalsCard(state: s),
+                  _EventsCard(state: s),
+                  const SizedBox(height: 20),
+                  _GymCard(state: s),
+                  const SizedBox(height: 20),
+                  _FlashcardDueCard(state: s),
+                  const SizedBox(height: 20),
+                  _CalorieBudgetCard(state: s),
+                  const SizedBox(height: 20),
+                  _WeeklyHabitsCard(state: s),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-        if (wide) SizedBox(
-          width: 380,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(8, 28, 28, 40),
-            children: [
-              _StudyTimerCard(state: s),
-              const SizedBox(height: 20),
-              _WeekStrip(state: s, viewDate: _viewDate, onStats: () => setState(() => _week = true)),
-              const SizedBox(height: 20),
-              _EventsCard(state: s),
-              const SizedBox(height: 20),
-              _GymCard(state: s),
-              const SizedBox(height: 20),
-              _FlashcardDueCard(state: s),
-              const SizedBox(height: 20),
-              _CalorieBudgetCard(state: s),
-              const SizedBox(height: 20),
-              _WeeklyHabitsCard(state: s),
-            ],
-          ),
-        ),
-      ],
-    );
+          if (wide)
+            SizedBox(
+              width: 380,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(8, 28, 28, 40),
+                children: [
+                  _StudyTimerCard(state: s),
+                  const SizedBox(height: 20),
+                  _WeekStrip(
+                      state: s,
+                      viewDate: _viewDate,
+                      onStats: () => setState(() => _week = true)),
+                  const SizedBox(height: 20),
+                  RevisionCard(state: s),
+                  TodayGoalsCard(state: s),
+                  _EventsCard(state: s),
+                  const SizedBox(height: 20),
+                  _GymCard(state: s),
+                  const SizedBox(height: 20),
+                  _FlashcardDueCard(state: s),
+                  const SizedBox(height: 20),
+                  _CalorieBudgetCard(state: s),
+                  const SizedBox(height: 20),
+                  _WeeklyHabitsCard(state: s),
+                ],
+              ),
+            ),
+        ],
+      );
     });
   }
+}
+
+/// Date, then an optional time (Cancel = all day). Null if no date was picked.
+Future<DateTime?> _askDeadline(BuildContext context) async {
+  final date = await showDatePicker(
+    context: context,
+    initialDate: DateTime.now(),
+    firstDate: DateTime.now().subtract(const Duration(days: 1)),
+    lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
+  );
+  if (date == null || !context.mounted) return null;
+  final time = await showTimePicker(
+      context: context, initialTime: TimeOfDay.now(), helpText: 'Time');
+  return time == null
+      ? DateTime(date.year, date.month, date.day)
+      : DateTime(date.year, date.month, date.day, time.hour, time.minute);
+}
+
+/// TASKS / DEADLINES heading tab.
+class _ListTab extends StatelessWidget {
+  const _ListTab(this.text, this.on, this.onTap);
+  final String text;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.only(bottom: 4),
+            decoration: BoxDecoration(
+              border: Border(
+                  bottom: BorderSide(
+                      color: on ? Palette.accent : Colors.transparent,
+                      width: 2)),
+            ),
+            child: Text(text.toUpperCase(),
+                style: Txt.section.copyWith(color: on ? null : Palette.muted)),
+          ),
+        ),
+      );
 }
 
 // ------------------------------------------------------------------ nav arrow
@@ -423,7 +669,11 @@ class _NavArrow extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-          child: Icon(icon, size: 22, color: enabled ? Palette.muted : Palette.muted.withValues(alpha: 0.25)),
+          child: Icon(icon,
+              size: 22,
+              color: enabled
+                  ? Palette.muted
+                  : Palette.muted.withValues(alpha: 0.25)),
         ),
       ),
     );
@@ -457,8 +707,11 @@ class _ProgressRing extends StatelessWidget {
               children: [
                 Text('$done/$total',
                     style: TextStyle(
-                        fontSize: 26, fontWeight: FontWeight.w800, color: complete ? _gold : Palette.text)),
-                Text('${(v * 100).round()}%', style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                        color: complete ? _gold : Palette.text)),
+                Text('${(v * 100).round()}%',
+                    style: const TextStyle(fontSize: 11, color: Palette.muted)),
               ],
             ),
           ),
@@ -515,14 +768,20 @@ class _RingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _RingPainter old) => old.v != v || old.color != color;
+  bool shouldRepaint(covariant _RingPainter old) =>
+      old.v != v || old.color != color;
 }
 
 // ------------------------------------------------------------------ check orb
 
 /// Round check button that pops and throws out a ring when it becomes done.
 class CheckOrb extends StatefulWidget {
-  const CheckOrb({super.key, required this.done, required this.color, this.size = 36, this.onTap});
+  const CheckOrb(
+      {super.key,
+      required this.done,
+      required this.color,
+      this.size = 36,
+      this.onTap});
 
   final bool done;
   final Color color;
@@ -533,9 +792,10 @@ class CheckOrb extends StatefulWidget {
   State<CheckOrb> createState() => _CheckOrbState();
 }
 
-class _CheckOrbState extends State<CheckOrb> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
+class _CheckOrbState extends State<CheckOrb>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 520));
 
   @override
   void didUpdateWidget(CheckOrb old) {
@@ -560,7 +820,8 @@ class _CheckOrbState extends State<CheckOrb> with SingleTickerProviderStateMixin
           animation: _c,
           builder: (context, _) {
             final t = _c.value;
-            final pop = 1 + 0.28 * math.sin(math.pi * Curves.easeOut.transform(t));
+            final pop =
+                1 + 0.28 * math.sin(math.pi * Curves.easeOut.transform(t));
             return SizedBox(
               width: sz + 24,
               height: sz + 24,
@@ -573,7 +834,10 @@ class _CheckOrbState extends State<CheckOrb> with SingleTickerProviderStateMixin
                       height: sz + 22 * t,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(color: widget.color.withValues(alpha: (1 - t) * 0.9), width: 2),
+                        border: Border.all(
+                            color:
+                                widget.color.withValues(alpha: (1 - t) * 0.9),
+                            width: 2),
                       ),
                     ),
                   Transform.scale(
@@ -585,12 +849,21 @@ class _CheckOrbState extends State<CheckOrb> with SingleTickerProviderStateMixin
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: widget.done ? widget.color : Colors.transparent,
-                        border: Border.all(color: widget.done ? widget.color : Palette.muted, width: 2),
+                        border: Border.all(
+                            color: widget.done ? widget.color : Palette.muted,
+                            width: 2),
                         boxShadow: widget.done
-                            ? [BoxShadow(color: widget.color.withValues(alpha: 0.6), blurRadius: 14)]
+                            ? [
+                                BoxShadow(
+                                    color: widget.color.withValues(alpha: 0.6),
+                                    blurRadius: 14)
+                              ]
                             : const [],
                       ),
-                      child: widget.done ? Icon(Icons.check_rounded, size: sz * 0.62, color: Palette.bg) : null,
+                      child: widget.done
+                          ? Icon(Icons.check_rounded,
+                              size: sz * 0.62, color: Palette.bg)
+                          : null,
                     ),
                   ),
                 ],
@@ -606,7 +879,12 @@ class _CheckOrbState extends State<CheckOrb> with SingleTickerProviderStateMixin
 // ------------------------------------------------------------------ habit tile
 
 class _HabitTile extends StatelessWidget {
-  const _HabitTile({super.key, required this.habit, required this.state, required this.editing, required this.dateKey});
+  const _HabitTile(
+      {super.key,
+      required this.habit,
+      required this.state,
+      required this.editing,
+      required this.dateKey});
 
   final Habit habit;
   final AppState state;
@@ -643,14 +921,19 @@ class _HabitTile extends StatelessWidget {
     final streak = currentStreak(h, state.today);
     final withParts = state.usesParts(h, dateKey);
     final doneParts = {...?e?.parts};
-    final hasGoal = !withParts && (v.kind == HabitKind.count || v.kind == HabitKind.time);
+    final hasGoal =
+        !withParts && (v.kind == HabitKind.count || v.kind == HabitKind.time);
     final g = v.goal;
-    final progress = (g != null && g > 0) ? (value / g).clamp(0.0, 1.0) : (done ? 1.0 : 0.0);
-    final unit = v.kind == HabitKind.time ? ' min' : (v.unit.isEmpty ? '' : ' ${v.unit}');
+    final progress =
+        (g != null && g > 0) ? (value / g).clamp(0.0, 1.0) : (done ? 1.0 : 0.0);
+    final unit = v.kind == HabitKind.time
+        ? ' min'
+        : (v.unit.isEmpty ? '' : ' ${v.unit}');
 
     final subtitle = switch (v.kind) {
       _ when withParts => '${doneParts.length} of ${h.parts.length} done',
-      HabitKind.measure => value > 0 ? '${fmtNum(value)}$unit logged' : 'Tap to log',
+      HabitKind.measure =>
+        value > 0 ? '${fmtNum(value)}$unit logged' : 'Tap to log',
       _ when hasGoal => '${fmtNum(value)} / ${fmtNum(v.goal ?? 1)}$unit',
       _ => streak > 0 ? '$streak day streak' : 'Start a streak today',
     };
@@ -664,12 +947,23 @@ class _HabitTile extends StatelessWidget {
           curve: Curves.easeOut,
           padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
           decoration: BoxDecoration(
-            color: tone > 0 ? Color.alphaBlend(color.withValues(alpha: 0.08 * tone), Palette.panel) : Palette.panel,
+            color: tone > 0
+                ? Color.alphaBlend(
+                    color.withValues(alpha: 0.08 * tone), Palette.panel)
+                : Palette.panel,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: tone > 0 ? Color.lerp(Palette.line, color.withValues(alpha: 0.55), tone)! : Palette.line,
+              color: tone > 0
+                  ? Color.lerp(
+                      Palette.line, color.withValues(alpha: 0.55), tone)!
+                  : Palette.line,
             ),
-            boxShadow: full ? [BoxShadow(color: color.withValues(alpha: 0.14), blurRadius: 10)] : const [],
+            boxShadow: full
+                ? [
+                    BoxShadow(
+                        color: color.withValues(alpha: 0.14), blurRadius: 10)
+                  ]
+                : const [],
           ),
           child: Row(
             children: [
@@ -682,7 +976,8 @@ class _HabitTile extends StatelessWidget {
                   color: color.withValues(alpha: 0.14),
                   border: Border.all(color: color.withValues(alpha: 0.5)),
                 ),
-                child: Text(h.emoji.isEmpty ? '•' : h.emoji, style: const TextStyle(fontSize: 15)),
+                child: Text(h.emoji.isEmpty ? '•' : h.emoji,
+                    style: const TextStyle(fontSize: 15)),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -694,8 +989,14 @@ class _HabitTile extends StatelessWidget {
                         style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
-                            color: done ? Palette.text : Palette.text.withValues(alpha: 0.9))),
-                    WordText(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: done ? color : Palette.muted)),
+                            color: done
+                                ? Palette.text
+                                : Palette.text.withValues(alpha: 0.9))),
+                    WordText(subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 11, color: done ? color : Palette.muted)),
                     if (g != null && g > 0) ...[
                       const SizedBox(height: 5),
                       ClipRRect(
@@ -703,13 +1004,18 @@ class _HabitTile extends StatelessWidget {
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 300),
                           height: 3,
-                          decoration: BoxDecoration(color: Palette.line, borderRadius: BorderRadius.circular(3)),
+                          decoration: BoxDecoration(
+                              color: Palette.line,
+                              borderRadius: BorderRadius.circular(3)),
                           child: Align(
                             alignment: Alignment.centerLeft,
                             child: AnimatedFractionallySizedBox(
                               duration: const Duration(milliseconds: 300),
                               widthFactor: progress,
-                              child: Container(color: done ? color : color.withValues(alpha: 0.7)),
+                              child: Container(
+                                  color: done
+                                      ? color
+                                      : color.withValues(alpha: 0.7)),
                             ),
                           ),
                         ),
@@ -718,12 +1024,13 @@ class _HabitTile extends StatelessWidget {
                     if (withParts && !editing) ...[
                       const SizedBox(height: 7),
                       Wrap(spacing: 5, runSpacing: 5, children: [
-                        for (final p in h.parts) _PartChip(
-                          label: p,
-                          done: doneParts.contains(p),
-                          color: color,
-                          onTap: () => state.togglePart(h, p, dateKey),
-                        ),
+                        for (final p in h.parts)
+                          _PartChip(
+                            label: p,
+                            done: doneParts.contains(p),
+                            color: color,
+                            onTap: () => state.togglePart(h, p, dateKey),
+                          ),
                       ]),
                     ],
                   ],
@@ -732,11 +1039,19 @@ class _HabitTile extends StatelessWidget {
               if (!editing && streak > 0 && hasGoal)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text('${streak}d', style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w700)),
+                  child: Text('${streak}d',
+                      style: TextStyle(
+                          fontSize: 11,
+                          color: color,
+                          fontWeight: FontWeight.w700)),
                 ),
               if (!editing && hasGoal) ...[
-                _StepButton(icon: Icons.remove, onTap: () => state.stepOn(h, -_step, dateKey)),
-                _StepButton(icon: Icons.add, onTap: () => state.stepOn(h, _step, dateKey)),
+                _StepButton(
+                    icon: Icons.remove,
+                    onTap: () => state.stepOn(h, -_step, dateKey)),
+                _StepButton(
+                    icon: Icons.add,
+                    onTap: () => state.stepOn(h, _step, dateKey)),
               ],
               if (editing) ...[
                 TextButton.icon(
@@ -752,7 +1067,11 @@ class _HabitTile extends StatelessWidget {
                   style: TextButton.styleFrom(foregroundColor: Palette.muted),
                 ),
               ] else
-                CheckOrb(done: done, color: color, size: 28, onTap: () => _primary(context)),
+                CheckOrb(
+                    done: done,
+                    color: color,
+                    size: 28,
+                    onTap: () => _primary(context)),
             ],
           ),
         ),
@@ -762,7 +1081,8 @@ class _HabitTile extends StatelessWidget {
 
   Future<void> _primary(BuildContext context) async {
     if (habit.kind == HabitKind.measure) {
-      final v = await _askValue(context, habit, state.entryOn(habit, dateKey)?.value);
+      final v =
+          await _askValue(context, habit, state.entryOn(habit, dateKey)?.value);
       if (v != null) await state.setOn(habit, v, dateKey);
       return;
     }
@@ -772,7 +1092,11 @@ class _HabitTile extends StatelessWidget {
 
 /// One part of a habit with parts: tap to tick it on its own.
 class _PartChip extends StatelessWidget {
-  const _PartChip({required this.label, required this.done, required this.color, required this.onTap});
+  const _PartChip(
+      {required this.label,
+      required this.done,
+      required this.color,
+      required this.onTap});
   final String label;
   final bool done;
   final Color color;
@@ -790,12 +1114,16 @@ class _PartChip extends StatelessWidget {
           decoration: BoxDecoration(
             color: done ? color.withValues(alpha: 0.16) : Colors.transparent,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: done ? color.withValues(alpha: 0.6) : Palette.line),
+            border: Border.all(
+                color: done ? color.withValues(alpha: 0.6) : Palette.line),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(done ? Icons.check_circle : Icons.radio_button_unchecked, size: 13, color: done ? color : Palette.muted),
+            Icon(done ? Icons.check_circle : Icons.radio_button_unchecked,
+                size: 13, color: done ? color : Palette.muted),
             const SizedBox(width: 5),
-            Text(label, style: TextStyle(fontSize: 11, color: done ? Palette.text : Palette.muted)),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 11, color: done ? Palette.text : Palette.muted)),
           ]),
         ),
       ),
@@ -820,29 +1148,181 @@ class _StepButton extends StatelessWidget {
 }
 
 Future<double?> _askValue(BuildContext context, Habit h, double? current) {
-  final ctl = TextEditingController(text: current == null || current == 0 ? '' : fmtNum(current));
+  final ctl = TextEditingController(
+      text: current == null || current == 0 ? '' : fmtNum(current));
   return showDialog<double>(
     context: context,
     builder: (c) => AlertDialog(
       backgroundColor: Palette.panelHi,
       title: Text('${h.emoji}  ${h.name.trim()}'),
       content: TextField(
+        cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
         controller: ctl,
         autofocus: true,
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-        decoration: InputDecoration(labelText: 'Today${h.unit.isEmpty ? '' : ' (${h.unit})'}'),
+        decoration: InputDecoration(
+            labelText: 'Today${h.unit.isEmpty ? '' : ' (${h.unit})'}'),
         onSubmitted: (v) => Navigator.pop(c, double.tryParse(v) ?? 0),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(c, double.tryParse(ctl.text) ?? 0), child: const Text('Save')),
+        TextButton(
+            onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+        FilledButton(
+            onPressed: () => Navigator.pop(c, double.tryParse(ctl.text) ?? 0),
+            child: const Text('Save')),
       ],
     ),
   );
 }
 
 // ------------------------------------------------------------------ tasks
+
+/// Ticking a task: the circle fills, a line sweeps through the title, the row
+/// holds a moment, folds away, and only then is the task marked done (so it
+/// moves to the done list, where it unfolds). Tapping again before it folds
+/// cancels. Unticking is immediate.
+class _TaskTicker extends StatefulWidget {
+  const _TaskTicker({required this.task, required this.state, required this.builder});
+  final Task task;
+  final AppState state;
+  final Widget Function(BuildContext, bool showDone, double sweep, VoidCallback onTick) builder;
+
+  /// Tasks just ticked here: their row in the done list unfolds when it appears.
+  static final _arrived = <String, DateTime>{};
+
+  @override
+  State<_TaskTicker> createState() => _TaskTickerState();
+}
+
+class _TaskTickerState extends State<_TaskTicker> with TickerProviderStateMixin {
+  static const _sweepTime = Duration(milliseconds: 320);
+  static const _hold = Duration(milliseconds: 420);
+  static const _foldTime = Duration(milliseconds: 260);
+
+  late final _sweep = AnimationController(vsync: this, duration: _sweepTime);
+  late final _fold = AnimationController(vsync: this, duration: _foldTime, value: 1);
+  bool _ticking = false;
+  int _run = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final at = _TaskTicker._arrived.remove(widget.task.id);
+    if (at != null && widget.task.done && DateTime.now().difference(at) < const Duration(seconds: 2)) {
+      _fold.value = 0;
+      _fold.animateTo(1, curve: Curves.easeOutCubic);
+    }
+  }
+
+  @override
+  void dispose() {
+    _sweep.dispose();
+    _fold.dispose();
+    super.dispose();
+  }
+
+  Future<void> _onTick() async {
+    final t = widget.task;
+    if (t.done) {
+      await widget.state.toggleTask(t);
+      return;
+    }
+    if (_ticking) {
+      // Second tap while it plays: cancel.
+      _run++;
+      setState(() => _ticking = false);
+      _sweep.value = 0;
+      _fold.value = 1;
+      return;
+    }
+    final run = ++_run;
+    setState(() => _ticking = true);
+    await _sweep.forward(from: 0).orCancel.catchError((_) {});
+    await Future.delayed(_hold);
+    if (!mounted || run != _run) return;
+    await _fold.animateTo(0, curve: Curves.easeInCubic).orCancel.catchError((_) {});
+    if (!mounted || run != _run) return;
+    _TaskTicker._arrived[t.id] = DateTime.now();
+    await widget.state.toggleTask(t);
+    // Lists that keep done tasks in place (Deadlines): still here a frame
+    // later, so unfold here again.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || run != _run) return;
+    _TaskTicker._arrived.remove(t.id);
+    setState(() => _ticking = false);
+    _fold.animateTo(1, curve: Curves.easeOutCubic);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: Listenable.merge([_sweep, _fold]),
+      builder: (context, _) {
+        final f = _fold.value;
+        final row = widget.builder(context, widget.task.done || _ticking, _ticking ? _sweep.value : 0, _onTick);
+        if (f >= 1) return row;
+        return ClipRect(
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: f,
+            child: Opacity(
+              opacity: f,
+              child: Transform.translate(offset: Offset(18 * (1 - f) * (_ticking ? 1 : -1), 0), child: row),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The title with a line drawn through it from the left, [progress] 0..1
+/// across all its lines in reading order.
+class _StrikeSweep extends StatelessWidget {
+  const _StrikeSweep({required this.text, required this.progress});
+  final String text;
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style;
+    return CustomPaint(
+      foregroundPainter: _StrikePainter(text, style, progress, Directionality.of(context)),
+      child: Text(text),
+    );
+  }
+}
+
+class _StrikePainter extends CustomPainter {
+  _StrikePainter(this.text, this.style, this.progress, this.dir);
+  final String text;
+  final TextStyle style;
+  final double progress;
+  final TextDirection dir;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final tp = TextPainter(text: TextSpan(text: text, style: style), textDirection: dir)
+      ..layout(maxWidth: size.width);
+    final lines = tp.computeLineMetrics();
+    final total = lines.fold<double>(0, (a, l) => a + l.width);
+    var left = total * Curves.easeOutCubic.transform(progress.clamp(0, 1));
+    final paint = Paint()
+      ..color = Palette.muted
+      ..strokeWidth = 1.4;
+    for (final l in lines) {
+      if (left <= 0) break;
+      final w = math.min(left, l.width);
+      final y = l.baseline - l.ascent * 0.32;
+      canvas.drawLine(Offset(l.left, y), Offset(l.left + w, y), paint);
+      left -= w;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StrikePainter old) => old.progress != progress || old.text != text || old.style != style;
+}
 
 class _TaskTile extends StatelessWidget {
   const _TaskTile({
@@ -885,9 +1365,11 @@ class _TaskTile extends StatelessWidget {
         content: SizedBox(
           width: 320,
           child: TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
             controller: ctrl,
             autofocus: true,
-            decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+            decoration: const InputDecoration(
+                isDense: true, border: OutlineInputBorder()),
             style: const TextStyle(fontSize: 13),
             onSubmitted: (_) async {
               await state.editTask(task, ctrl.text);
@@ -896,7 +1378,8 @@ class _TaskTile extends StatelessWidget {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           TextButton(
             onPressed: () async {
               await state.editTask(task, ctrl.text);
@@ -943,13 +1426,15 @@ class _TaskTile extends StatelessWidget {
               Row(children: [
                 Expanded(
                   child: TextField(
+                    cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                     controller: ctrl,
                     autofocus: allTags.isEmpty,
                     decoration: const InputDecoration(
                       hintText: 'New tag…',
                       isDense: true,
                       border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     ),
                     style: const TextStyle(fontSize: 13),
                     onSubmitted: (v) async {
@@ -974,7 +1459,8 @@ class _TaskTile extends StatelessWidget {
             ]),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
           ],
         );
       }),
@@ -1014,7 +1500,13 @@ class _TaskTile extends StatelessWidget {
     );
   }
 
-  Widget _build(BuildContext context) {
+  Widget _build(BuildContext context) => _TaskTicker(
+        task: task,
+        state: state,
+        builder: (context, showDone, sweep, onTick) => _row(context, showDone, sweep, onTick),
+      );
+
+  Widget _row(BuildContext context, bool showDone, double sweep, VoidCallback onTick) {
     final t = task;
     final carried = !t.done;
     final overdue = t.isOverdue;
@@ -1023,11 +1515,16 @@ class _TaskTile extends StatelessWidget {
       duration: const Duration(milliseconds: 240),
       padding: const EdgeInsets.fromLTRB(6, 2, 4, 2),
       decoration: BoxDecoration(
-        color: t.done ? Color.lerp(Palette.panel, Palette.accent, 0.08) : Palette.panel,
+        color: showDone
+            ? Color.lerp(Palette.panel, Palette.accent, 0.08)
+            : Palette.panel,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: t.done
-            ? Palette.accent.withValues(alpha: 0.5)
-            : overdue ? Palette.warn.withValues(alpha: 0.4) : Palette.line),
+        border: Border.all(
+            color: showDone
+                ? Palette.accent.withValues(alpha: 0.5)
+                : overdue
+                    ? Palette.warn.withValues(alpha: 0.4)
+                    : Palette.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1042,56 +1539,85 @@ class _TaskTile extends StatelessWidget {
                     cursor: SystemMouseCursors.grab,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(2, 0, 4, 0),
-                      child: Icon(Icons.drag_handle, size: 18, color: Palette.muted.withValues(alpha: 0.5)),
+                      child: Icon(Icons.drag_handle,
+                          size: 18,
+                          color: Palette.muted.withValues(alpha: 0.5)),
                     ),
                   ),
                 ),
-              CheckOrb(done: t.done, color: Palette.accent, size: 24, onTap: () => state.toggleTask(t)),
+              CheckOrb(
+                  done: showDone,
+                  color: Palette.accent,
+                  size: 24,
+                  onTap: onTick),
               const SizedBox(width: 6),
               Expanded(
                 child: AnimatedDefaultTextStyle(
                   duration: const Duration(milliseconds: 240),
                   style: TextStyle(
                     fontSize: 15,
-                    color: t.done ? Palette.muted : Palette.text,
-                    decoration: t.done ? TextDecoration.lineThrough : TextDecoration.none,
+                    fontFamily: Typing.fontFamily,
+                    color: showDone ? Palette.muted : Palette.text,
+                    // Done rows keep the plain line-through; while ticking,
+                    // _StrikeSweep draws it across from the left.
+                    decoration: t.done
+                        ? TextDecoration.lineThrough
+                        : TextDecoration.none,
                     decorationColor: Palette.muted,
                   ),
-                  child: Text(t.title),
+                  child: t.done || sweep <= 0
+                      ? Text(t.title)
+                      : _StrikeSweep(text: t.title, progress: sweep),
                 ),
               ),
               if (carried)
                 Container(
                   margin: const EdgeInsets.only(right: 6),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Palette.muted.withValues(alpha: 0.5)),
+                    border:
+                        Border.all(color: Palette.muted.withValues(alpha: 0.5)),
                   ),
-                  child: Text(t.created == state.todayKey ? 'today' : 'from ${shortDate(parseYmd(t.created))}',
-                      style: const TextStyle(fontSize: 10, color: Palette.muted)),
+                  child: Text(
+                      t.created == state.todayKey
+                          ? 'today'
+                          : 'from ${shortDate(parseYmd(t.created))}',
+                      style:
+                          const TextStyle(fontSize: 10, color: Palette.muted)),
                 ),
               if (!t.done)
                 IconButton(
                   tooltip: 'Edit task',
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.edit_outlined, size: 15, color: Palette.muted),
+                  icon: const Icon(Icons.edit_outlined,
+                      size: 15, color: Palette.muted),
                   onPressed: () => _showEditDialog(context),
                 ),
               IconButton(
                 tooltip: 'Tags',
                 visualDensity: VisualDensity.compact,
-                icon: Icon(Icons.label_outline, size: 15,
-                    color: t.tags.isNotEmpty ? Palette.accent.withValues(alpha: 0.7) : Palette.muted.withValues(alpha: 0.4)),
+                icon: Icon(Icons.label_outline,
+                    size: 15,
+                    color: t.tags.isNotEmpty
+                        ? Palette.accent.withValues(alpha: 0.7)
+                        : Palette.muted.withValues(alpha: 0.4)),
                 onPressed: () => _showTagsDialog(context),
               ),
               IconButton(
-                tooltip: t.eventUid != null ? 'Change linked event' : 'Link to a calendar event',
+                tooltip: t.eventUid != null
+                    ? 'Change linked event'
+                    : 'Link to a calendar event',
                 visualDensity: VisualDensity.compact,
-                icon: Icon(Icons.event_outlined, size: 15,
-                    color: t.eventUid != null ? Palette.accent.withValues(alpha: 0.8) : Palette.muted.withValues(alpha: 0.4)),
+                icon: Icon(Icons.event_outlined,
+                    size: 15,
+                    color: t.eventUid != null
+                        ? Palette.accent.withValues(alpha: 0.8)
+                        : Palette.muted.withValues(alpha: 0.4)),
                 onPressed: () async {
-                  final e = await pickEvent(context, state, current: t.eventUid);
+                  final e =
+                      await pickEvent(context, state, current: t.eventUid);
                   if (e != null) await state.linkTaskToEvent(t, e);
                 },
               ),
@@ -1099,7 +1625,8 @@ class _TaskTile extends StatelessWidget {
                 IconButton(
                   tooltip: 'Set deadline',
                   visualDensity: VisualDensity.compact,
-                  icon: Icon(Icons.schedule, size: 16, color: Palette.muted.withValues(alpha: 0.4)),
+                  icon: Icon(Icons.schedule,
+                      size: 16, color: Palette.muted.withValues(alpha: 0.4)),
                   onPressed: () => _pickDeadline(context),
                 )
               else
@@ -1107,14 +1634,18 @@ class _TaskTile extends StatelessWidget {
                 PopupMenuButton<bool>(
                   tooltip: 'Deadline',
                   icon: Icon(Icons.schedule, size: 16, color: dlColor),
-                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                  onSelected: (remove) => remove ? state.setTaskDeadline(t, null) : _pickDeadline(context),
+                  style:
+                      const ButtonStyle(visualDensity: VisualDensity.compact),
+                  onSelected: (remove) => remove
+                      ? state.setTaskDeadline(t, null)
+                      : _pickDeadline(context),
                   itemBuilder: (_) => const [
                     PopupMenuItem(
                       value: false,
                       height: 36,
                       child: Row(children: [
-                        Icon(Icons.edit_calendar_outlined, size: 16, color: Palette.muted),
+                        Icon(Icons.edit_calendar_outlined,
+                            size: 16, color: Palette.muted),
                         SizedBox(width: 10),
                         Text('Change deadline', style: TextStyle(fontSize: 13)),
                       ]),
@@ -1123,7 +1654,8 @@ class _TaskTile extends StatelessWidget {
                       value: true,
                       height: 36,
                       child: Row(children: [
-                        Icon(Icons.event_busy_outlined, size: 16, color: Palette.muted),
+                        Icon(Icons.event_busy_outlined,
+                            size: 16, color: Palette.muted),
                         SizedBox(width: 10),
                         Text('Remove deadline', style: TextStyle(fontSize: 13)),
                       ]),
@@ -1148,13 +1680,17 @@ class _TaskTile extends StatelessWidget {
                 children: [
                   for (final tag in t.tags)
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 1),
                       decoration: BoxDecoration(
                         color: Palette.accent.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Palette.accent.withValues(alpha: 0.3)),
+                        border: Border.all(
+                            color: Palette.accent.withValues(alpha: 0.3)),
                       ),
-                      child: Text(tag, style: const TextStyle(fontSize: 10, color: Palette.accent)),
+                      child: Text(tag,
+                          style: const TextStyle(
+                              fontSize: 10, color: Palette.accent)),
                     ),
                 ],
               ),
@@ -1162,11 +1698,11 @@ class _TaskTile extends StatelessWidget {
           if (t.eventUid != null)
             Padding(
               padding: const EdgeInsets.only(left: 36, bottom: 4, right: 8),
-              child: Align(alignment: Alignment.centerLeft, child: TaskEventChip(state: state, task: t)),
+              child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TaskEventChip(state: state, task: t)),
             ),
-          // A task due by its linked event shows that on the event chip instead.
-          if (t.deadline != null && !t.done &&
-              !(t.eventUid != null && t.deadlineEventId == null && t.deadline == t.eventStart))
+          if (t.deadline != null && !t.done)
             Padding(
               padding: const EdgeInsets.only(left: 36, bottom: 4),
               child: GestureDetector(
@@ -1185,7 +1721,8 @@ class _TaskTile extends StatelessWidget {
                         onTap: () => state.setTaskDeadline(t, null),
                         child: const Padding(
                           padding: EdgeInsets.all(3),
-                          child: Icon(Icons.close, size: 13, color: Palette.muted),
+                          child:
+                              Icon(Icons.close, size: 13, color: Palette.muted),
                         ),
                       ),
                     ),
@@ -1198,7 +1735,6 @@ class _TaskTile extends StatelessWidget {
     );
   }
 }
-
 
 // ------------------------------------------------------------------ task archive
 
@@ -1226,7 +1762,8 @@ class _TaskArchive extends StatelessWidget {
           children: [
             TextButton(
               onPressed: () => state.clearOldArchivedTasks(),
-              child: const Text('Clear 7d+', style: TextStyle(fontSize: 11, color: Palette.muted)),
+              child: const Text('Clear 7d+',
+                  style: TextStyle(fontSize: 11, color: Palette.muted)),
             ),
             const Icon(Icons.expand_more, size: 16, color: Palette.muted),
           ],
@@ -1239,7 +1776,8 @@ class _TaskArchive extends StatelessWidget {
               child: Row(
                 children: [
                   const SizedBox(width: 4),
-                  Icon(Icons.check_circle_outline, size: 16, color: Palette.muted.withValues(alpha: 0.5)),
+                  Icon(Icons.check_circle_outline,
+                      size: 16, color: Palette.muted.withValues(alpha: 0.5)),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -1261,7 +1799,8 @@ class _TaskArchive extends StatelessWidget {
                     cursor: SystemMouseCursors.click,
                     child: GestureDetector(
                       onTap: () => state.deleteTask(t),
-                      child: const Icon(Icons.close, size: 14, color: Palette.muted),
+                      child: const Icon(Icons.close,
+                          size: 14, color: Palette.muted),
                     ),
                   ),
                   const SizedBox(width: 4),
@@ -1282,6 +1821,7 @@ class _WeekStrip extends StatelessWidget {
 
   final AppState state;
   final DateTime viewDate;
+
   /// Opens the week review.
   final VoidCallback? onStats;
 
@@ -1301,23 +1841,26 @@ class _WeekStrip extends StatelessWidget {
                         onTap: onStats,
                         child: const Tooltip(
                           message: 'Week stats',
-                          child: Icon(Icons.bar_chart, size: 18, color: Palette.muted),
+                          child: Icon(Icons.bar_chart,
+                              size: 18, color: Palette.muted),
                         ),
                       ),
                     )),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              for (var i = 0; i < 7; i++) Builder(builder: (_) {
-                final monday = today.subtract(Duration(days: today.weekday - 1));
-                final day = monday.add(Duration(days: i));
-                return _DayBar(
-                  day: day,
-                  score: day.isAfter(today) ? 0.0 : state.dayScore(day),
-                  isToday: day == today,
-                  isSelected: day == viewDate,
-                );
-              }),
+              for (var i = 0; i < 7; i++)
+                Builder(builder: (_) {
+                  final monday =
+                      today.subtract(Duration(days: today.weekday - 1));
+                  final day = monday.add(Duration(days: i));
+                  return _DayBar(
+                    day: day,
+                    score: day.isAfter(today) ? 0.0 : state.dayScore(day),
+                    isToday: day == today,
+                    isSelected: day == viewDate,
+                  );
+                }),
             ],
           ),
         ],
@@ -1327,7 +1870,11 @@ class _WeekStrip extends StatelessWidget {
 }
 
 class _DayBar extends StatelessWidget {
-  const _DayBar({required this.day, required this.score, required this.isToday, required this.isSelected});
+  const _DayBar(
+      {required this.day,
+      required this.score,
+      required this.isToday,
+      required this.isSelected});
 
   final DateTime day;
   final double score;
@@ -1345,7 +1892,8 @@ class _DayBar extends StatelessWidget {
             width: 26,
             height: 64,
             alignment: Alignment.bottomCenter,
-            decoration: BoxDecoration(color: Palette.empty, borderRadius: BorderRadius.circular(6)),
+            decoration: BoxDecoration(
+                color: Palette.empty, borderRadius: BorderRadius.circular(6)),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 400),
               width: 26,
@@ -1353,7 +1901,12 @@ class _DayBar extends StatelessWidget {
               decoration: BoxDecoration(
                 color: color.withValues(alpha: 0.85),
                 borderRadius: BorderRadius.circular(6),
-                boxShadow: score > 0 ? [BoxShadow(color: color.withValues(alpha: 0.35), blurRadius: 8)] : const [],
+                boxShadow: score > 0
+                    ? [
+                        BoxShadow(
+                            color: color.withValues(alpha: 0.35), blurRadius: 8)
+                      ]
+                    : const [],
               ),
             ),
           ),
@@ -1361,10 +1914,14 @@ class _DayBar extends StatelessWidget {
           Text(_days[day.weekday - 1].substring(0, 1),
               style: TextStyle(
                   fontSize: 11,
-                  fontWeight: (isToday || isSelected) ? FontWeight.w800 : FontWeight.w400,
-                  color: isSelected && !isToday ? Palette.accent.withValues(alpha: 0.6)
-                       : isToday ? Palette.accent
-                       : Palette.muted)),
+                  fontWeight: (isToday || isSelected)
+                      ? FontWeight.w800
+                      : FontWeight.w400,
+                  color: isSelected && !isToday
+                      ? Palette.accent.withValues(alpha: 0.6)
+                      : isToday
+                          ? Palette.accent
+                          : Palette.muted)),
         ],
       ),
     );
@@ -1380,9 +1937,12 @@ class _GymCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final plan = nextGym(state.gym, state.today);
     final session = state.sessionToday;
-    final inactive = plan.lastDate != null && (plan.daysSince ?? 0) >= 5;
+    // No nagging on a rest day: the reminder waits for the next training day.
+    final inactive =
+        session != null && plan.lastDate != null && (plan.daysSince ?? 0) >= 5;
     const warningOrange = Color(0xFFFF8C00);
-    final items = session == null ? const <RotaItem>[] : rotaItems(session, state.gym);
+    final items =
+        session == null ? const <RotaItem>[] : rotaItems(session, state.gym);
     return GlowPanel(
       glow: inactive ? warningOrange : Palette.accent,
       child: Column(
@@ -1394,15 +1954,21 @@ class _GymCard extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 6),
               child: WordText(
                 '${plan.daysSince} days since last session — time to go!',
-                style: const TextStyle(fontSize: 12, color: warningOrange, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                    fontSize: 12,
+                    color: warningOrange,
+                    fontWeight: FontWeight.w600),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
           if (session == null)
-            const Text('Sunday off. Back to the rota tomorrow.', style: TextStyle(color: Palette.muted))
+            const Text('Sunday off. Back to the rota tomorrow.',
+                style: TextStyle(color: Palette.muted))
           else ...[
-            Text('${session.label}${state.doingHomeToday ? '' : '  ·  Day ${state.rotaDayNumber(state.today)} of ${state.rota.length}'}',
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            Text(
+                '${session.label}${state.doingHomeToday ? '' : '  ·  Day ${state.rotaDayNumber(state.today)} of ${state.rota.length}'}',
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
             for (final it in items)
               Padding(
@@ -1410,13 +1976,21 @@ class _GymCard extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: Text(it.name, style: const TextStyle(fontSize: 13))),
+                    Expanded(
+                        child: Text(it.name,
+                            style: const TextStyle(fontSize: 13))),
+                    const SizedBox(width: 10),
                     Text(
-                      it.target != null ? '${fmtNum(it.target!)} ${it.unit}' : it.ex.scheme,
+                      it.target != null
+                          ? '${fmtNum(it.target!)} ${it.unit}'
+                          : it.ex.scheme,
                       style: TextStyle(
                         fontSize: 13,
-                        color: it.target != null ? Palette.accent : Palette.muted,
-                        fontWeight: it.target != null ? FontWeight.w600 : FontWeight.w400,
+                        color:
+                            it.target != null ? Palette.accent : Palette.muted,
+                        fontWeight: it.target != null
+                            ? FontWeight.w600
+                            : FontWeight.w400,
                       ),
                     ),
                   ],
@@ -1453,10 +2027,10 @@ class _StudyTimerBody extends StatefulWidget {
 class _StudyTimerBodyState extends State<_StudyTimerBody> {
   AppState get s => widget.state;
 
-  bool get _running  => s.studyTimerRunning;
-  int  get _seconds  => s.studyTimerSeconds;
+  bool get _running => s.studyTimerRunning;
+  int get _seconds => s.studyTimerSeconds;
   bool get _countdown => s.studyTimerCountdown;
-  int  get _target    => s.studyCountdownMinutes;
+  int get _target => s.studyCountdownMinutes;
 
   int get _displaySeconds {
     if (!_countdown) return _seconds;
@@ -1469,8 +2043,10 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
     final m = await showDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Minutes so far (${s.timerHabit})', style: const TextStyle(fontSize: 15)),
+        title: Text('Minutes so far (${s.timerHabit})',
+            style: const TextStyle(fontSize: 15)),
         content: TextField(
+          cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
           controller: ctrl,
           autofocus: true,
           keyboardType: TextInputType.number,
@@ -1478,8 +2054,12 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
           onSubmitted: (v) => Navigator.pop(ctx, int.tryParse(v.trim())),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, int.tryParse(ctrl.text.trim())), child: const Text('Set')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () =>
+                  Navigator.pop(ctx, int.tryParse(ctrl.text.trim())),
+              child: const Text('Set')),
         ],
       ),
     );
@@ -1495,8 +2075,9 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
     final h = total ~/ 3600;
     final m = (total % 3600) ~/ 60;
     final sec = total % 60;
-    if (h > 0) return '${h.toString().padLeft(2,'0')}:${m.toString().padLeft(2,'0')}:${sec.toString().padLeft(2,'0')}';
-    return '${m.toString().padLeft(2,'0')}:${sec.toString().padLeft(2,'0')}';
+    if (h > 0)
+      return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}:${sec.toString().padLeft(2, '0')}';
+    return '${m.toString().padLeft(2, '0')}:${sec.toString().padLeft(2, '0')}';
   }
 
   double get _progress {
@@ -1518,7 +2099,8 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
   /// Saved minutes since [fromUtc], plus the session on the clock now.
   int _minsSince(DateTime fromUtc) =>
       s.studySessions
-          .where((e) => e.habitName == s.timerHabit && !e.start.isBefore(fromUtc))
+          .where(
+              (e) => e.habitName == s.timerHabit && !e.start.isBefore(fromUtc))
           .fold(0, (sum, e) => sum + e.minutes) +
       _seconds ~/ 60;
 
@@ -1527,7 +2109,8 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
     final day = ymd(DateTime.now());
     final parts = [
       for (final h in s.timerHabits)
-        if (h != s.timerHabit && s.timedMinutes(h, day) > 0) '$h ${_hm(s.timedMinutes(h, day))}',
+        if (h != s.timerHabit && s.timedMinutes(h, day) > 0)
+          '$h ${_hm(s.timedMinutes(h, day))}',
     ];
     return parts.isEmpty ? '' : ' · ${parts.join(' · ')}';
   }
@@ -1545,30 +2128,36 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
   Widget build(BuildContext context) {
     final accentOrMuted = _running ? Palette.accent : Palette.text;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SectionTitle(s.timerHabit, trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _ModeToggle(
-            countdown: _countdown,
-            onChanged: (v) => s.setStudyCountdownMode(v),
-          ),
-          const SizedBox(width: 8),
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              onTap: () => showDialog(context: context, builder: (_) => _StudyStatsDialog(state: s)),
-              child: const Tooltip(
-                message: 'All sessions',
-                child: Icon(Icons.bar_chart, size: 18, color: Palette.muted),
+      SectionTitle(s.timerHabit,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _ModeToggle(
+                countdown: _countdown,
+                onChanged: (v) => s.setStudyCountdownMode(v),
               ),
-            ),
-          ),
-        ],
-      )),
+              const SizedBox(width: 8),
+              MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: () => showDialog(
+                      context: context,
+                      builder: (_) => _StudyStatsDialog(state: s)),
+                  child: const Tooltip(
+                    message: 'All sessions',
+                    child:
+                        Icon(Icons.bar_chart, size: 18, color: Palette.muted),
+                  ),
+                ),
+              ),
+            ],
+          )),
       // What the timer is timing. Switchable only at zero, so a session is one habit.
       if (s.timerHabits.length > 1) ...[
         Tooltip(
-          message: _seconds > 0 || _running ? 'Stop and save this session to switch' : '',
+          message: _seconds > 0 || _running
+              ? 'Stop and save this session to switch'
+              : '',
           child: Opacity(
             opacity: _seconds > 0 || _running ? 0.45 : 1,
             child: Align(
@@ -1580,7 +2169,8 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
                   border: Border.all(color: Palette.line),
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  for (final h in s.timerHabits) _Pill(h, h == s.timerHabit, () => s.setTimerHabit(h)),
+                  for (final h in s.timerHabits)
+                    _Pill(h, h == s.timerHabit, () => s.setTimerHabit(h)),
                 ]),
               ),
             ),
@@ -1592,16 +2182,27 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
       // countdown target picker (only when countdown mode and not running)
       if (_countdown && !_running) ...[
         Row(children: [
-          const Text('Target', style: TextStyle(fontSize: 12, color: Palette.muted)),
+          const Text('Target',
+              style: TextStyle(fontSize: 12, color: Palette.muted)),
           const SizedBox(width: 8),
-          _CountBtn(icon: Icons.remove, onTap: () { s.setStudyCountdownMinutes(_target - 5); }),
+          _CountBtn(
+              icon: Icons.remove,
+              onTap: () {
+                s.setStudyCountdownMinutes(_target - 5);
+              }),
           const SizedBox(width: 6),
           SizedBox(
             width: 42,
-            child: Text('${_target}m', textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            child: Text('${_target}m',
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           ),
-          _CountBtn(icon: Icons.add, onTap: () { s.setStudyCountdownMinutes(_target + 5); }),
+          _CountBtn(
+              icon: Icons.add,
+              onTap: () {
+                s.setStudyCountdownMinutes(_target + 5);
+              }),
         ]),
         const SizedBox(height: 8),
       ],
@@ -1630,19 +2231,21 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
               cursor: SystemMouseCursors.click,
               child: GestureDetector(
                 onTap: _editTime,
-                child: Text(_fmt, style: TextStyle(
-                  fontSize: 36,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: 'monospace',
-                  color: accentOrMuted,
-                  letterSpacing: 1,
-                )),
+                child: Text(_fmt,
+                    style: TextStyle(
+                      fontSize: 36,
+                      fontWeight: FontWeight.w700,
+                      fontFamily: 'monospace',
+                      color: accentOrMuted,
+                      letterSpacing: 1,
+                    )),
               ),
             ),
           ),
           const Spacer(),
           if (!_running)
-            _TimerBtn(Icons.play_arrow, _seconds > 0 ? 'Resume' : 'Start', Palette.accent, s.startStudyTimer)
+            _TimerBtn(Icons.play_arrow, _seconds > 0 ? 'Resume' : 'Start',
+                Palette.accent, s.startStudyTimer)
           else
             _TimerBtn(Icons.pause, 'Pause', Palette.muted, s.pauseStudyTimer),
           if (_seconds > 0) ...[
@@ -1653,19 +2256,30 @@ class _StudyTimerBodyState extends State<_StudyTimerBody> {
       ]),
       const SizedBox(height: 6),
       if (s.studyTimerNotice != null) ...[
-        Text(s.studyTimerNotice!, style: const TextStyle(fontSize: 12, color: Palette.warn)),
+        Text(s.studyTimerNotice!,
+            style: const TextStyle(fontSize: 12, color: Palette.warn)),
         const SizedBox(height: 4),
       ],
       // quick stat row
       if (!_running && _seconds > 0) ...[
         const Text('Paused. Press play to continue, or stop to save.',
-            style: TextStyle(fontSize: 12, color: Palette.accent, fontWeight: FontWeight.w600)),
+            style: TextStyle(
+                fontSize: 12,
+                color: Palette.accent,
+                fontWeight: FontWeight.w600)),
         const SizedBox(height: 4),
       ],
       Row(children: [
-        Text(
-          '${_todayTotal()} today · ${_weekTotal()} this week${_othersToday()}',
-          style: const TextStyle(fontSize: 11, color: Palette.muted),
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: () => showDialog(
+                context: context, builder: (_) => _StudyStatsDialog(state: s)),
+            child: Text(
+              '${_todayTotal()} today · ${_weekTotal()} this week${_othersToday()}',
+              style: const TextStyle(fontSize: 11, color: Palette.muted),
+            ),
+          ),
         ),
       ]),
     ]);
@@ -1701,24 +2315,27 @@ class _Pill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MouseRegion(
-    cursor: SystemMouseCursors.click,
-    child: GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: active ? Palette.accent.withValues(alpha: 0.15) : Colors.transparent,
-          borderRadius: BorderRadius.circular(5),
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: active
+                  ? Palette.accent.withValues(alpha: 0.15)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(5),
+            ),
+            child: Text(label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  color: active ? Palette.accent : Palette.muted,
+                )),
+          ),
         ),
-        child: Text(label, style: TextStyle(
-          fontSize: 11,
-          fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-          color: active ? Palette.accent : Palette.muted,
-        )),
-      ),
-    ),
-  );
+      );
 }
 
 class _CountBtn extends StatelessWidget {
@@ -1728,20 +2345,21 @@ class _CountBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MouseRegion(
-    cursor: SystemMouseCursors.click,
-    child: GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 24, height: 24,
-        decoration: BoxDecoration(
-          color: Palette.panel,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: Palette.line),
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: Palette.panel,
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: Palette.line),
+            ),
+            child: Icon(icon, size: 14, color: Palette.muted),
+          ),
         ),
-        child: Icon(icon, size: 14, color: Palette.muted),
-      ),
-    ),
-  );
+      );
 }
 
 class _TimerBtn extends StatelessWidget {
@@ -1753,23 +2371,24 @@ class _TimerBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Tooltip(
-    message: tooltip,
-    child: MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          width: 36, height: 36,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.12),
-            shape: BoxShape.circle,
-            border: Border.all(color: color.withValues(alpha: 0.3)),
+        message: tooltip,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: onTap,
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+                border: Border.all(color: color.withValues(alpha: 0.3)),
+              ),
+              child: Icon(icon, color: color, size: 18),
+            ),
           ),
-          child: Icon(icon, color: color, size: 18),
         ),
-      ),
-    ),
-  );
+      );
 }
 
 // ---------------------------------------------------------------- study stats dialog
@@ -1778,7 +2397,7 @@ class _StudyStatsDialog extends StatelessWidget {
   const _StudyStatsDialog({required this.state});
   final AppState state;
 
-  String _fmtDuration(int mins) {
+  static String _fmtDuration(int mins) {
     if (mins == 0) return '0 min';
     if (mins < 60) return '$mins min';
     final h = mins ~/ 60;
@@ -1789,91 +2408,280 @@ class _StudyStatsDialog extends StatelessWidget {
   int _sumMins(Iterable<StudySession> sessions) =>
       sessions.fold(0, (s, e) => s + e.minutes);
 
+  Future<void> _edit(BuildContext context, StudySession? x) async {
+    final r = await showDialog<_SessionEdit>(
+        context: context, builder: (_) => _SessionDialog(session: x));
+    if (r == null) return;
+    if (x == null) {
+      await state.logStudySession(state.timerHabit, start: r.start, minutes: r.minutes);
+    } else if (r.delete) {
+      await state.deleteStudySession(x);
+    } else {
+      await state.editStudySession(x, start: r.start, minutes: r.minutes);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
-    final now = DateTime.now().toUtc();
-    final todayStr = ymd(now);
-    final monday   = weekStartUtc();
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: state, builder: (context, _) => _build(context));
+
+  Widget _build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final monday = today.subtract(Duration(days: today.weekday - 1));
     final monthAgo = now.subtract(const Duration(days: 30));
+    DateTime dayOf(StudySession e) {
+      final l = e.start.toLocal();
+      return DateTime(l.year, l.month, l.day);
+    }
 
     final habit = state.timerHabit;
-    final sessions = state.studySessions.where((e) => e.habitName == habit).toList();
-    final todayMins  = _sumMins(sessions.where((e) => ymd(e.start) == todayStr));
-    final weekMins   = _sumMins(sessions.where((e) => !e.start.isBefore(monday)));
-    final monthMins  = _sumMins(sessions.where((e) => e.start.isAfter(monthAgo)));
-    final totalMins  = _sumMins(sessions);
+    final sessions =
+        state.studySessions.where((e) => e.habitName == habit).toList();
+    final todayMins = _sumMins(sessions.where((e) => dayOf(e) == today));
+    final weekMins = _sumMins(sessions.where((e) => !dayOf(e).isBefore(monday)));
+    final monthMins =
+        _sumMins(sessions.where((e) => e.start.isAfter(monthAgo)));
+    final totalMins = _sumMins(sessions);
 
     return Dialog(
       backgroundColor: Palette.panelHi,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       child: SizedBox(
         width: 480,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          // header
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 16, 0),
-            child: Row(children: [
-              Text('$habit sessions', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-              const Spacer(),
-              IconButton(
-                icon: const Icon(Icons.close, size: 18, color: Palette.muted),
-                onPressed: () => Navigator.pop(context),
+        child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // header
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 16, 0),
+                child: Row(children: [
+                  Text('$habit sessions',
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w700)),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: () => _edit(context, null),
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('Add', style: TextStyle(fontSize: 13)),
+                  ),
+                  IconButton(
+                    icon:
+                        const Icon(Icons.close, size: 18, color: Palette.muted),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ]),
               ),
-            ]),
-          ),
-          // summary row
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
-            child: Row(children: [
-              _StatTile('Today',    _fmtDuration(todayMins)),
-              _StatTile('This week', _fmtDuration(weekMins)),
-              _StatTile('30 days',  _fmtDuration(monthMins)),
-              _StatTile('All time', _fmtDuration(totalMins)),
-            ]),
-          ),
-          const SizedBox(height: 14),
-          const Divider(height: 1, color: Palette.line),
-          // session list
-          if (sessions.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('No sessions yet. Start the timer and stop it to save one.',
-                  style: TextStyle(color: Palette.muted, fontSize: 13)),
-            )
-          else
-            SizedBox(
-              height: 320,
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                itemCount: sessions.length,
-                itemBuilder: (context, i) {
-                  final session = sessions[i];
-                  final local   = session.start.toLocal();
-                  final dateStr = ymd(session.start);
-                  final diff    = DateTime(now.year, now.month, now.day)
-                      .difference(DateTime(local.year, local.month, local.day)).inDays;
-                  final dayLabel = diff == 0 ? 'Today' : diff == 1 ? 'Yesterday' : dateStr;
-                  final timeStr  = '${local.hour.toString().padLeft(2,'0')}:${local.minute.toString().padLeft(2,'0')}';
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(children: [
-                      SizedBox(
-                        width: 90,
-                        child: Text(dayLabel, style: const TextStyle(fontSize: 13, color: Palette.muted)),
-                      ),
-                      SizedBox(
-                        width: 50,
-                        child: Text(timeStr, style: const TextStyle(fontSize: 13, fontFamily: 'monospace')),
-                      ),
-                      Text(_fmtDuration(session.minutes),
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    ]),
-                  );
-                },
+              // summary row
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+                child: Row(children: [
+                  _StatTile('Today', _fmtDuration(todayMins)),
+                  _StatTile('This week', _fmtDuration(weekMins)),
+                  _StatTile('30 days', _fmtDuration(monthMins)),
+                  _StatTile('All time', _fmtDuration(totalMins)),
+                ]),
               ),
+              const SizedBox(height: 14),
+              const Divider(height: 1, color: Palette.line),
+              // session list
+              if (sessions.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('No sessions yet.',
+                      style: TextStyle(color: Palette.muted, fontSize: 13)),
+                )
+              else
+                SizedBox(
+                  height: 320,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    itemCount: sessions.length,
+                    itemBuilder: (context, i) {
+                      final session = sessions[i];
+                      final local = session.start.toLocal();
+                      final diff = today.difference(dayOf(session)).inDays;
+                      final dayLabel = diff == 0
+                          ? 'Today'
+                          : diff == 1
+                              ? 'Yesterday'
+                              : '${const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][local.weekday - 1]} ${shortDate(local)}';
+                      final end = local.add(Duration(minutes: session.minutes));
+                      String hm(DateTime d) =>
+                          '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+                      return HoverBuilder(
+                        builder: (context, hovering) => InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: () => _edit(context, session),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 2),
+                            child: SizedBox(
+                              height: 30,
+                              child: Row(children: [
+                                SizedBox(
+                                  width: 100,
+                                  child: Text(dayLabel,
+                                      style: const TextStyle(
+                                          fontSize: 13, color: Palette.muted)),
+                                ),
+                                SizedBox(
+                                  width: 110,
+                                  child: Text('${hm(local)}–${hm(end)}',
+                                      style: const TextStyle(
+                                          fontSize: 13,
+                                          fontFeatures: [FontFeature.tabularFigures()])),
+                                ),
+                                Text(_fmtDuration(session.minutes),
+                                    style: const TextStyle(
+                                        fontSize: 13, fontWeight: FontWeight.w600)),
+                                const Spacer(),
+                                if (hovering) ...[
+                                  const Icon(Icons.edit_outlined,
+                                      size: 15, color: Palette.muted),
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    tooltip: 'Delete',
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.delete_outline,
+                                        size: 16, color: Palette.muted),
+                                    onPressed: () =>
+                                        state.deleteStudySession(session),
+                                  ),
+                                ],
+                              ]),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ]),
+      ),
+    );
+  }
+}
+
+typedef _SessionEdit = ({DateTime start, int minutes, bool delete});
+
+/// Add or correct a session: date, start time and minutes.
+class _SessionDialog extends StatefulWidget {
+  const _SessionDialog({this.session});
+  final StudySession? session;
+
+  @override
+  State<_SessionDialog> createState() => _SessionDialogState();
+}
+
+class _SessionDialogState extends State<_SessionDialog> {
+  late DateTime _start;
+  late final TextEditingController _mins;
+
+  @override
+  void initState() {
+    super.initState();
+    final x = widget.session;
+    _mins = TextEditingController(text: x == null ? '' : '${x.minutes}');
+    if (x != null) {
+      _start = x.start.toLocal();
+    } else {
+      final n = DateTime.now();
+      _start = DateTime(n.year, n.month, n.day, n.hour, n.minute);
+    }
+  }
+
+  @override
+  void dispose() {
+    _mins.dispose();
+    super.dispose();
+  }
+
+  int? get _minutes {
+    final v = int.tryParse(_mins.text.trim());
+    return v == null || v <= 0 || v > 24 * 60 ? null : v;
+  }
+
+  Future<void> _pickDate() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _start,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (d != null) {
+      setState(() => _start = DateTime(d.year, d.month, d.day, _start.hour, _start.minute));
+    }
+  }
+
+  Future<void> _pickTime() async {
+    final t = await showTimePicker(
+        context: context, initialTime: TimeOfDay.fromDateTime(_start));
+    if (t != null) {
+      setState(() => _start = DateTime(_start.year, _start.month, _start.day, t.hour, t.minute));
+    }
+  }
+
+  void _save() {
+    final m = _minutes;
+    if (m == null) return;
+    Navigator.pop(context, (start: _start, minutes: m, delete: false));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final editing = widget.session != null;
+    final hm =
+        '${_start.hour.toString().padLeft(2, '0')}:${_start.minute.toString().padLeft(2, '0')}';
+    Widget field(String label, String value, VoidCallback onTap) => Expanded(
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(8),
+            child: InputDecorator(
+              decoration: InputDecoration(labelText: label, isDense: true),
+              child: Text(value, style: const TextStyle(fontSize: 14)),
             ),
+          ),
+        );
+    return AlertDialog(
+      title: Text(editing ? 'Edit session' : 'Add session'),
+      content: SizedBox(
+        width: 380,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            field('Date', prettyDate(_start), _pickDate),
+            const SizedBox(width: 12),
+            SizedBox(width: 110, child: Row(children: [field('Start', hm, _pickTime)])),
+          ]),
+          const SizedBox(height: 14),
+          TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+            controller: _mins,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(labelText: 'Minutes', isDense: true),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _save(),
+          ),
         ]),
       ),
+      actions: [
+        if (editing)
+          TextButton(
+            onPressed: () => Navigator.pop(
+                context, (start: _start, minutes: 0, delete: true)),
+            style: TextButton.styleFrom(foregroundColor: Palette.warn),
+            child: const Text('Delete'),
+          ),
+        TextButton(
+            onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+            onPressed: _minutes == null ? null : _save,
+            child: Text(editing ? 'Save' : 'Add')),
+      ],
     );
   }
 }
@@ -1885,12 +2693,15 @@ class _StatTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Expanded(
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: const TextStyle(fontSize: 11, color: Palette.muted)),
-      const SizedBox(height: 2),
-      Text(value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-    ]),
-  );
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label,
+              style: const TextStyle(fontSize: 11, color: Palette.muted)),
+          const SizedBox(height: 2),
+          Text(value,
+              style:
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+        ]),
+      );
 }
 
 // ------------------------------------------------------------------ new habit
@@ -1935,6 +2746,7 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
                 SizedBox(
                   width: 70,
                   child: TextField(
+                    cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                     controller: emoji,
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 22),
@@ -1944,11 +2756,14 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: TextField(
+                    cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                     controller: name,
                     autofocus: true,
                     decoration: InputDecoration(
                       labelText: 'Name',
-                      errorText: taken ? 'You already have a habit with this name' : null,
+                      errorText: taken
+                          ? 'You already have a habit with this name'
+                          : null,
                     ),
                     onChanged: (_) => setState(() {}),
                   ),
@@ -1958,9 +2773,18 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
             const SizedBox(height: 18),
             SegmentedButton<HabitKind>(
               segments: const [
-                ButtonSegment(value: HabitKind.check, label: Text('Tick'), icon: Icon(Icons.check)),
-                ButtonSegment(value: HabitKind.count, label: Text('Count'), icon: Icon(Icons.tag)),
-                ButtonSegment(value: HabitKind.time, label: Text('Minutes'), icon: Icon(Icons.timer_outlined)),
+                ButtonSegment(
+                    value: HabitKind.check,
+                    label: Text('Tick'),
+                    icon: Icon(Icons.check)),
+                ButtonSegment(
+                    value: HabitKind.count,
+                    label: Text('Count'),
+                    icon: Icon(Icons.tag)),
+                ButtonSegment(
+                    value: HabitKind.time,
+                    label: Text('Minutes'),
+                    icon: Icon(Icons.timer_outlined)),
               ],
               selected: {kind},
               onSelectionChanged: (v) => setState(() => kind = v.first),
@@ -1968,10 +2792,16 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
             if (kind != HabitKind.check) ...[
               const SizedBox(height: 12),
               TextField(
+                cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                 controller: goal,
                 keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                decoration: InputDecoration(labelText: kind == HabitKind.time ? 'Daily goal (minutes)' : 'Daily goal'),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))
+                ],
+                decoration: InputDecoration(
+                    labelText: kind == HabitKind.time
+                        ? 'Daily goal (minutes)'
+                        : 'Daily goal'),
               ),
             ],
             const SizedBox(height: 18),
@@ -1979,7 +2809,9 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel')),
         FilledButton(
           onPressed: name.text.trim().isEmpty || taken
               ? null
@@ -2013,7 +2845,8 @@ class _FlashcardDueCard extends StatelessWidget {
     if (total == 0 && state.ankiCards.isEmpty) return const SizedBox.shrink();
 
     // Review streak
-    final today = DateTime.utc(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+    final today = DateTime.utc(
+        DateTime.now().year, DateTime.now().month, DateTime.now().day);
     final log = state.reviewLog;
     final todayKey = ymd(today);
     final reviewedToday = log[todayKey]?[1] ?? 0;
@@ -2022,8 +2855,10 @@ class _FlashcardDueCard extends StatelessWidget {
     if (streak > 0) {
       for (var i = 1; i <= 365; i++) {
         final k = ymd(today.subtract(Duration(days: i)));
-        if ((log[k]?[1] ?? 0) > 0) streak++;
-        else break;
+        if ((log[k]?[1] ?? 0) > 0)
+          streak++;
+        else
+          break;
       }
     }
 
@@ -2032,7 +2867,8 @@ class _FlashcardDueCard extends StatelessWidget {
     final forecastCounts = {for (final d in forecastDays) d: 0};
     forecastCounts[today] = total;
     // New cards still waiting after today come in at the daily limit.
-    var newLeft = state.ankiCards.where((c) => c.isNew && !c.suspended).length - newToday;
+    var newLeft =
+        state.ankiCards.where((c) => c.isNew && !c.suspended).length - newToday;
     for (final d in forecastDays.skip(1)) {
       final n = math.min(AppState.newCardDailyLimit, math.max(0, newLeft));
       forecastCounts[d] = n;
@@ -2041,7 +2877,8 @@ class _FlashcardDueCard extends StatelessWidget {
     for (final c in state.ankiCards) {
       if (c.due != null && !c.isDue && !c.suspended) {
         final d = DateTime.utc(c.due!.year, c.due!.month, c.due!.day);
-        if (forecastCounts.containsKey(d)) forecastCounts[d] = forecastCounts[d]! + 1;
+        if (forecastCounts.containsKey(d))
+          forecastCounts[d] = forecastCounts[d]! + 1;
       }
     }
     final maxF = forecastCounts.values.fold(1, math.max);
@@ -2066,35 +2903,53 @@ class _FlashcardDueCard extends StatelessWidget {
               ),
               if (streak > 0)
                 Text('$streak day streak',
-                    style: const TextStyle(fontSize: 11, color: Palette.muted, fontWeight: FontWeight.w600)),
+                    style: const TextStyle(
+                        fontSize: 11,
+                        color: Palette.muted,
+                        fontWeight: FontWeight.w600)),
             ])
           else
             Row(children: [
               if (due > 0) ...[
-                Text('$due', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: accent)),
+                Text('$due',
+                    style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w700,
+                        color: accent)),
                 const SizedBox(width: 6),
-                const Text('due', style: TextStyle(fontSize: 13, color: Palette.muted)),
+                const Text('due',
+                    style: TextStyle(fontSize: 13, color: Palette.muted)),
                 const SizedBox(width: 16),
               ],
               if (newToday > 0) ...[
-                Text('+$newToday', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: Palette.muted)),
+                Text('+$newToday',
+                    style: const TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w700,
+                        color: Palette.muted)),
                 const SizedBox(width: 6),
-                const Text('new', style: TextStyle(fontSize: 13, color: Palette.muted)),
+                const Text('new',
+                    style: TextStyle(fontSize: 13, color: Palette.muted)),
               ],
               if (reviewedToday > 0) ...[
                 const SizedBox(width: 16),
-                Text('$reviewedToday done', style: const TextStyle(fontSize: 13, color: Palette.muted)),
+                Text('$reviewedToday done',
+                    style: const TextStyle(fontSize: 13, color: Palette.muted)),
               ],
               const Spacer(),
               if (streak > 0)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                     color: Palette.accent.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text('$streak day streak',
-                      style: const TextStyle(fontSize: 11, color: Palette.accent, fontWeight: FontWeight.w600)),
+                      style: const TextStyle(
+                          fontSize: 11,
+                          color: Palette.accent,
+                          fontWeight: FontWeight.w600)),
                 ),
             ]),
           const SizedBox(height: 12),
@@ -2124,7 +2979,9 @@ class _FlashcardDueCard extends StatelessWidget {
                       '${forecastCounts[forecastDays[i]]!}',
                       style: TextStyle(
                         fontSize: 9,
-                        color: i == 0 && total > 0 ? Palette.accent : Palette.muted,
+                        color: i == 0 && total > 0
+                            ? Palette.accent
+                            : Palette.muted,
                       ),
                     ),
                   ]),
@@ -2154,13 +3011,17 @@ class _WeeklyHabitsCard extends StatelessWidget {
 
     final now = DateTime.now();
     // Last 7 days ending today
-    final days = List.generate(7, (i) => DateTime(now.year, now.month, now.day - 6 + i));
+    final days =
+        List.generate(7, (i) => DateTime(now.year, now.month, now.day - 6 + i));
 
     // Build per-habit completion dots for the last 7 days
     final rows = <({Habit h, int done, List<double> dots})>[];
     for (final h in habits) {
       if (h.quit) continue;
-      final dots = days.map((d) => completionStrength(completion(h.asOf(ymd(d)), h.entries[ymd(d)]))).toList();
+      final dots = days
+          .map((d) =>
+              completionStrength(completion(h.asOf(ymd(d)), h.entries[ymd(d)])))
+          .toList();
       final done = dots.where((v) => v >= 1).length;
       rows.add((h: h, done: done, dots: dots));
     }
@@ -2175,20 +3036,26 @@ class _WeeklyHabitsCard extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 8),
             child: Row(children: [
               Expanded(
-                child: WordText(row.h.emoji.isNotEmpty ? '${row.h.emoji} ${row.h.name}' : row.h.name,
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                child: WordText(
+                    row.h.emoji.isNotEmpty
+                        ? '${row.h.emoji} ${row.h.name}'
+                        : row.h.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12)),
               ),
               const SizedBox(width: 10),
               Row(children: [
                 for (final d in row.dots) ...[
                   Container(
-                    width: 10, height: 10,
+                    width: 10,
+                    height: 10,
                     margin: const EdgeInsets.only(left: 3),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: d > 0
-                          ? Color.lerp(Palette.line, Color(row.h.color).withValues(alpha: 0.85), d)
+                          ? Color.lerp(Palette.line,
+                              Color(row.h.color).withValues(alpha: 0.85), d)
                           : Palette.line,
                     ),
                   ),
@@ -2202,7 +3069,8 @@ class _WeeklyHabitsCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       color: row.done == 7 ? Palette.accent : Palette.muted,
-                      fontWeight: row.done == 7 ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight:
+                          row.done == 7 ? FontWeight.w600 : FontWeight.w400,
                     )),
               ),
             ]),
@@ -2220,7 +3088,7 @@ class _CalorieBudgetCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hs   = state.healthSettings;
+    final hs = state.healthSettings;
     final goal = hs.kcalGoal;
     if (goal == null || goal <= 0) return const SizedBox.shrink();
 
@@ -2230,9 +3098,9 @@ class _CalorieBudgetCard extends StatelessWidget {
         .fold(0, (s, e) => s + e.total.round());
 
     final remaining = goal - total;
-    final over      = remaining < 0;
-    final pct       = (total / goal).clamp(0.0, 1.0);
-    const red       = Colors.redAccent;
+    final over = remaining < 0;
+    final pct = (total / goal).clamp(0.0, 1.0);
+    const red = Colors.redAccent;
 
     return GlowPanel(
       glow: over ? red : Palette.muted,
@@ -2244,7 +3112,8 @@ class _CalorieBudgetCard extends StatelessWidget {
           children: [
             Text('$total',
                 style: TextStyle(
-                  fontSize: 28, fontWeight: FontWeight.w700,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w700,
                   color: over ? red : Palette.text,
                 )),
             const SizedBox(width: 6),
@@ -2284,8 +3153,20 @@ class _EventsCard extends StatelessWidget {
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
   static String _dayLabel(DateTime d) {
-    const mo = ['Jan','Feb','Mar','Apr','May','Jun',
-                 'Jul','Aug','Sep','Oct','Nov','Dec'];
+    const mo = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
+    ];
     return '${d.day} ${mo[d.month - 1]}';
   }
 
@@ -2311,24 +3192,30 @@ class _EventsCard extends StatelessWidget {
     final tomorrow = today.add(const Duration(days: 1));
     final todayEvents = _eventsForDay(today);
     final showTomorrow = now.hour >= 18;
-    final tomorrowEvents = showTomorrow ? _eventsForDay(tomorrow) : <CalendarEvent>[];
+    final tomorrowEvents =
+        showTomorrow ? _eventsForDay(tomorrow) : <CalendarEvent>[];
 
-    if (todayEvents.isEmpty && tomorrowEvents.isEmpty) return const SizedBox.shrink();
+    if (todayEvents.isEmpty && tomorrowEvents.isEmpty)
+      return const SizedBox.shrink();
 
     // deadline color lookup
     Color _dlColor(CalendarEvent e) {
       if (e.calendarId != 'local') return const Color(0xFFE25C5C);
-      final l = state.localEvents.where((x) => x.id == localIdOf(e.uid)).firstOrNull;
+      final l =
+          state.localEvents.where((x) => x.id == localIdOf(e.uid)).firstOrNull;
       return l?.color != null ? Color(l!.color!) : const Color(0xFFE25C5C);
     }
 
     Widget _eventRow(CalendarEvent e, {bool dim = false}) {
       final isDeadline = e.calendarId == 'local' &&
-          (state.localEvents.where((x) => x.id == localIdOf(e.uid)).firstOrNull?.isDeadline ?? false);
+          (state.localEvents
+                  .where((x) => x.id == localIdOf(e.uid))
+                  .firstOrNull
+                  ?.isDeadline ??
+              false);
       final color = isDeadline ? _dlColor(e) : Palette.accent;
-      final timeStr = e.allDay
-          ? (isDeadline ? 'due' : 'all day')
-          : _fmt(e.start.toLocal());
+      final timeStr =
+          e.allDay ? (isDeadline ? 'due' : 'all day') : _fmt(e.start.toLocal());
       return Padding(
         padding: const EdgeInsets.only(bottom: 5),
         child: Row(children: [
@@ -2336,24 +3223,36 @@ class _EventsCard extends StatelessWidget {
             width: 13,
             child: isDeadline
                 ? Icon(Icons.flag, size: 13, color: color)
-                : Center(child: Container(width: 3, height: 24, decoration: BoxDecoration(
-                    color: dim ? color.withValues(alpha: 0.5) : color,
-                    borderRadius: BorderRadius.circular(2)))),
+                : Center(
+                    child: Container(
+                        width: 3,
+                        height: 24,
+                        decoration: BoxDecoration(
+                            color: dim ? color.withValues(alpha: 0.5) : color,
+                            borderRadius: BorderRadius.circular(2)))),
           ),
           const SizedBox(width: 8),
           SizedBox(
             width: 42,
-            child: Text(timeStr, maxLines: 1, softWrap: false, overflow: TextOverflow.clip,
-                style: TextStyle(fontSize: 10,
-                    color: dim ? Palette.muted.withValues(alpha: 0.6) : Palette.muted)),
+            child: Text(timeStr,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.clip,
+                style: TextStyle(
+                    fontSize: 10,
+                    color: dim
+                        ? Palette.muted.withValues(alpha: 0.6)
+                        : Palette.muted)),
           ),
-          Expanded(child: WordText(
+          Expanded(
+              child: WordText(
             e.title.startsWith('⚑ ') ? e.title.substring(2) : e.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
                 fontSize: 12,
-                color: dim ? Palette.text.withValues(alpha: 0.5) : Palette.text),
+                color:
+                    dim ? Palette.text.withValues(alpha: 0.5) : Palette.text),
           )),
         ]),
       );
@@ -2362,11 +3261,13 @@ class _EventsCard extends StatelessWidget {
     return GlowPanel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text('TODAY  ·  ${_dayLabel(today).toUpperCase()}', style: Txt.section),
+          Text('TODAY  ·  ${_dayLabel(today).toUpperCase()}',
+              style: Txt.section),
         ]),
         const SizedBox(height: 10),
         if (todayEvents.isEmpty)
-          const Text('Nothing scheduled', style: TextStyle(fontSize: 12, color: Palette.muted))
+          const Text('Nothing scheduled',
+              style: TextStyle(fontSize: 12, color: Palette.muted))
         else
           for (final e in todayEvents) _eventRow(e),
         if (tomorrowEvents.isNotEmpty) ...[
@@ -2375,7 +3276,8 @@ class _EventsCard extends StatelessWidget {
             child: Divider(height: 1, color: Palette.line),
           ),
           Row(children: [
-            Text('TOMORROW  ·  ${_dayLabel(tomorrow).toUpperCase()}', style: Txt.label),
+            Text('TOMORROW  ·  ${_dayLabel(tomorrow).toUpperCase()}',
+                style: Txt.label),
           ]),
           const SizedBox(height: 8),
           for (final e in tomorrowEvents) _eventRow(e, dim: true),
@@ -2409,7 +3311,10 @@ class _FocusPanel extends StatelessWidget {
           child: Column(children: [
             for (var i = 0; i < items.length; i++) ...[
               if (i > 0) const Divider(height: 1, color: Palette.line),
-              _FocusRow(item: items[i]),
+              _FocusRow(
+                  item: items[i],
+                  today: DateTime(DateTime.now().year, DateTime.now().month,
+                      DateTime.now().day)),
             ],
           ]),
         ),
@@ -2425,21 +3330,26 @@ class _FocusPanel extends StatelessWidget {
     final items = <_FocusData>[];
 
     // Overdue task deadlines → RED
-    final overdueTasks = s.todayTasks.where((t) => t.isOverdue).toList();
+    final overdueTasks = s.deadlineTasks.where((t) => t.isOverdue).toList();
     for (final t in overdueTasks.take(2)) {
       items.add(_FocusData(
         icon: Icons.assignment_late_outlined,
-        text: 'Overdue: ${t.title}',
+        text: t.title,
+        detail: 'was due ${shortDate(t.deadline!)}',
         priority: 20,
         tier: 4,
+        at: t.deadline,
+        overdue: true,
       ));
     }
     if (overdueTasks.length > 2) {
       items.add(_FocusData(
         icon: Icons.assignment_late_outlined,
-        text: '${overdueTasks.length} overdue tasks',
+        text: '${overdueTasks.length - 2} more overdue',
         priority: 20,
         tier: 4,
+        overdue: true,
+        at: overdueTasks.last.deadline,
       ));
     }
 
@@ -2449,9 +3359,11 @@ class _FocusPanel extends StatelessWidget {
       if (p.daysLeft > 21) break;
       items.add(_FocusData(
         icon: Icons.school_outlined,
-        text: '${e.name} exam ${examWhen(p.daysLeft)}${e.deck.isEmpty ? '' : ' · ${examAdvice(p)}'}',
+        text: '${e.name} exam',
+        detail: e.deck.isEmpty ? '' : examAdvice(p),
         priority: p.behind ? 19 : (p.daysLeft <= 7 ? 16 : 11),
         tier: p.behind ? 4 : (p.daysLeft <= 7 ? 3 : 2),
+        at: parseYmd(e.date),
       ));
     }
 
@@ -2473,14 +3385,22 @@ class _FocusPanel extends StatelessWidget {
     final daysSince = lastSession != null
         ? DateTime.now().difference(DateTime.parse(lastSession.date)).inDays
         : null;
-    if (daysSince != null && daysSince >= 3) {
+    if (daysSince != null && daysSince >= 3 && s.sessionToday != null) {
       items.add(_FocusData(
         icon: Icons.fitness_center,
         text: daysSince >= 7
             ? 'No gym in $daysSince days — time to go'
             : 'Last trained $daysSince days ago',
-        priority: daysSince >= 7 ? 9 : daysSince >= 5 ? 6 : 2,
-        tier: daysSince >= 7 ? 3 : daysSince >= 5 ? 2 : 1,
+        priority: daysSince >= 7
+            ? 9
+            : daysSince >= 5
+                ? 6
+                : 2,
+        tier: daysSince >= 7
+            ? 3
+            : daysSince >= 5
+                ? 2
+                : 1,
       ));
     }
 
@@ -2497,12 +3417,15 @@ class _FocusPanel extends StatelessWidget {
 
     // Protein: under goal past midday → YELLOW
     if (foodToday.isNotEmpty && now.hour >= 13) {
-      final tp = foodToday.fold<double>(0, (sum, e) => sum + (e.totalProtein ?? 0));
+      final tp =
+          foodToday.fold<double>(0, (sum, e) => sum + (e.totalProtein ?? 0));
       final hs = s.healthSettings;
       final latestKg = s.weightEntries.isNotEmpty
           ? (s.weightEntries..sort((a, b) => a.date.compareTo(b.date))).last.kg
           : null;
-      final proteinTarget = (hs.proteinTarget ?? (latestKg != null ? latestKg * 2.0 : null))?.toDouble();
+      final proteinTarget =
+          (hs.proteinTarget ?? (latestKg != null ? latestKg * 2.0 : null))
+              ?.toDouble();
       if (proteinTarget != null && tp < proteinTarget * 0.4) {
         items.add(_FocusData(
           icon: Icons.set_meal_outlined,
@@ -2527,9 +3450,8 @@ class _FocusPanel extends StatelessWidget {
     }
 
     // Habits: unticked streak-critical habits → ORANGE (10pm+) or YELLOW (8pm+)
-    final unticked = s.todayHabits
-        .where((h) => !goalHit(h, s.entryOn(h, todayKey)))
-        .length;
+    final unticked =
+        s.todayHabits.where((h) => !goalHit(h, s.entryOn(h, todayKey))).length;
     if (unticked > 0 && now.hour >= 20) {
       items.add(_FocusData(
         icon: Icons.grid_view_rounded,
@@ -2544,11 +3466,17 @@ class _FocusPanel extends StatelessWidget {
       final du = g.daysUntil;
       if (du == null) continue;
       if (du < 0 && (g.target == null || g.progress < 1)) {
-        items.add(_FocusData(icon: Icons.flag_circle_outlined,
-            text: 'Goal overdue: ${g.title}', priority: 13, tier: 4));
+        items.add(_FocusData(
+            icon: Icons.flag_circle_outlined,
+            text: 'Goal overdue: ${g.title}',
+            priority: 13,
+            tier: 4));
       } else if (du <= 7 && g.target != null && g.progress < 0.8) {
-        items.add(_FocusData(icon: Icons.trending_up,
-            text: '${g.title} — $du days left', priority: 8, tier: 3));
+        items.add(_FocusData(
+            icon: Icons.trending_up,
+            text: '${g.title} — $du days left',
+            priority: 8,
+            tier: 3));
       }
     }
 
@@ -2557,8 +3485,11 @@ class _FocusPanel extends StatelessWidget {
     for (final d in s.localEvents.where((e) => e.isDeadline)) {
       if (!seenDeadlineIds.add(d.id)) continue;
       // Done with it: every task tied to this deadline is ticked.
-      final linked = s.tasks.where((t) =>
-          t.deadlineEventId == d.id || (t.eventUid != null && localIdOf(t.eventUid!) == d.id)).toList();
+      final linked = s.tasks
+          .where((t) =>
+              t.deadlineEventId == d.id ||
+              (t.eventUid != null && localIdOf(t.eventUid!) == d.id))
+          .toList();
       if (linked.isNotEmpty && linked.every((t) => t.done)) continue;
       final dl = DateTime(d.start.year, d.start.month, d.start.day);
       // Ticked off from the Focus line (kept in the event's done days).
@@ -2569,12 +3500,28 @@ class _FocusPanel extends StatelessWidget {
       String label;
       int prio;
       int tier;
-      if (daysUntil == 0)      { label = 'Deadline today: ${d.title}';          prio = 15; tier = 4; }
-      else if (daysUntil == 1) { label = 'Deadline tomorrow: ${d.title}';       prio = 12; tier = 3; }
-      else if (daysUntil <= 3) { label = '${d.title} due in $daysUntil days';   prio =  7; tier = 2; }
-      else continue;
-      items.add(_FocusData(icon: Icons.flag, text: label, priority: prio, tier: tier,
-          onDone: () => s.toggleLocalEventDone(d.id, dayKey)));
+      if (daysUntil == 0) {
+        prio = 15;
+        tier = 4;
+      } else if (daysUntil == 1) {
+        prio = 12;
+        tier = 3;
+      } else if (daysUntil <= 3) {
+        prio = 7;
+        tier = 2;
+      } else
+        continue;
+      label = d.title;
+      final st = d.start.toLocal();
+      // No tick here: a deadline goes when its task is ticked off.
+      items.add(_FocusData(
+          icon: Icons.flag,
+          text: label,
+          detail: 'deadline',
+          priority: prio,
+          tier: tier,
+          at: d.start,
+          timed: st.hour != 0 || st.minute != 0));
     }
 
     // Events with tasks still to do (exams, meetings) in the next week.
@@ -2584,30 +3531,43 @@ class _FocusPanel extends StatelessWidget {
       final e = s.eventForTask(t);
       if (e == null) continue;
       final st = e.start.toLocal();
-      final daysUntil = DateTime(st.year, st.month, st.day).difference(today).inDays;
-      if (daysUntil < 0 || daysUntil > 7) continue;
+      final daysUntil =
+          DateTime(st.year, st.month, st.day).difference(today).inDays;
+      // Today and tomorrow here; the rest of the week is on the Planned tab.
+      if (daysUntil < 0 || daysUntil > 1) continue;
+      // A repeating event's line (below) already shows its tasks.
+      if (e.uid.contains('@') &&
+          s.localEvents.any((x) => x.id == localIdOf(e.uid) && x.repeats))
+        continue;
       final linked = s.tasksForEvent(e.uid);
       final open = linked.where((x) => !x.done).length;
       if (open == 0) continue;
-      final when = daysUntil == 0 ? 'today' : daysUntil == 1 ? 'tomorrow' : 'in $daysUntil days';
       items.add(_FocusData(
         icon: Icons.event_note_outlined,
-        text: '${e.title} $when · ${linked.length - open} of ${linked.length} tasks done',
-        priority: daysUntil <= 1 ? 14 : daysUntil <= 3 ? 9 : 4,
-        tier: daysUntil <= 1 ? 3 : daysUntil <= 3 ? 2 : 1,
+        text: e.title,
+        detail: _tasksLeft(linked),
+        priority: daysUntil <= 1
+            ? 14
+            : daysUntil <= 3
+                ? 9
+                : 4,
+        tier: daysUntil <= 1
+            ? 3
+            : daysUntil <= 3
+                ? 2
+                : 1,
+        at: e.start,
+        timed: !e.allDay,
       ));
     }
-
-    items.sort((a, b) {
-      final ts = b.tier - a.tier;
-      return ts != 0 ? ts : b.priority - a.priority;
-    });
 
     // Repeating calendar events due today (e.g. "Check weight"). These sit
     // outside the 5-item cap so they always show until ticked off.
     final routine = <_FocusData>[];
-    final due = s.localEvents.where((e) =>
-        e.repeats && e.occursOn(today) && !e.doneDates.contains(todayKey)).toList()
+    final due = s.localEvents
+        .where((e) =>
+            e.repeats && e.occursOn(today) && !e.doneDates.contains(todayKey))
+        .toList()
       ..sort((a, b) {
         final at = a.start.toLocal(), bt = b.start.toLocal();
         return (at.hour * 60 + at.minute).compareTo(bt.hour * 60 + bt.minute);
@@ -2615,70 +3575,137 @@ class _FocusPanel extends StatelessWidget {
     for (final e in due) {
       final st = e.start.toLocal();
       final timed = e.hasTime;
-      final passed = timed && (now.hour * 60 + now.minute) >= st.hour * 60 + st.minute;
-      final hhmm = '${st.hour.toString().padLeft(2, '0')}:${st.minute.toString().padLeft(2, '0')}';
+      final passed =
+          timed && (now.hour * 60 + now.minute) >= st.hour * 60 + st.minute;
+      final mine = s.tasksForEvent('${e.id}@$todayKey');
+      // Its tasks all ticked: done with it for today.
+      if (mine.isNotEmpty && mine.every((t) => t.done)) continue;
       routine.add(_FocusData(
         icon: Icons.repeat,
-        text: timed ? '${e.title} · $hhmm' : e.title,
+        text: e.title,
+        detail: _tasksLeft(mine),
         priority: 0,
         tier: passed ? 3 : 2,
-        onDone: () => s.toggleLocalEventDone(e.id, todayKey),
+        at: DateTime(today.year, today.month, today.day, st.hour, st.minute),
+        timed: timed,
       ));
     }
-    return [...routine, ...items.take(5)];
+    // Things with a time first, soonest first; then the rest, most pressing first.
+    // Overdue first; then day by day (today, tomorrow, …): timed things in
+    // time order, then the rest of that day, most pressing first.
+    final all = [...routine, ...items]..sort((a, b) {
+        if (a.overdue != b.overdue) return a.overdue ? -1 : 1;
+        final dd = a.day(today).compareTo(b.day(today));
+        if (dd != 0) return dd;
+        if (a.timed && b.timed) return a.at!.compareTo(b.at!);
+        if (a.timed != b.timed) return a.timed ? -1 : 1;
+        final ts = b.tier - a.tier;
+        return ts != 0 ? ts : b.priority - a.priority;
+      });
+    return all.take(5).toList();
   }
 }
 
+/// What is left of an event's tasks: the task's name, or "3 tasks".
+String _tasksLeft(List<Task> ts) {
+  final open = ts.where((t) => !t.done).toList();
+  if (open.isEmpty) return '';
+  return open.length == 1 ? open.single.title : '${open.length} tasks';
+}
+
 class _FocusData {
-  const _FocusData({required this.icon, required this.text, required this.priority,
-      this.tier = 1, this.onDone});
+  const _FocusData(
+      {required this.icon,
+      required this.text,
+      required this.priority,
+      this.tier = 1,
+      this.at,
+      this.timed = false,
+      this.detail = '',
+      this.overdue = false});
   final IconData icon;
-  /// Set for items that can be ticked off from the Focus panel.
-  final VoidCallback? onDone;
+
+  /// What it is ("Study", "Lab Exam", "21 flashcards due").
   final String text;
+
+  /// A short note after it, muted ("Finish DMS Task 2", "deadline").
+  final String detail;
+
+  /// When it happens; null = today, no particular time.
+  final DateTime? at;
+
+  /// [at] has a time of day worth showing.
+  final bool timed;
+  final bool overdue;
   final int priority;
+
   /// 4 = red, 3 = orange, 2 = yellow, 1 = green
   final int tier;
 
-  static const _red    = Color(0xFFE25C5C);
+  static const _red = Color(0xFFE25C5C);
   static const _orange = Color(0xFFFF8C00);
   static const _yellow = Color(0xFFFFD54F);
-  static const _green  = Color(0xFF66BB6A);
+  static const _green = Color(0xFF66BB6A);
 
   Color get resolvedColor => switch (tier) {
-    4 => _red,
-    3 => _orange,
-    2 => _yellow,
-    _ => _green,
-  };
+        4 => _red,
+        3 => _orange,
+        2 => _yellow,
+        _ => _green,
+      };
+
+  /// The day it belongs to (today when it has none).
+  DateTime day(DateTime today) {
+    if (at == null) return today;
+    final l = at!.toLocal();
+    final d = DateTime(l.year, l.month, l.day);
+    return d.isBefore(today) ? today : d;
+  }
+
+  /// "Today 19:00", "Today", "Tomorrow 09:00", "Tue 8 Dec", "Overdue".
+  String when(DateTime today) {
+    if (overdue) return 'Overdue';
+    final d = day(today);
+    final n = d.difference(today).inDays;
+    const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    final name = n == 0
+        ? 'Today'
+        : n == 1
+            ? 'Tomorrow'
+            : '${wd[d.weekday - 1]} ${d.day} ${months[d.month - 1]}';
+    if (!timed || at == null) return name;
+    final l = at!.toLocal();
+    return '$name ${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
+  }
 }
 
 class _FocusRow extends StatelessWidget {
-  const _FocusRow({required this.item});
+  const _FocusRow({required this.item, required this.today});
   final _FocusData item;
+  final DateTime today;
 
   @override
   Widget build(BuildContext context) {
     final c = item.resolvedColor;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       child: Row(children: [
         Icon(item.icon, size: 15, color: c),
         const SizedBox(width: 10),
-        Expanded(child: Text(item.text,
+        SizedBox(
+          width: 112,
+          child: Text(item.when(today),
+              style: TextStyle(fontSize: 12, color: item.overdue ? c : Palette.muted,
+                  fontFeatures: const [FontFeature.tabularFigures()])),
+        ),
+        Flexible(child: Text(item.text, maxLines: 1, overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 13, color: Palette.text))),
-        if (item.onDone != null)
-          Tooltip(
-            message: 'Done for today',
-            child: InkWell(
-              borderRadius: BorderRadius.circular(6),
-              onTap: item.onDone,
-              child: Padding(
-                padding: const EdgeInsets.all(2),
-                child: Icon(Icons.check_circle_outline, size: 18, color: c),
-              ),
-            ),
-          ),
+        if (item.detail.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          Expanded(child: Text(item.detail, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: Palette.muted))),
+        ] else
+          const Spacer(),
       ]),
     );
   }

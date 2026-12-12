@@ -132,6 +132,7 @@ class _CalendarPageState extends State<CalendarPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TextField(
+                  cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                   controller: titleCtrl,
                   autofocus: true,
                   decoration: const InputDecoration(labelText: 'Title', isDense: true),
@@ -201,88 +202,97 @@ class _CalendarPageState extends State<CalendarPage> {
     Navigator.pop(ctx);
   }
 
-  Future<void> _showDeadlineDialog({DateTime? initial}) async {
-    final titleCtrl = TextEditingController();
-    var date = initial ?? DateTime.now();
-    TimeOfDay? time;
-    Color pickedColor = const Color(0xFFE25C5C);
-    var alsoTask = true;
+  /// A deadline (always a task's, or an exam's): name, date, time and colour.
+  Future<void> _showDeadlineEdit(LocalEvent local) async {
+    final exam = local.id.startsWith('ex_');
+    final titleCtrl = TextEditingController(text: local.title);
+    final s0 = local.start.toLocal();
+    var date = DateTime(s0.year, s0.month, s0.day);
+    TimeOfDay? time = (s0.hour != 0 || s0.minute != 0) ? TimeOfDay.fromDateTime(s0) : null;
+    var pickedColor = Color(local.color ?? deadlineRed.toARGB32());
+    void save(BuildContext ctx) {
+      final title = titleCtrl.text.trim();
+      if (title.isEmpty) return;
+      final start = time == null ? date : DateTime(date.year, date.month, date.day, time!.hour, time!.minute);
+      widget.state.editDeadline(local, title: title, start: start, color: pickedColor.toARGB32());
+      Navigator.pop(ctx);
+    }
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
-          title: const Text('New deadline'),
+          title: Text(exam ? 'Exam' : 'Deadline'),
           content: SizedBox(
             width: 320,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(
-                  controller: titleCtrl,
-                  autofocus: true,
-                  decoration: const InputDecoration(labelText: 'Title', isDense: true),
-                  onSubmitted: (_) => _saveDeadline(ctx, titleCtrl, date, time, pickedColor, alsoTask),
-                ),
-                const SizedBox(height: 14),
-                Row(children: [
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.calendar_today, size: 15),
-                    label: Text(_fmtDate(date)),
-                    onPressed: () async {
-                      final picked = await showDatePicker(
-                        context: ctx,
-                        initialDate: date,
-                        firstDate: DateTime.now().subtract(const Duration(days: 365)),
-                        lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
-                      );
-                      if (picked != null) setS(() => date = picked);
-                    },
+                if (!exam) ...[
+                  TextField(
+                    cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+                    controller: titleCtrl,
+                    autofocus: true,
+                    decoration: const InputDecoration(labelText: 'Task', isDense: true),
+                    onSubmitted: (_) => save(ctx),
                   ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    icon: Icon(time != null ? Icons.access_time : Icons.add, size: 15),
-                    label: Text(time != null ? time!.format(ctx) : 'Time'),
-                    style: time != null ? OutlinedButton.styleFrom(foregroundColor: Palette.accent) : null,
-                    onPressed: () async {
-                      final picked = await showTimePicker(
-                        context: ctx,
-                        initialTime: time ?? TimeOfDay.now(),
-                      );
-                      if (picked != null) setS(() => time = picked);
-                    },
-                  ),
-                  if (time != null) ...[
-                    const SizedBox(width: 4),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.close, size: 14, color: Palette.muted),
-                      onPressed: () => setS(() => time = null),
+                  const SizedBox(height: 14),
+                  Row(children: [
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.calendar_today, size: 15),
+                      label: Text(_fmtDate(date)),
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: date,
+                          firstDate: DateTime.now().subtract(const Duration(days: 365)),
+                          lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
+                        );
+                        if (picked != null) setS(() => date = picked);
+                      },
                     ),
-                  ],
-                ]),
-                const SizedBox(height: 10),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      icon: Icon(time != null ? Icons.access_time : Icons.add, size: 15),
+                      label: Text(time != null ? time!.format(ctx) : 'Time'),
+                      onPressed: () async {
+                        final picked = await showTimePicker(context: ctx, initialTime: time ?? TimeOfDay.now());
+                        if (picked != null) setS(() => time = picked);
+                      },
+                    ),
+                    if (time != null)
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.close, size: 14, color: Palette.muted),
+                        onPressed: () => setS(() => time = null),
+                      ),
+                  ]),
+                  const SizedBox(height: 10),
+                ] else
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(local.title, style: const TextStyle(fontSize: 13)),
+                  ),
                 _ColorRow(selected: pickedColor, onSelect: (c) => setS(() => pickedColor = c)),
-                const SizedBox(height: 6),
-                CheckboxListTile(
-                  value: alsoTask,
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text('Add it to my tasks too', style: TextStyle(fontSize: 13)),
-                  onChanged: (v) => setS(() => alsoTask = v ?? true),
-                ),
               ],
             ),
           ),
+          actionsAlignment: MainAxisAlignment.spaceBetween,
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
-            OutlinedButton(
-              onPressed: () => _saveDeadline(ctx, titleCtrl, date, time, pickedColor, alsoTask),
-              child: const Text('Add'),
-            ),
+            if (!exam)
+              TextButton(
+                onPressed: () { widget.state.deleteLocalEvent(local.id); Navigator.pop(ctx); },
+                child: const Text('Remove deadline', style: TextStyle(color: Colors.redAccent)),
+              )
+            else
+              const SizedBox.shrink(),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              TextButton(onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel', style: TextStyle(color: Palette.muted))),
+              const SizedBox(width: 8),
+              OutlinedButton(onPressed: () => save(ctx), child: const Text('Save')),
+            ]),
           ],
         ),
       ),
@@ -290,30 +300,9 @@ class _CalendarPageState extends State<CalendarPage> {
     disposeAfterClose([titleCtrl]);
   }
 
-  void _saveDeadline(BuildContext ctx, TextEditingController titleCtrl, DateTime date, TimeOfDay? time, Color color,
-      [bool alsoTask = false]) {
-    final title = titleCtrl.text.trim();
-    if (title.isEmpty) return;
-    final start = time != null
-        ? DateTime(date.year, date.month, date.day, time.hour, time.minute)
-        : DateTime(date.year, date.month, date.day);
-    final ev = LocalEvent(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      title: title,
-      start: start,
-      color: color.toARGB32(),
-      isDeadline: true,
-    );
-    if (alsoTask) {
-      widget.state.addDeadlineWithTask(ev);
-    } else {
-      widget.state.createLocalEvent(ev);
-    }
-    Navigator.pop(ctx);
-  }
-
   Future<void> _showEditDialog(CalendarEvent event) async {
     final local = widget.state.localEvents.firstWhere((e) => e.id == localIdOf(event.uid));
+    if (local.isDeadline) return _showDeadlineEdit(local);
     final titleCtrl = TextEditingController(text: local.title);
     final s0 = local.start.toLocal();
     final e0 = (local.end ?? local.start.add(const Duration(hours: 1))).toLocal();
@@ -336,6 +325,7 @@ class _CalendarPageState extends State<CalendarPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TextField(
+                  cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                   controller: titleCtrl,
                   autofocus: true,
                   decoration: const InputDecoration(labelText: 'Title', isDense: true),
@@ -479,7 +469,8 @@ class _CalendarPageState extends State<CalendarPage> {
                     Row(children: [
                       TextButton.icon(
                         icon: const Icon(Icons.delete_outline, size: 15, color: Colors.redAccent),
-                        label: Text(repeatOf != Repeat.none ? 'Delete all' : 'Delete',
+                        label: Text(localEv?.isDeadline == true ? 'Remove deadline'
+                            : repeatOf != Repeat.none ? 'Delete all' : 'Delete',
                             style: const TextStyle(color: Colors.redAccent)),
                         onPressed: () {
                           final l = widget.state.localEvents.firstWhere(
@@ -567,12 +558,6 @@ class _CalendarPageState extends State<CalendarPage> {
                 const Text('Add calendars in Settings.',
                     style: TextStyle(fontSize: 11, color: Palette.muted)),
               const Spacer(),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.flag_outlined, size: 16),
-                label: const Text('Deadline'),
-                onPressed: () => _showDeadlineDialog(),
-              ),
-              const SizedBox(width: 8),
               OutlinedButton(
                 onPressed: () {
                   setState(() => _weekStart = _monday(now));
@@ -1271,6 +1256,7 @@ class _RepeatPicker extends StatelessWidget {
             SizedBox(
               width: 44,
               child: TextFormField(
+                cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                 initialValue: '${value.every}',
                 keyboardType: TextInputType.number,
                 textAlign: TextAlign.center,
@@ -1438,6 +1424,7 @@ class _EventBlock extends StatelessWidget {
                 maxLines: short ? 1 : 3,
                 overflow: TextOverflow.ellipsis,
                 text: TextSpan(
+                  style: TextStyle(fontFamily: Typing.fontFamily),
                   children: [
                     if (openTasks > 0)
                       TextSpan(

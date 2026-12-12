@@ -57,10 +57,10 @@ Rules that have held so far:
 
 ## Data
 
-Root is `~/Documents/orlin` (override with `ORLIN_HOME`). It is personal data and git-ignored,
+Root is `~/Documents/projects/orlin` (override with `ORLIN_HOME`). It is personal data and git-ignored,
 except `habit_meta.json`, which the importer needs.
 
-If `~/Documents/orlin` does not exist, the app falls back to `~/Documents/dashboard` for existing
+If `~/Documents/projects/orlin` does not exist, the app falls back to `~/Documents/orlin` for existing
 installations. Rename the folder when convenient — no data migration needed, just a folder rename.
 
     data/habits.json      merged habit history
@@ -193,7 +193,7 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   applied before each change. Entries are never converted. `h.asOf(day)` gives the habit as set up that day
   (same entries map); judge past days with it (heatmaps `dayIntensityOn`, tooltips, Today tile for the viewed
   day, toggleOn). Editing goal or unit in the Edit dialog calls `changeGoal(from: today)`; a second change the
-  same day replaces the first. Weekly charts split at each change so units never add up. The Habit-app import
+  same day replaces the first. The habit page's weekly chart (`WeekBars`, `weeklyRuns`) is one year of fixed week slots, split only when the unit changes; goal changes show as steps in a dashed weekly-goal line (the current week uses its full-week goal); weekly minutes over 2 h show as hours. The Habit-app import
   leaves unit and goal alone once a habit has history. Phone: `hAt(h, k)` in index.html.
 - Timer for any minutes habit (2 Dec): the Study timer times `timerHabit` (Study, Read, any active habit with
   unit min). Switch only at zero (Mac pills under the title; phone pills in #timer-habits). `StudySession.habit`
@@ -248,8 +248,8 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   `_checkpoint(label, parts)` first, which snapshots those parts (`UndoPart`) as JSON; `undo()` restores and saves
   them (habits in place via `refreshFrom`). Checkpoints within 400 ms join one step, so an action that calls
   another (deleteTask -> deleteLocalEvent) undoes in one go. Last 40 steps, in memory only. The key handler in
-  `_ShellState._onKey` skips Cmd+Z while a text field has focus. Not covered: notes (text fields have their own
-  undo), changes made on the phone, the timer. New user actions should get a `_checkpoint` line.
+  `_ShellState._onKey` skips Cmd+Z while a text field has focus. Not covered: changes made on the phone, the timer. Notes have
+  their own history (see Note undo). New user actions should get a `_checkpoint` line.
 - Count habits and parts (3 Dec): Edit habit always shows a daily goal (not for quit habits); 1 is a tick, more makes
   a tick habit a count (kind comes from goal/unit), via changeGoal so earlier days keep goal 1. `Habit.parts`
   (JSON `parts`) splits a habit into sub-habits; the goal becomes the number of parts, and each day's entry lists
@@ -309,6 +309,15 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   Unlink here (phone) stops it showing in that note only; right-click again offers Link. Stored as "noteId|word" in
   settings.kwUnlinked (`KeywordHighlight.skip` for the open note; phone `_kwUnlinkedHere`). The note's own <kw> marks
   are never unlinked this way. Folder counts in the notes sidebar include notes in subfolders.
+  (4 Dec) Spaces in a keyword match any run of spaces and a word ending in a letter also matches +s/+es
+  (`KeywordHighlight.keyOf` maps a match back to its keyword). Keyword.aliases: other phrases standing for a keyword
+  (right-click a selection > "Add to keyword…", `_KeywordPicker`; chips with × under the keyword; a phrase belongs to
+  one keyword; Pi keeps aliases on /api/keyword/save; phone noteKwAlias). A phrase that is a keyword itself is folded in
+  (`addKeywordAlias`: that keyword and its kw_ card go, its phrases move over, its definition only if the target has
+  none; merge icon on the keyword row; right-click a <kw> mark; old <kw> marks hover to the owner). Headings never link keywords
+  (`KeywordHighlight.off`; phone `_kwOff`). Folders: drop on a folder's top/bottom 30% = place above/below (same
+  parent, `placeFolder`), middle = nest. Order in settings.folderOrder (`compareFolders`; follows renames; phone
+  `_folderCmp`).
 - Barcodes (3 Dec): `barcodeCandidates` also tries EAN-8 codes padded to 13 digits (0000001760224 -> 01760224) and
   the reverse. Not found on the Mac: opens Manual; what you type is saved as a custom food with that barcode
   (custom_foods.json now keeps p/c/f/servingName/code), and the next scan finds it first. Phone: same candidates;
@@ -377,4 +386,163 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
     re-run the openssl steps with the same CA and copy server.crt/key to ~/orlin/sync/tls.
 - Deadline Focus lines (4 Dec): hidden once every task tied to the deadline is done (task.deadlineEventId or a task
   linked to that event), or when ticked on the Focus line itself (adds the day to the event's doneDates).
+- Relists (5 Dec): own tab Finances › Relists (`relists_page.dart`): TO RELIST with discount / no-lower price / bought /
+  days up, and RELISTED for 14 days (click to untick). Ticking (here or the phone's Money › Relists card) marks the item's
+  row: TrackerRow.relisted {stage days: yyyy-mm-dd} in reselling.json, shown as a ↻ 15% badge by the name
+  (`AppState.syncRelists`, run on toggle, load, phone task changes and undo; `RelistTitle.parse`).
 
+- Copy out of notes (5 Dec): ⌘C / ⌘X / right-click Copy/Cut and whole-note ⌘A copy put `plainNoteText` (core/notes.dart:
+  no <u>/<kw>/align tags, **, *, ~~, `, [[ ]], flags, heading #s, pictures; ticks as ☐/☑) on the clipboard.
+  `NoteClipboard` remembers the markdown, so pasting Orlin's own copy into a note keeps the formatting.
+- Phone connection (6 Dec): server queue 128 (was 5) and 30 s socket timeout per request; `_pull_file` uses ssh
+  ConnectTimeout=2 and skips the Mac for 60 s after it can't be reached (before, every phone write waited ~6 s under
+  _file_lock while the Mac slept). Phone: `_fetchPatient` gives up after 15 s, retries GETs once, and shows
+  "Can't reach Orlin" (`_netTrouble`).
+- Deadlines (6 Dec): every deadline is a task with its own calendar entry (`_syncDeadlineEventTitles`: entry made for a
+  task deadline without one; upcoming deadline entries without a task become tasks, past ones left; exams ex_ and
+  tasks due by a linked event excepted). No standalone deadline creation (calendar Deadline button and phone event
+  Deadline box removed). Today: TASKS / DEADLINES tabs (`_ListTab`, `deadlineTasks`, add with date+time). Calendar:
+  a deadline opens `_showDeadlineEdit` (name, date, time, colour; `editDeadline` moves the task too; Remove deadline
+  keeps the task). Colour kept by setTaskDeadline and the Pi. Phone: Deadlines chip in the task list.
+- Order (6 Dec): EXAMS section removed from Cards (Mac and phone; exams still show in Focus and on the calendar).
+  Decks: settings.deckOrder (`allDecks` uses it everywhere, new decks at the end; drag a deck onto another's top/bottom
+  half, or right-click > Move up/down/Rename/Delete; follows rename/delete; phone `allDecks()`). Notes folders: right-click
+  > Move up / Move down / Move to… (`moveFolderBy`, `_moveFolderTo`) as well as dragging.
+- Planned (6 Dec): a task linked to an event is planned for it ("At Library · Mon 7 Dec 09:00–17:00"), never due by
+  it: the "Due by this" option is gone and old due-by deadlines are cleared by `_syncDeadlineEventTitles`. `todayTasks`
+  leaves out tasks for a later day's event; Today has a PLANNED tab (`plannedTasks`, grouped by day; adding there asks
+  for the event). Phone: "At …" line, later-planned tasks hidden, Planned chip.
+- Today Tasks tab leaves out tasks with a deadline (they are on Deadlines; Focus overdue lines use deadlineTasks).
+  Focus lines have no "Done for today" tick (deadlines go when their task is ticked). Phone list does the same.
+- Repeat tasks (6 Dec): LocalEvent.repeatTasks = task titles for every occurrence of a repeating event. In the event's
+  tasks (calendar popup) the ↻ button turns it on/off (`setRepeatTask`). `_syncRepeatTasks` (init, 5 s watcher, skip,
+  edit, undo) makes today's occurrence's copy (uid id@yyyy-mm-dd) and drops unticked copies for skipped or past days;
+  later occurrences list the repeat titles. Tests skip `_pullFromPi` (FLUTTER_TEST).
+- Focus (6 Dec): every line is when / what / detail (`_FocusData.when`: Today 19:00, Today, Tomorrow 09:00, Tue 8 Dec,
+  Overdue; detail = the task left, "3 tasks", "deadline", exam advice). Order: overdue, then day by day, timed first.
+  Events with tasks for today and tomorrow only; a repeating event's line goes once its tasks are ticked. Max 5.
+- Keyword scope + graph (7 Dec): a keyword links only in notes in the folder of the note it was made in (and
+  subfolders), unless `Keyword.global` (globe button on the keyword row, `setKeywordGlobal`); no home folder = everywhere.
+  Rule and matcher in core/keyword_graph.dart (`keywordLinksIn`, `KeywordMatcher`, `buildNoteGraph`); the editor feeds
+  `KeywordHighlight` only `keywordsLinkingIn(folder)`; phone `_kwHere`. <kw> marks and [[links]] always count.
+  Notes › Graph (hub icon in the NOTES header, `ui/note_graph.dart`): notes as dots coloured by folder, edges from
+  [[links]] and keywords made in one note and used in another; force layout that fits the screen once settled; drag
+  background to pan, scroll/pinch to zoom, drag a dot to pin it, hover lists its links and the words, click opens.
+- Food search matching (7 Dec): `foodTokens` drops apostrophes ("mcdonalds" finds McDonald's) and `foodWordMatch` allows one
+ letter off for typed words of 5+ letters; used by `searchLocal` and food_add `_score`. Products naming every typed
+ word sort first; a product row shows its pack serving instead of "per 100g" when it has one.
+- Card text fields (8 Dec): `EnterField` (ui/enter_field.dart) in the card dialog and the keyword row: Enter moves on /
+  saves as before, Shift+Enter is a new line, Cmd+E makes `code` (one line) or a ``` block (several lines / nothing
+  selected). Cards render ``` blocks as monospace boxes (`splitCodeBlocks` in core/flashcard.dart; phone `cardHtml`).
+- Correcting study time (9 Dec): the Study card's "… today · … this week" line and its chart icon open the sessions
+  dialog (`_StudyStatsDialog`): click a session to change date / start / minutes or delete it, Add logs untimed time.
+  `editStudySession` / `logStudySession` / `deleteStudySession` move that day's habit entry by the difference only
+  (typed-in minutes stay), with undo (UndoPart.study + habits). Mac only for now.
+- Note undo (9 Dec): each note has its own history (`NoteHistory`, core/note_history.dart), fed by every change to
+  `_bodyCtrl`: typing joins one step (small edits < 1.5 s apart), pastes, pictures, tables and formats are steps of
+  their own. Cmd+Z / Cmd+Shift+Z on the Notes page with a note open always use it: in text blocks (`_handleKey`), table
+  cells (`_TableEditor._onKey`) and with focus outside the text (the shell calls `NotesPage.undoHook` when index is
+  Notes), so it never falls through to the app-wide undo (which once undid a habit tick after a picture paste). Flag
+  and note-delete steps newer than the typing still go first (`_flagUndoFirst`). Pictures (paste and pick) go on their
+  own line under the cursor's line (`insertOwnLine`, cursor from `cursorOffset()`); `_bodyCtrl.selection` was stale and
+  split lines before.
+- Cursor (9 Dec): Settings > Cursor (`CursorPrefs` in core/tasks.dart, settings.json key `cursor`; old `cursorGlow:false`
+  maps to Normal): style Normal (macOS) / Ring / Dot / Ring + dot, size, smoothing Off / Light / Smooth (time-based follow;
+  the dot never lags), reacts to buttons and text, click ripple, glow. Drawn by `CursorLayer` (ui/cursor_layer.dart),
+  which wraps the Navigator via MaterialApp.builder so dialogs and menus are under it (the old one sat under them, so
+  the system cursor showed there), follows drags too, and only ticks while moving. What's under the pointer: a text
+  cursor or RenderEditable -> text bar; a tap handler (semantics onTap/button, max 900 x 160) or a click cursor -> grown
+  ring (Material buttons on macOS ask for the plain arrow, so cursors alone missed them); any other cursor (resize, etc.)
+  shows the real macOS cursor and hides ours.
+- Text (9 Dec): Settings > Text (`TypingPrefs`, settings.json key `typing`): caret Line / Thick / Block (block = 9 px,
+  see-through accent so the letter shows) and the APP font: System / SF Mono / Menlo / Monaco (Andre: a mono font only
+  in text fields "doesn't look right", so it is the whole app). `Typing` in ui/theme.dart holds them (a ValueNotifier fed
+  from main.dart's state listener; OrlinApp rebuilds MaterialApp on change). The font goes through
+  `textTheme.apply(fontFamily:)`, so Text and default styles follow; painted text (charts, note graph, exercise chart,
+  table column measuring) and the three RichText roots pass `fontFamily: Typing.fontFamily` themselves: new
+  TextPainter/RichText code must too. EVERY TextField/TextFormField passes `cursorWidth: Typing.caretWidth,
+  cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor` (Flutter has no theme for caret width): new text
+  fields need that line too. SF Mono is loaded from /System/Library/Fonts/SFNSMono.ttf at start (not reachable by name);
+  Menlo and Monaco by name. Checked all pages in SF Mono at 1440x900 for overflow (none).
+- Notes fixes (9 Dec): Backspace at the start of a line joins it to the line above (it used to only move the cursor up,
+  so a line split by mistake could never be joined); at the start of a bullet it removes the bullet first. After a
+  picture goes in, the cursor is put back on the line after it (the blocks rebuild and focus was lost). Picture
+  resize/float finds its block by identity, then file name (not by tag text). FLAGS header label shrinks instead of
+  overflowing. Checked: opening all 17 notes in the editor leaves every body unchanged; typing, Enter, table cells and
+  undo/redo on "5. Processes 2" change exactly what was typed (test/notes_editor_test.dart covers this on a sample note).
+- Ticking a task (9 Dec, `_TaskTicker` in today_page.dart, wraps every `_TaskTile`): the circle fills (CheckOrb burst), a
+  line sweeps through the title (`_StrikeSweep`, 320 ms), the row holds (420 ms), folds away (260 ms) and only then is
+  `toggleTask` called; the row unfolds in the done list (`_TaskTicker._arrived`). Tapping again before the fold cancels;
+  unticking is immediate. Where the list keeps the row in place (Deadlines) it unfolds where it is. The title's
+  AnimatedDefaultTextStyle carries `fontFamily: Typing.fontFamily` (it replaces the default style, so it dropped the app font).
+- Notes folders (9 Dec): right-click a note row: Open / Move to folder… (`_pickFolder`, `_FolderPickerDialog`, now in
+  sidebar order with subfolders indented, scrolls past 360 px) / Pin / Delete. Folder right-click: New note here. New notes
+  go in the folder you're "in" (`_hereFolder`: the last folder opened in the sidebar or the folder of the last note
+  opened; closing it goes back to its parent; `createNote(folder:)`), open that folder, and put the cursor in the title
+  (`_titleFocus`); Enter in the title goes to the body. test/notes_folders_test.dart.
+- Floated pictures (9 Dec): `_reflowFloats` decides which lines sit beside a left/right picture from the laid-out width,
+  so blank lines typed to push text below a picture worked at one window width and not another. Now a heading, or text
+  after two blank lines, always starts below the picture (`_clearsFloat`), and the pull-up never pulls such a line back.
+- Undo per page (9 Dec): Andre: Cmd+Z on Cards undid a task tick from Today, "DONT DO CMD Z FOR OTHER PAGES". Each
+  `_UndoStep` keeps the page it was made on (`AppState.page`, set by the shell's build from its index); Cmd+Z undoes the
+  newest step made on the page on screen (`undo(page:)`, `_undoIndexFor`), and nothing if a newer step from another page
+  changed the same data. Otherwise the snackbar says "Nothing to undo on this page". Steps never join across pages.
+- Calisthenics (11 Dec): 21 bodyweight exercises with drawings in tool/exercise_art.py (pull-up, chin-up, scapula pull-up,
+  inverted row, hanging leg raise, dips, L-sit, archer / pseudo planche / incline / knee push-ups, wall handstand, pistol,
+  jump squat, step-up, glute bridge, nordic curl, plank, hollow body, mountain climbers, burpee). `where` can now be
+  home | bar | gym (`ex(..., kit=)` for what's needed); `PROGRESSIONS` ladders give each exercise `easier`/`harder`
+  ids, shown as chips in `ExerciseDetail` (click opens that one). Library filter: Gym + calisthenics / Calisthenics
+  (home or bar) / Gym; phone the same. `forRotaName` falls back to the catalogue name (plural -s ignored).
+  The 11 Dec calisthenics routines were replaced by Plans (see Batch 11 Dec).
+  test/calisthenics_test.dart checks every routine exercise resolves to a drawing and the ladders link both ways.
+- Spell check (11 Dec): note text blocks are checked by the Mac's own NSSpellChecker (method channel `orlin/spell`,
+  `SpellBridge` at the bottom of macos/Runner/MainFlutterWindow.swift; `Spell` in ui/spell.dart). `_MdController`
+  checks 450 ms after typing stops, draws a red wavy underline (not on the word the cursor is at the end of), and
+  shifts the old marks along while typing (`misspelledNow`). Code, tags, [[links]], links/pictures, URLs and e-mails
+  are skipped (`Spell.skipRanges`). Right-click a marked word: guesses, Learn (system dictionary), Ignore (until quit).
+  Settings > Text > Spell check in notes (`TypingPrefs.spell`). Titles too (`SpellController`, the `SpellMarks`
+  mixin both controllers share). Not in table cells. The phone uses the browser's own (spellcheck attributes).
+  If macos/ is ever regenerated, the Swift part must be added back.
+- Batch (11 Dec), Mac and phone kept in step:
+  - Goals track themselves: `Goal.track` manual / habit / workouts / study / cards / profit / weight, with `habit`,
+    `byAmount`, `period` (all, week, month), `startKg`. `goalProgress` in core/goals.dart, UI in ui/goals_ui.dart
+    (Habits page list + editor, Today card). Phone copy in the `// <goal-core>` block of index.html.
+  - Mac logic the phone repeats sits in marked blocks in index.html (`<goal-core>`, `<revision-core>`,
+    `<money-core>`); `node tool/web_core.mjs <block> <fn> fixture.json` runs one under node and the Dart tests
+    compare both sides. test/web_page_test.dart loads index.html's scripts in node so a syntax slip fails a test.
+  - Plans (12 Dec, Andre found routines vs rota confusing): one list of workouts (the rota), always editable.
+    `workoutPlans` in core/calisthenics.dart: Gym full body 2 days, Gym upper / lower 4 days, Home full body 3 days,
+    Home 20 minutes; research notes at the top of that file, `trainingRules` + `trainingSources` shown with every
+    plan. `Routine.cycle` gives the rota order with rest days (-1). The Plans button on the workout card (Mac
+    `showPlans`, phone `openPlans`): Gym / Home list, the plan's days, "Use this plan" copies it into the rota
+    (`useRoutine`; the replaced rota is always kept in data/rota_previous.json) and "Bring back my previous
+    workouts" swaps them back (`restorePreviousRota`; Pi `/api/rota/use|restore` do the same). Plan exercises
+    use the rota's exercise names so drawings and last weights work. test/plans_test.dart, calisthenics_test.dart.
+  - Exam revision (core/revision.dart, ui/revision_ui.dart): "Revise today" on Today within 21 days of an exam,
+    picks notes of the exam's folder by age, weak cards, flags and recent study. Phone the same.
+  - Finances "By week" table (`weeklyMoney` in core/finance.dart); phone Money › By week.
+  - Phone study: card fills the screen, tap shows the answer, swipe right Good / left Again, buttons at the
+    bottom, Undo in the header (Pi `/api/flashcards/review` with `undo`). Deck rows: tap for Study / Browse /
+    rename; one Study button. Notes: Recent list, larger folder rows (parent › name), editor toolbar is one
+    sticky sideways-scrolling row.
+  - Phone offline (`OFF` in index.html, next to the fetch wrapper): every /api and /data read is saved in
+    IndexedDB and used when the Pi can't be reached; a saved copy only fills a screen that is still empty
+    (`keepOnScreen`), so changes made since stay. Writes in `QUEUE` (ticks, habit values, tasks, reviews, water,
+    weight, food, gym, study, note saves) wait in order and are sent when it's back; a note the Mac changed
+    meanwhile is saved as "<title> (phone copy)". Other writes say "Orlin can't be reached". All notes are
+    fetched in the background so they open offline. Header pill: Offline · N to send (tap: Sync sheet).
+    web/sw.js keeps the page itself (https on 8443 only; on http the data still works offline but the page needs
+    the Pi to open). Deploy sw.js with index.html. Tasks added on the phone send their own id and day.
+  - tool/phone_mock.mjs: the phone page on made-up data (`ROUTINES=... node tool/phone_mock.mjs 8098`);
+    /__off and /__on act like the Pi going away, /__posts lists the writes it got.
+- Concept cards (12 Dec): one Concepts deck for ideas from papers, fields as tags. Card dialog (`openCardDialog` in
+  flashcards_page.dart, phone `openCardEditor`): Question, Answer, Example (shown as "E.g." under the answer in study),
+  Deck, Field chips (`Flashcard.tags`, `AppState.cardTags`), Paper (`Flashcard.paper`, "N of 5 from this paper",
+  `cardsPerPaper`, warning colour past 5). A new card with no answer is saved as a question to write
+  (`CardToWrite`, data/cards_to_write.json, never studied); Cards › To write lists them, answering one makes the card
+  (`answerCardToWrite`; Pi `/api/towrite/save|delete`, `/api/flashcards/edit` with `toWriteId`, tags/paper/example).
+  Andre disliked fields and To write in the Cards sidebar (note:… tags flooded it): fields are only tags without a
+  colon (`AppState.isField`), and they show only inside a deck that uses them, as a tab row over the list
+  (All · stats · … · To write N, `_fieldBar`; `cardTagsIn(deck)`). Phone: field chips and To write in the deck's
+  sheet (`_deckFields`, `startStudy(deck, extra, field)`). Nothing about fields on the main Cards screens.
+  `createDeck` no longer lists a deck twice in deckOrder when a card already used it (that broke deck dropdowns).
