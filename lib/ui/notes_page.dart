@@ -13,9 +13,14 @@ import '../app_state.dart';
 import '../core/checklist.dart';
 import '../core/flags.dart';
 import '../core/note_table.dart';
+import '../core/keyword_graph.dart';
 import '../core/notes.dart';
+import '../core/note_history.dart';
 import 'flashcards_page.dart' show showNewCardDialog;
 import 'note_flags.dart';
+import 'note_graph.dart';
+import 'spell.dart';
+import 'enter_field.dart';
 import 'theme.dart';
 
 String _fmtNoteDate(DateTime d) {
@@ -44,28 +49,69 @@ class KeywordHighlight {
   static String _sig = '';
   static RegExp? _re;
 
-  static void update(Iterable<String> words) {
-    final ws = {for (final w in words) if (w.trim().length >= 2) w.trim().toLowerCase()}.toList()
-      ..sort((a, b) => b.length.compareTo(a.length)); // longest first: "process table" before "process"
-    final sig = ws.join('|');
+  /// Lower case with single spaces: the key a keyword word is looked up by.
+  static String norm(String w) => kwNorm(w);
+  static Map<String, String> _words = const {};
+
+  /// Spaces in a keyword match any run of spaces, and a word ending in a
+  /// letter also matches its plural ("process control blocks").
+  static String _pattern(String w) => kwPattern(w);
+
+  /// [words] are the keywords; [aliases] maps another phrase to the keyword
+  /// it stands for.
+  static void update(Iterable<String> words, {Map<String, String> aliases = const {}}) {
+    final byKey = <String, String>{};
+    for (final w in words) {
+      final k = norm(w);
+      if (k.length >= 2) byKey.putIfAbsent(k, () => w.trim());
+    }
+    for (final e in aliases.entries) {
+      final k = norm(e.key);
+      if (k.length >= 2) byKey.putIfAbsent(k, () => e.value.trim());
+    }
+    final ws = byKey.keys.toList()..sort((a, b) => b.length.compareTo(a.length)); // longest first
+    final sig = [for (final w in ws) '$w>${byKey[w]}'].join('|');
     if (sig == _sig) return;
     _sig = sig;
+    _words = byKey;
     _re = ws.isEmpty
         ? null
-        : RegExp('(?<![A-Za-z0-9])(?:${ws.map(RegExp.escape).join('|')})(?![A-Za-z0-9])', caseSensitive: false);
+        : RegExp('(?<![A-Za-z0-9])(?:${ws.map(_pattern).join('|')})(?![A-Za-z0-9])', caseSensitive: false);
   }
+
+  /// The keyword (lower case, single spaces) that [matched] text stands for:
+  /// "Process  control blocks" → "process control block", and an alias → its keyword.
+  static String keyOf(String matched) {
+    var k = norm(matched);
+    if (!_words.containsKey(k)) {
+      for (final cut in const ['es', 's']) {
+        if (k.endsWith(cut) && _words.containsKey(k.substring(0, k.length - cut.length))) {
+          k = k.substring(0, k.length - cut.length);
+          break;
+        }
+      }
+    }
+    final w = _words[k];
+    return w == null ? k : norm(w);
+  }
+
+  /// While true (drawing a heading), keyword words are drawn as plain text.
+  static bool off = false;
 
   /// Words (lower case) unlinked in the open note: drawn as plain text there.
   static Set<String> skip = const {};
 
-  /// The keyword word under [offset] in plain [text] (as written), or null.
-  /// [skipped] is true when that word is unlinked in the open note.
+  /// The keyword under [offset] in plain [text] (as the keyword is named), or
+  /// null. [skipped] is true when that keyword is unlinked in the open note.
   static ({String word, bool skipped})? wordAt(String text, int offset) {
     final re = _re;
     if (re == null) return null;
+    final lineStart = offset <= 0 ? 0 : text.lastIndexOf('\n', offset - 1) + 1;
+    if (RegExp(r'#{1,3} ').matchAsPrefix(text, lineStart) != null) return null; // a heading
     for (final m in re.allMatches(text)) {
       if (offset >= m.start && offset < m.end) {
-        return (word: m[0]!, skipped: skip.contains(m[0]!.toLowerCase()));
+        final k = keyOf(m[0]!);
+        return (word: _words[k] ?? _words[norm(m[0]!)] ?? m[0]!, skipped: skip.contains(k));
       }
       if (m.start > offset) break;
     }
@@ -75,13 +121,13 @@ class KeywordHighlight {
   /// Adds [text] to [spans], with keyword words in [kw] style and the rest in [style].
   static void add(String text, TextStyle? style, TextStyle kw, List<InlineSpan> spans) {
     final re = _re;
-    if (re == null || text.isEmpty) {
+    if (re == null || off || text.isEmpty) {
       if (text.isNotEmpty) spans.add(TextSpan(text: text, style: style));
       return;
     }
     var at = 0;
     for (final m in re.allMatches(text)) {
-      if (skip.contains(m[0]!.toLowerCase())) continue;
+      if (skip.contains(keyOf(m[0]!))) continue;
       if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start), style: style));
       spans.add(TextSpan(text: m[0], style: kw));
       at = m.end;
@@ -95,13 +141,17 @@ class NotesPage extends StatefulWidget {
   final AppState state;
   final void Function(bool)? onFullscreenChange;
 
+  /// Set while a Notes page is mounted: Cmd+Z (redo: Cmd+Shift+Z) for the open
+  /// note when focus is outside its text. False when no note is open.
+  static bool Function(bool redo)? undoHook;
+
   @override
   State<NotesPage> createState() => _NotesPageState();
 }
 
 class _NotesPageState extends State<NotesPage> {
   Note? _selected;
-  final _titleCtrl = TextEditingController();
+  final _titleCtrl = SpellController();
   final _bodyCtrl = _MdController();
   final _searchCtrl = TextEditingController();
   final _fieldKey = GlobalKey();
@@ -110,6 +160,10 @@ class _NotesPageState extends State<NotesPage> {
   double _keywordsHeight = 150.0;
   bool _preview = false;
   final _bodyEditorKey = GlobalKey<_NoteBodyEditorState>();
+  final _titleFocus = FocusNode();
+  /// The folder you're "in": the last folder opened in the sidebar or the
+  /// folder of the last note opened, whichever came later. New notes go here.
+  String _hereFolder = '';
   final _activeFormats = ValueNotifier<Set<String>>({});
   String _kwSig = '';
 
@@ -182,6 +236,7 @@ class _NotesPageState extends State<NotesPage> {
           SizedBox(
             width: 260,
             child: TextField(
+              cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
               controller: _findCtrl,
               focusNode: _findFocus,
               style: const TextStyle(fontSize: 13),
@@ -308,6 +363,47 @@ class _NotesPageState extends State<NotesPage> {
     super.initState();
     _bodyFocus = FocusNode(onKeyEvent: _handleKey);
     _bodyCtrl.addListener(_onSelectionChanged);
+    _bodyCtrl.addListener(_onBodyText);
+    NotesPage.undoHook = _undoHook;
+  }
+
+  // ── undo / redo for the open note ──
+  // One history per note (kept while the app runs), fed by every change to the
+  // body: typing, pastes, pictures, tables, formats. Cmd+Z / Cmd+Shift+Z use it
+  // wherever focus is on the Notes page, so it never reaches the app-wide undo.
+  final _histories = <String, NoteHistory>{};
+  bool _restoring = false;
+
+  void _onBodyText() {
+    final n = _selected;
+    if (n == null || _restoring) return;
+    (_histories[n.id] ??= NoteHistory(_bodyCtrl.text)).changed(_bodyCtrl.text);
+  }
+
+  /// Undo (or redo) in the open note. False when no note is open here.
+  bool _undoHook(bool redo) {
+    if (!mounted || _selected == null) return false;
+    if (!redo && _flagUndoFirst()) {
+      widget.state.undo().then((label) {
+        if (!mounted || label == null) return;
+        final m = ScaffoldMessenger.maybeOf(context);
+        m?.hideCurrentSnackBar();
+        m?.showSnackBar(SnackBar(duration: const Duration(seconds: 2), content: Text('Undone: $label')));
+      });
+      return true;
+    }
+    final h = _histories[_selected!.id];
+    final step = h == null ? null : (redo ? h.redo() : h.undo());
+    if (step == null) return true;
+    _restoring = true;
+    _bodyCtrl.value = TextEditingValue(text: step.text, selection: TextSelection.collapsed(offset: step.at));
+    _restoring = false;
+    _scheduleSave();
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _bodyEditorKey.currentState?.revealOffset(step.at);
+    });
+    return true;
   }
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
@@ -327,6 +423,15 @@ class _NotesPageState extends State<NotesPage> {
       return KeyEventResult.handled;
     }
 
+    // Cmd+C / Cmd+X: copied as plain text (no <u>, ** …) for other apps.
+    if ((key == LogicalKeyboardKey.keyC || key == LogicalKeyboardKey.keyX) && meta && !shift) {
+      final sel = _activeCtrl.selection;
+      if (sel.isValid && !sel.isCollapsed) {
+        _copySelection(cut: key == LogicalKeyboardKey.keyX);
+        return KeyEventResult.handled;
+      }
+    }
+
     if (meta) {
       // Cmd+B: bold
       if (key == LogicalKeyboardKey.keyB) { _wrapSel('**', '**'); return KeyEventResult.handled; }
@@ -344,16 +449,8 @@ class _NotesPageState extends State<NotesPage> {
       if (key == LogicalKeyboardKey.digit3) { _setHeading(3); return KeyEventResult.handled; }
       // Cmd+Shift+F: new flashcard
       if (key == LogicalKeyboardKey.keyF && shift) { _newFlashcard(); return KeyEventResult.handled; }
-      // Cmd+Z right after a flag change undoes the flag (the text keeps its own undo otherwise)
-      if (key == LogicalKeyboardKey.keyZ && !shift && _flagUndoFirst()) {
-        widget.state.undo().then((label) {
-          if (!mounted || label == null) return;
-          final m = ScaffoldMessenger.maybeOf(context);
-          m?.hideCurrentSnackBar();
-          m?.showSnackBar(SnackBar(duration: const Duration(seconds: 2), content: Text('Undone: $label')));
-        });
-        return KeyEventResult.handled;
-      }
+      // Cmd+Z / Cmd+Shift+Z: the note's own history (a flag change newer than the typing goes first)
+      if (key == LogicalKeyboardKey.keyZ && _undoHook(shift)) return KeyEventResult.handled;
       // Cmd+Shift+L: flag this spot
       if (key == LogicalKeyboardKey.keyL && shift) { _addFlag(); return KeyEventResult.handled; }
       // Line alignment, like Word (Cmd+E is already inline code, so centre is Cmd+Shift+E)
@@ -378,7 +475,7 @@ class _NotesPageState extends State<NotesPage> {
     //  1. Cursor landed after an invisible markdown marker (e.g. the opening `
     //     of `code`) — skip over the marker rather than deleting it.
     //  2. Cursor is at the start of a bullet line — remove the bullet prefix
-    //     instead of merging with the previous line.
+    //     first; the next backspace joins the line to the one above.
     if (key == LogicalKeyboardKey.backspace) {
       if (_handleSmartBackspace()) return KeyEventResult.handled;
     }
@@ -395,6 +492,22 @@ class _NotesPageState extends State<NotesPage> {
     }
 
     return KeyEventResult.ignored;
+  }
+
+  /// Copies (or cuts) the selection: other apps get plain text, and pasting
+  /// it back into a note brings the formatting back.
+  Future<void> _copySelection({bool cut = false}) async {
+    final ac = _activeCtrl;
+    final sel = ac.selection;
+    if (!sel.isValid || sel.isCollapsed) return;
+    await NoteClipboard.copy(ac.text.substring(sel.start, sel.end));
+    if (!cut || !mounted) return;
+    ac.value = TextEditingValue(
+      text: ac.text.replaceRange(sel.start, sel.end, ''),
+      selection: TextSelection.collapsed(offset: sel.start),
+    );
+    _bodyEditorKey.currentState?.syncFromCtrl(ac);
+    _scheduleSave();
   }
 
   Future<void> _smartPaste() async {
@@ -421,7 +534,9 @@ end try''']);
     if (!mounted) return;
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     // PDF text arrives with a line break at the end of every printed line.
-    final t = unwrapPasted(data?.text ?? '');
+    final raw = data?.text ?? '';
+    final own = NoteClipboard.forPaste(raw);
+    final t = own != raw ? own : unwrapPasted(raw);
     if (t.isEmpty || !mounted) return;
     final ac = _activeCtrl;
     final sel = ac.selection;
@@ -582,17 +697,10 @@ end try''']);
         _scheduleSave();
         return true;
       }
-      // Blank line, or a blank line above: delete the line break normally,
-      // otherwise empty lines could never be removed.
-      final prevStart = pos >= 2 ? text.lastIndexOf('\n', pos - 2) + 1 : 0;
-      final prevLine = text.substring(prevStart, pos - 1);
-      if (line.trim().isEmpty || prevLine.trim().isEmpty) return false;
-      // Non-bullet line at col 0: move cursor to end of previous line.
-      // This prevents accidentally merging lines; a second backspace from
-      // that position will delete the last char of the previous line.
-      final prevLineEnd = pos - 1; // pos-1 is the \n character
-      ac.selection = TextSelection.collapsed(offset: prevLineEnd);
-      return true;
+      // Any other line: the line break goes and the two lines join, as in any
+      // editor. (It used to only move the cursor up, so lines split by mistake
+      // could never be joined again.)
+      return false;
     }
 
     // ── Case 2: cursor is right after an invisible opening markdown marker ───
@@ -760,9 +868,12 @@ end try''']);
   void dispose() {
     _removeOverlay();
     _bodyCtrl.removeListener(_onSelectionChanged);
+    _bodyCtrl.removeListener(_onBodyText);
+    if (NotesPage.undoHook == _undoHook) NotesPage.undoHook = null;
     _titleCtrl.dispose();
     _bodyCtrl.dispose();
     _bodyFocus.dispose();
+    _titleFocus.dispose();
     _activeFormats.dispose();
     _searchCtrl.dispose();
     _findCtrl.dispose();
@@ -837,6 +948,7 @@ end try''']);
 
   void _select(Note n) {
     _closeFind();
+    _hereFolder = n.folder;
     // If the note is already open in a tab, switch to it.
     final existingIdx = _openTabs.indexWhere((t) => t.noteId == n.id);
     if (existingIdx >= 0) {
@@ -1178,17 +1290,15 @@ end try''';
     final imgDir = widget.state.store.notesImagesDir;
     await imgDir.create(recursive: true);
     await src.copy('${imgDir.path}/$name');
-    final tag = '\n![{"w":300,"f":"none"}](images/$name)\n';
-    final text = _bodyCtrl.text;
-    // Insert at cursor if valid, otherwise append at end
-    final base = _bodyCtrl.selection.baseOffset;
-    final pos = base >= 0 ? base.clamp(0, text.length) : text.length;
-    _bodyCtrl.value = TextEditingValue(
-      text: text.substring(0, pos) + tag + text.substring(pos),
-      selection: TextSelection.collapsed(offset: pos + tag.length),
-    );
+    final img = '![{"w":300,"f":"none"}](images/$name)';
+    final r = insertOwnLine(_bodyCtrl.text, _bodyEditorKey.currentState?.cursorOffset(), img);
+    _bodyCtrl.value = TextEditingValue(text: r.text, selection: TextSelection.collapsed(offset: r.end));
     _scheduleSave();
     if (mounted) setState(() {});
+    // The blocks were rebuilt: put the cursor back, on the line after the picture.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _bodyEditorKey.currentState?.revealOffset((r.end + 1).clamp(0, r.text.length));
+    });
   }
 
   static String _lastCardDeck = '';
@@ -1326,7 +1436,7 @@ end try''';
     if (f != null) await _resolveFlag(i.note, f);
   }
 
-  int _tab = 0; // 0 = notes, 1 = flags
+  int _tab = 0; // 0 = notes, 1 = flags, 2 = graph
 
   void _openFlagsBoard() => setState(() => _tab = 1);
 
@@ -1501,8 +1611,8 @@ end try''';
           child: Row(children: [
             const Icon(Icons.flag_outlined, size: 14, color: Palette.muted),
             const SizedBox(width: 6),
-            Text('FLAGS  ·  ${items.length}', style: Txt.label),
-            const Spacer(),
+            Expanded(child: Text('FLAGS  ·  ${items.length}', style: Txt.label,
+                maxLines: 1, overflow: TextOverflow.ellipsis)),
             IconButton(
               icon: const Icon(Icons.open_in_full, size: 13),
               tooltip: 'Open Flags',
@@ -1567,6 +1677,7 @@ end try''';
         content: SizedBox(
           width: 360,
           child: TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
             controller: ctrl,
             autofocus: true,
             decoration: const InputDecoration(labelText: 'Name', isDense: true),
@@ -1650,32 +1761,34 @@ end try''';
     ]);
     final path = (result.stdout as String).trim();
     if (path.isEmpty) return;
-    final src = File(path);
     final ext = path.split('.').last.toLowerCase();
-    final name = '${DateTime.now().millisecondsSinceEpoch}.$ext';
-    final imgDir = widget.state.store.notesImagesDir;
-    await imgDir.create(recursive: true);
-    await src.copy('${imgDir.path}/$name');
-    final pos = _bodyCtrl.selection.baseOffset.clamp(0, _bodyCtrl.text.length);
-    final tag = '\n![{"w":300,"f":"none"}](images/$name)\n';
-    final text = _bodyCtrl.text;
-    _bodyCtrl.value = TextEditingValue(
-      text: text.substring(0, pos) + tag + text.substring(pos),
-      selection: TextSelection.collapsed(offset: pos + tag.length),
-    );
-    _scheduleSave();
-    if (mounted) setState(() {});
+    await _saveImageFile(File(path), ext);
   }
 
-  Future<void> _newNote() async {
+  /// A new note in [folder] (default: the folder you're in), opened with the
+  /// cursor in its title.
+  Future<void> _newNote({String? folder}) async {
     _flush();
     _saveCurrentToTab();
-    final n = await widget.state.createNote();
+    final f = folder ?? _hereFolder;
+    final n = await widget.state.createNote(folder: f);
     final tab = _TabEntry(noteId: n.id, title: n.title, body: n.body);
     setState(() {
+      if (f.isNotEmpty) {
+        // Open the folder (and its parents) so the new note shows under it.
+        final parts = f.split('/');
+        for (var i = 1; i <= parts.length; i++) {
+          _expandedFolders.add(parts.take(i).join('/'));
+        }
+      }
+      _hereFolder = f;
+      _preview = false;
       _openTabs.add(tab);
       _activeTabIndex = _openTabs.length - 1;
       _loadActiveTab();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _titleFocus.requestFocus();
     });
   }
 
@@ -1689,6 +1802,7 @@ end try''';
           builder: (ctx, setS) => AlertDialog(
             title: Text(title),
             content: TextField(
+              cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
               autofocus: true,
               decoration: const InputDecoration(hintText: 'Folder name'),
               onChanged: (v) => input = v,
@@ -1777,7 +1891,17 @@ end try''';
   }
 
   Future<void> _pickFolder(Note note) async {
-    final folders = widget.state.noteFolders;
+    // Same order as the sidebar: each folder followed by its subfolders.
+    final all = widget.state.noteFolders;
+    String parentOf(String p) => p.contains('/') ? p.substring(0, p.lastIndexOf('/')) : '';
+    final folders = <String>[];
+    void addUnder(String parent) {
+      for (final f in all.where((f) => parentOf(f) == parent).toList()..sort(widget.state.compareFolders)) {
+        folders.add(f);
+        addUnder(f);
+      }
+    }
+    addUnder('');
     final chosen = await showDialog<String>(
       context: context,
       builder: (_) => _FolderPickerDialog(
@@ -1806,6 +1930,8 @@ end try''';
       }
     }
   }
+
+  Future<void> _addToKeyword(String phrase) => addPhraseToKeyword(context, widget.state, phrase);
 
   void _addKeyword() {
     final ac = _activeCtrl;
@@ -1864,6 +1990,13 @@ end try''';
       kwEnd   = sel.end;
     }
 
+    final owner = widget.state.keywordWithAlias(word);
+    if (owner != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('"$word" is part of "${owner.word}"')));
+      return;
+    }
+
     // Prevent duplicate.
     final duplicate = widget.state.keywordsFor(n)
         .any((k) => k.word.toLowerCase() == word.toLowerCase());
@@ -1893,6 +2026,49 @@ end try''';
     }
   }
 
+  /// Moves [folder] into another folder, or to the top level.
+  Future<void> _moveFolderTo(String folder) async {
+    final s = widget.state;
+    final parent = folder.contains('/') ? folder.substring(0, folder.lastIndexOf('/')) : '';
+    final name = folder.split('/').last;
+    final targets = [
+      if (parent.isNotEmpty) '',
+      for (final f in s.allFolderPaths.toList()..sort(naturalCompare))
+        if (f != folder && !f.startsWith('$folder/') && f != parent) f,
+    ];
+    final to = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text('Move “$name” to'),
+        children: [
+          SizedBox(
+            width: 340,
+            height: 360,
+            child: ListView(children: [
+              for (final f in targets)
+                ListTile(
+                  dense: true,
+                  leading: Icon(f.isEmpty ? Icons.vertical_align_top : Icons.folder_outlined, size: 16, color: Palette.muted),
+                  title: Text(f.isEmpty ? 'Top level' : f, style: const TextStyle(fontSize: 13)),
+                  onTap: () => Navigator.pop(ctx, f),
+                ),
+            ]),
+          ),
+        ],
+      ),
+    );
+    if (to == null) return;
+    final dest = to.isEmpty ? name : '$to/$name';
+    if (s.allFolderPaths.contains(dest)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('There is already a folder called “$name” there')));
+      }
+      return;
+    }
+    await s.moveFolder(folder, to);
+  }
+
   void _buildFolderWidgets(
     List<Widget> out,
     Set<String> allFolders,
@@ -1907,7 +2083,7 @@ end try''';
           final rest = f.substring(prefix.length);
           return rest.isNotEmpty && !rest.contains('/');
         })
-        .toList()..sort(naturalCompare);
+        .toList()..sort(widget.state.compareFolders);
     for (final folder in children) {
       final name = folder.split('/').last;
       // The folder's own notes (drawn under it) and the count, which includes subfolders.
@@ -1924,13 +2100,25 @@ end try''';
         due: widget.state.dueInDeck(widget.state.deckOfFolder(folder)),
         expanded: expanded,
         onToggle: () => setState(() {
-          if (expanded) _expandedFolders.remove(folder);
-          else _expandedFolders.add(folder);
+          if (expanded) {
+            _expandedFolders.remove(folder);
+            // Closing the folder you're in: you're back in its parent.
+            if (_hereFolder == folder || _hereFolder.startsWith('$folder/')) {
+              _hereFolder = folder.contains('/') ? folder.substring(0, folder.lastIndexOf('/')) : '';
+            }
+          } else {
+            _expandedFolders.add(folder);
+            _hereFolder = folder;
+          }
         }),
+        onNewNote: () => _newNote(folder: folder),
         onDrop: (note) => widget.state.setNoteFolder(note, folder),
         onFolderDrop: (fromPath) {
           if (fromPath != folder) widget.state.moveFolder(fromPath, folder);
         },
+        onFolderPlace: (fromPath, after) => widget.state.placeFolder(fromPath, folder, after: after),
+        onMoveBy: (d) => widget.state.moveFolderBy(folder, d),
+        onMoveTo: () => _moveFolderTo(folder),
         onDelete: () => _deleteFolder(folder),
         linkedDeck: widget.state.settings.folderDecks[folder] ?? '',
         onLinkDeck: () => _linkFolderDeck(folder),
@@ -1998,14 +2186,41 @@ end try''';
         onTap: () => _select(note),
         onDelete: () => _deleteNote(note),
         onPin: () => s.toggleNotePin(note),
+        onMove: () => _pickFolder(note),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_tab != 1) return _buildNotes(context);
-    // Flags full screen, opened from the FLAGS header's expand icon.
+    if (_tab == 0) return _buildNotes(context);
+    // Flags (from the FLAGS header's expand icon) or the graph (NOTES header), full screen.
+    if (_tab == 2) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 28, 0),
+          child: Row(children: [
+            TextButton.icon(
+              onPressed: () => setState(() => _tab = 0),
+              icon: const Icon(Icons.close_fullscreen, size: 15),
+              label: const Text('Notes'),
+              style: TextButton.styleFrom(foregroundColor: Palette.muted),
+            ),
+            const SizedBox(width: 10),
+            Text('GRAPH  ·  ${widget.state.notes.length} NOTES', style: Txt.label),
+          ]),
+        ),
+        Expanded(
+          child: NoteGraphView(
+            state: widget.state,
+            onOpen: (n) {
+              setState(() => _tab = 0);
+              WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _select(n); });
+            },
+          ),
+        ),
+      ]);
+    }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 28, 0),
@@ -2053,7 +2268,10 @@ end try''';
         });
       }
     }
-    KeywordHighlight.update(s.keywords.map((k) => k.word));
+    // Only keywords that link in this note's folder (see core/keyword_graph.dart).
+    final here = _selected == null ? s.keywords : s.keywordsLinkingIn(_selected!.folder);
+    KeywordHighlight.update(here.map((k) => k.word),
+        aliases: {for (final k in here) for (final a in k.aliases) a: k.word});
     final skip = _selected == null ? const <String>{} : s.unlinkedWords(_selected!);
     final kwSig = '${KeywordHighlight._sig}#${(skip.toList()..sort()).join('|')}';
     KeywordHighlight.skip = skip;
@@ -2162,7 +2380,18 @@ end try''';
                   children: [
                     Expanded(
                       child: TextField(
+                        cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                         controller: _titleCtrl,
+                        focusNode: _titleFocus,
+                        // Enter: on to the body.
+                        onSubmitted: (_) => _bodyEditorKey.currentState?.revealOffset(0),
+                        contextMenuBuilder: (ctx, es) => AdaptiveTextSelectionToolbar.buttonItems(
+                          anchors: es.contextMenuAnchors,
+                          buttonItems: [
+                            ...Spell.menuItems(_titleCtrl, es, onLearned: _titleCtrl.respell),
+                            ...es.contextMenuButtonItems,
+                          ],
+                        ),
                         style: const TextStyle(
                             fontSize: 18, fontWeight: FontWeight.w600),
                         decoration: const InputDecoration(
@@ -2285,6 +2514,9 @@ end try''';
                           final n = _selected;
                           if (n != null) widget.state.setKeywordLinked(n, word, linked);
                         },
+                        onAddAlias: _addToKeyword,
+                        onCopy: (cut) => _copySelection(cut: cut),
+                        onPasteText: _smartPaste,
                         notes: widget.state.notes,
                         onOpenNote: _select,
                       ),
@@ -2333,6 +2565,14 @@ end try''';
                     const Text('NOTES', style: Txt.label),
                     const Spacer(),
                     IconButton(
+                      icon: const Icon(Icons.hub_outlined, size: 17),
+                      tooltip: 'Graph',
+                      color: Palette.muted,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      onPressed: () => setState(() => _tab = 2),
+                    ),
+                    IconButton(
                       icon: const Icon(Icons.create_new_folder_outlined, size: 18),
                       tooltip: 'New folder',
                       color: Palette.muted,
@@ -2354,6 +2594,7 @@ end try''';
               Padding(
                 padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
                 child: TextField(
+                  cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                   controller: _searchCtrl,
                   style: const TextStyle(fontSize: 12),
                   decoration: InputDecoration(
@@ -2720,20 +2961,29 @@ class _FolderPickerDialogState extends State<_FolderPickerDialog> {
           selected: widget.current.isEmpty,
           onTap: () => Navigator.pop(context, ''),
         ),
-        for (final f in widget.folders)
-          ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.folder_outlined, size: 18),
-            title: Text(f, style: const TextStyle(fontSize: 13)),
-            selected: widget.current == f,
-            onTap: () => Navigator.pop(context, f),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 360),
+            child: ListView(shrinkWrap: true, children: [
+              for (final f in widget.folders)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.only(left: 14.0 * ('/'.allMatches(f).length)),
+                  leading: const Icon(Icons.folder_outlined, size: 18),
+                  // Subfolders indented under their parent, by their own name.
+                  title: Text(f.split('/').last, style: const TextStyle(fontSize: 13)),
+                  selected: widget.current == f,
+                  onTap: () => Navigator.pop(context, f),
+                ),
+            ]),
           ),
+        ),
         const Divider(),
         if (_creating)
           Row(children: [
             Expanded(
               child: TextField(
+                cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                 controller: _newCtrl,
                 autofocus: true,
                 decoration: const InputDecoration(hintText: 'New folder name', isDense: true),
@@ -2778,13 +3028,18 @@ class _FolderRow extends StatefulWidget {
     required this.onToggle,
     required this.onDrop,
     required this.onFolderDrop,
+    required this.onFolderPlace,
+    this.onMoveBy,
+    this.onMoveTo,
     required this.onDelete,
     this.linkedDeck = '',
     this.onLinkDeck,
     this.onRename,
+    this.onNewNote,
     this.due = 0,
     this.dueDeck = '',
   });
+  final VoidCallback? onNewNote;
   /// Flashcards due in the folder's deck.
   final int due;
   final String dueDeck;
@@ -2799,6 +3054,11 @@ class _FolderRow extends StatefulWidget {
   final VoidCallback onToggle;
   final void Function(Note) onDrop;
   final void Function(String fromPath) onFolderDrop;
+  /// A folder dropped on this row's top or bottom edge: put it above/below.
+  final void Function(String fromPath, bool after) onFolderPlace;
+  /// Right-click Move up (-1) / Move down (1), and Move to… another folder.
+  final void Function(int delta)? onMoveBy;
+  final VoidCallback? onMoveTo;
   final VoidCallback onDelete;
 
   @override
@@ -2808,16 +3068,33 @@ class _FolderRow extends StatefulWidget {
 class _FolderRowState extends State<_FolderRow> {
   bool _hoveringNote = false;
   bool _hoveringFolder = false;
+  /// Where a dragged folder would go: -1 above this one, 1 below, 0 inside.
+  int _zone = 0;
 
-  bool get _hovering => _hoveringNote || _hoveringFolder;
+  bool get _hovering => _hoveringNote || (_hoveringFolder && _zone == 0);
+
+  int _zoneAt(Offset global) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return 0;
+    final y = box.globalToLocal(global).dy / box.size.height;
+    return y < 0.3 ? -1 : y > 0.7 ? 1 : 0;
+  }
 
   @override
   Widget build(BuildContext context) {
     final indent = 12.0 + widget.depth * 14.0;
 
+    const edge = BorderSide(color: Palette.accent, width: 2);
+    final placing = _hoveringFolder && _zone != 0;
     final row = Container(
-      color: _hovering ? Palette.accent.withValues(alpha: 0.08) : Colors.transparent,
-      padding: EdgeInsets.fromLTRB(indent, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: _hovering ? Palette.accent.withValues(alpha: 0.08) : Colors.transparent,
+        border: Border(
+          top: placing && _zone < 0 ? edge : BorderSide.none,
+          bottom: placing && _zone > 0 ? edge : BorderSide.none,
+        ),
+      ),
+      padding: EdgeInsets.fromLTRB(indent, placing && _zone < 0 ? 6 : 8, 8, placing && _zone > 0 ? 6 : 8),
       child: Row(
         children: [
           Icon(
@@ -2876,6 +3153,7 @@ class _FolderRowState extends State<_FolderRow> {
     // Draggable as a folder (string path).
     final asDraggable = Draggable<String>(
       data: widget.fullPath,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: Material(
         color: Colors.transparent,
         child: Container(
@@ -2919,13 +3197,22 @@ class _FolderRowState extends State<_FolderRow> {
       onWillAcceptWithDetails: (d) {
         final from = d.data;
         if (from == widget.fullPath || widget.fullPath.startsWith('$from/')) return false;
-        setState(() => _hoveringFolder = true);
+        setState(() { _hoveringFolder = true; _zone = _zoneAt(d.offset); });
         return true;
+      },
+      onMove: (d) {
+        final z = _zoneAt(d.offset);
+        if (z != _zone) setState(() => _zone = z);
       },
       onLeave: (_) => setState(() => _hoveringFolder = false),
       onAcceptWithDetails: (d) {
-        setState(() => _hoveringFolder = false);
-        widget.onFolderDrop(d.data);
+        final z = _zoneAt(d.offset);
+        setState(() { _hoveringFolder = false; _zone = 0; });
+        if (z == 0) {
+          widget.onFolderDrop(d.data);
+        } else {
+          widget.onFolderPlace(d.data, z > 0);
+        }
       },
       builder: (_, __, ___) => withNoteTarget,
     );
@@ -2941,6 +3228,16 @@ class _FolderRowState extends State<_FolderRow> {
             color: Palette.panelHi,
             position: RelativeRect.fromRect(d.globalPosition & const Size(1, 1), Offset.zero & overlay.size),
             items: [
+              const PopupMenuItem(value: 'new', height: 32,
+                  child: Text('New note here', style: TextStyle(fontSize: 13))),
+              const PopupMenuDivider(height: 8),
+              const PopupMenuItem(value: 'up', height: 32,
+                  child: Text('Move up', style: TextStyle(fontSize: 13))),
+              const PopupMenuItem(value: 'down', height: 32,
+                  child: Text('Move down', style: TextStyle(fontSize: 13))),
+              const PopupMenuItem(value: 'moveto', height: 32,
+                  child: Text('Move to…', style: TextStyle(fontSize: 13))),
+              const PopupMenuDivider(height: 8),
               const PopupMenuItem(value: 'rename', height: 32,
                   child: Text('Rename folder…', style: TextStyle(fontSize: 13))),
               PopupMenuItem(value: 'deck', height: 32, child: Text(
@@ -2951,6 +3248,10 @@ class _FolderRowState extends State<_FolderRow> {
             ],
           );
           if (!mounted) return;
+          if (choice == 'new') { widget.onNewNote?.call(); return; }
+          if (choice == 'up') { widget.onMoveBy?.call(-1); return; }
+          if (choice == 'down') { widget.onMoveBy?.call(1); return; }
+          if (choice == 'moveto') { widget.onMoveTo?.call(); return; }
           if (choice == 'deck') { widget.onLinkDeck?.call(); return; }
           if (choice == 'rename') { widget.onRename?.call(); return; }
           if (choice != 'delete') return;
@@ -2986,10 +3287,13 @@ class _NoteRow extends StatelessWidget {
     required this.onTap,
     required this.onDelete,
     required this.onPin,
+    this.onMove,
     this.indent = 0,
     this.openInTab = false,
     this.snippet,
   });
+  /// Right-click > Move to folder…
+  final VoidCallback? onMove;
 
   final Note note;
   final bool selected;
@@ -3007,6 +3311,7 @@ class _NoteRow extends StatelessWidget {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: onTap,
+        onSecondaryTapDown: (d) => _menu(context, d.globalPosition),
         child: Container(
           color: selected
               ? Palette.accent.withValues(alpha: 0.08)
@@ -3084,6 +3389,29 @@ class _NoteRow extends StatelessWidget {
     ));
   }
 
+  Future<void> _menu(BuildContext context, Offset at) async {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    PopupMenuItem<String> item(String v, String label) =>
+        PopupMenuItem(value: v, height: 32, child: Text(label, style: const TextStyle(fontSize: 13)));
+    final choice = await showMenu<String>(
+      context: context,
+      color: Palette.panelHi,
+      position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
+      items: [
+        item('open', 'Open'),
+        if (onMove != null) item('move', 'Move to folder…'),
+        item('pin', pinned ? 'Unpin' : 'Pin to top'),
+        const PopupMenuDivider(height: 8),
+        item('delete', 'Delete'),
+      ],
+    );
+    switch (choice) {
+      case 'open': onTap();
+      case 'move': onMove?.call();
+      case 'pin': onPin();
+      case 'delete': onDelete();
+    }
+  }
 }
 
 // Draggable divider line above the keywords panel.
@@ -3244,6 +3572,10 @@ class _KeywordsSectionState extends State<_KeywordsSection> {
                 },
                 onCancel: () => setState(() => _editingId = null),
                 onDelete: () => widget.state.deleteKeyword(kws[i]),
+                onRemoveAlias: (a) => widget.state.removeKeywordAlias(kws[i], a),
+                onMerge: () => addPhraseToKeyword(context, widget.state, kws[i].word),
+                home: widget.state.keywordHome(kws[i]),
+                onGlobal: () => widget.state.setKeywordGlobal(kws[i], !kws[i].global),
               ),
             ),
           ),
@@ -3274,9 +3606,18 @@ class _KeywordRow extends StatelessWidget {
     required this.onSave,
     required this.onCancel,
     required this.onDelete,
+    required this.onRemoveAlias,
+    required this.onMerge,
+    required this.home,
+    required this.onGlobal,
   });
 
   final Keyword keyword;
+  /// The folder it links in when not global ('' = everywhere anyway).
+  final String home;
+  final VoidCallback onGlobal;
+  final ValueChanged<String> onRemoveAlias;
+  final VoidCallback onMerge;
   final bool editing;
   final TextEditingController defCtrl;
   final TextEditingController frontCtrl;
@@ -3309,6 +3650,33 @@ class _KeywordRow extends StatelessWidget {
                 Text(keyword.word,
                     style: const TextStyle(
                         fontSize: 12, fontWeight: FontWeight.w600)),
+                if (keyword.aliases.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2, bottom: 2),
+                    child: Wrap(spacing: 4, runSpacing: 4, children: [
+                      for (final a in keyword.aliases)
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(6, 1, 2, 1),
+                          decoration: BoxDecoration(
+                            color: Palette.accent.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Text(a, style: const TextStyle(fontSize: 10, color: Palette.accent)),
+                            Tooltip(
+                              message: 'Remove',
+                              child: InkWell(
+                                onTap: () => onRemoveAlias(a),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(2),
+                                  child: Icon(Icons.close, size: 10, color: Palette.muted),
+                                ),
+                              ),
+                            ),
+                          ]),
+                        ),
+                    ]),
+                  ),
                 if (!editing) ...[
                   if (keyword.front != null)
                     Text('Q: ${keyword.front}',
@@ -3326,7 +3694,7 @@ class _KeywordRow extends StatelessWidget {
                     ),
                 ],
                 if (editing) ...[
-                  TextField(
+                  EnterField(
                     controller: frontCtrl,
                     autofocus: true,
                     style: const TextStyle(fontSize: 11),
@@ -3336,13 +3704,13 @@ class _KeywordRow extends StatelessWidget {
                       contentPadding: const EdgeInsets.symmetric(vertical: 4),
                       border: InputBorder.none,
                     ),
-                    // Enter moves on to the answer.
-                    onSubmitted: (_) => FocusScope.of(context).nextFocus(),
+                    // Enter moves on to the answer, Shift+Enter is a new line.
+                    onEnter: () => FocusScope.of(context).nextFocus(),
                   ),
                   Row(
                     children: [
                       Expanded(
-                        child: TextField(
+                        child: EnterField(
                           controller: defCtrl,
                           style: const TextStyle(fontSize: 11),
                           decoration: const InputDecoration(
@@ -3352,7 +3720,7 @@ class _KeywordRow extends StatelessWidget {
                                 EdgeInsets.symmetric(vertical: 4),
                             border: InputBorder.none,
                           ),
-                          onSubmitted: (_) => onSave(),
+                          onEnter: onSave,
                         ),
                       ),
                       TextButton(
@@ -3395,6 +3763,28 @@ class _KeywordRow extends StatelessWidget {
               constraints: const BoxConstraints(),
               tooltip: keyword.isFlashcard ? 'Edit definition' : 'Add definition',
               onPressed: onEdit,
+            ),
+            const SizedBox(width: 4),
+            if (home.isNotEmpty) ...[
+              IconButton(
+                icon: Icon(keyword.global ? Icons.public : Icons.public_off_outlined, size: 13),
+                color: keyword.global ? Palette.accent : Palette.muted,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                tooltip: keyword.global
+                    ? 'Links in all notes (click: only in ${home.split('/').last})'
+                    : 'Links only in ${home.split('/').last} (click: all notes)',
+                onPressed: onGlobal,
+              ),
+              const SizedBox(width: 4),
+            ],
+            IconButton(
+              icon: const Icon(Icons.call_merge, size: 13),
+              color: Palette.muted,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              tooltip: 'Add to another keyword',
+              onPressed: onMerge,
             ),
             const SizedBox(width: 4),
             IconButton(
@@ -3501,6 +3891,9 @@ class _NoteBodyEditor extends StatefulWidget {
     this.onFlagMenu,
     this.onAnchorFlags,
     this.activeFlag,
+    this.onAddAlias,
+    this.onCopy,
+    this.onPasteText,
   });
 
   final _MdController controller;
@@ -3514,6 +3907,11 @@ class _NoteBodyEditor extends StatefulWidget {
   final void Function(Note)? onOpenNote;
   /// Unlinks (false) or relinks (true) a keyword word in this note.
   final void Function(String word, bool linked)? onSetLinked;
+  /// Makes the selected phrase stand for an existing keyword.
+  final void Function(String phrase)? onAddAlias;
+  /// Copy / Cut / Paste from the right-click menu (plain text for other apps).
+  final void Function(bool cut)? onCopy;
+  final VoidCallback? onPasteText;
   /// Flags placed on this note, drawn on a layer above the text.
   final List<PlacedFlag> flags;
   /// A flag dropped at ([x] as a fraction of the width, [y] px); id null = new.
@@ -3569,7 +3967,9 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     _kwOverlay?.remove();
     final kw = widget.keywords.where((k) => k.word.toLowerCase() == word.toLowerCase())
         .where((k) => k.isFlashcard).firstOrNull
-        ?? widget.keywords.where((k) => k.word.toLowerCase() == word.toLowerCase()).firstOrNull;
+        ?? widget.keywords.where((k) => k.word.toLowerCase() == word.toLowerCase()).firstOrNull
+        // A <kw> mark for a phrase that was folded into another keyword.
+        ?? widget.keywords.where((k) => k.aliases.any((a) => a.toLowerCase() == word.toLowerCase())).firstOrNull;
     // Keep tooltip on screen; clamp top so it doesn't go above the window.
     final screenH = WidgetsBinding.instance.renderViews.firstOrNull?.size.height ?? 1000;
     final rawTop = globalPos.dy - 44;
@@ -3640,6 +4040,24 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
       ),
     ));
     Overlay.of(context).insert(_kwOverlay!);
+  }
+
+  /// The cursor's offset in the note body (last text block that had focus), or null.
+  int? cursorOffset() {
+    final ctrl = focusedCtrl;
+    if (ctrl == null || !ctrl.selection.isValid) return null;
+    var start = 0, ci = 0;
+    for (final b in _blocks) {
+      final len = _edBlocksToBody([b]).length;
+      if (b is _EdText) {
+        if (ci < _ctrls.length && _ctrls[ci] == ctrl) {
+          return start + ctrl.selection.extentOffset.clamp(0, len);
+        }
+        ci++;
+      }
+      start += len + 1;
+    }
+    return null;
   }
 
   /// Puts the cursor at [offset] in the note body (used to jump to a flag).
@@ -3906,6 +4324,8 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     for (final c in _ctrls) {
       c.addListener(() => _snapOutOfBox(c));
       c.addListener(() => widget.onSelectionChanged?.call());
+      c.addListener(c.spellSoon);
+      c.spellSoon(Duration.zero);
     }
     // Up/Down on the first/last line moves into the neighbouring text block.
     for (final f in _foci) {
@@ -3972,11 +4392,11 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     }.contains(k)) return null;
     final body = _edBlocksToBody(_blocks);
     if (cmd && k == LogicalKeyboardKey.keyC) {
-      Clipboard.setData(ClipboardData(text: body));
+      NoteClipboard.copy(body);
       return KeyEventResult.handled;
     }
     if (cmd && k == LogicalKeyboardKey.keyX) {
-      Clipboard.setData(ClipboardData(text: body));
+      NoteClipboard.copy(body);
       _replaceWholeNote('');
       return KeyEventResult.handled;
     }
@@ -4180,14 +4600,21 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
       if (re == null || !re.hasSize) continue;
 
       final lines = beside.text.split('\n');
+      // A heading, or text after two blank lines, always starts below the
+      // image, whatever the width (so the layout doesn't change with the window).
+      int? clear;
+      for (var i = 1; i < lines.length; i++) {
+        if (_clearsFloat(lines, i)) { clear = i; break; }
+      }
       // First line (after the first) that starts at or below the image's bottom.
       var off = lines.first.length + 1;
       int? k;
-      for (var i = 1; i < lines.length; i++) {
+      for (var i = 1; i < (clear ?? lines.length); i++) {
         final y = re.getLocalRectForCaret(TextPosition(offset: off)).top;
         if (y >= imgH) { k = i; break; }
         off += lines[i].length + 1;
       }
+      k ??= clear;
       List<_EdBlock>? next;
       if (k != null) {
         final moved = lines.sublist(k).join('\n');
@@ -4197,7 +4624,8 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
           _EdText(below == null ? moved : '$moved\n${below.text}'),
           ..._blocks.sublist(below == null ? bi + 2 : bi + 3),
         ];
-      } else if (below != null && re.size.height < imgH) {
+      } else if (below != null && re.size.height < imgH
+          && !_clearsFloat([...lines, below.text.split('\n').first], lines.length)) {
         // Room left beside the image: pull the next line up.
         final bl = below.text.split('\n');
         next = [
@@ -4212,6 +4640,14 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
         return; // the next frame checks again
       }
     }
+  }
+
+  /// Whether line [i] of the text beside a floated image starts below it:
+  /// a heading, or text after two blank lines.
+  static bool _clearsFloat(List<String> lines, int i) {
+    if (i < 1 || lines[i].trim().isEmpty) return false;
+    if (RegExp(r'^#{1,6}\s').hasMatch(lines[i])) return true;
+    return i >= 2 && lines[i - 1].trim().isEmpty && lines[i - 2].trim().isEmpty;
   }
 
   // Swap in a new block split with the same body, keeping the caret.
@@ -4568,6 +5004,7 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
         _boxDown = null;
       },
       child: TextField(
+        cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
         key: _textKeys[ci],
         controller: _ctrls[ci],
         focusNode:  _foci[ci],
@@ -4594,9 +5031,23 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
   /// The usual text menu, plus Unlink / Link for a keyword word found by
   /// KeywordHighlight (not a <kw> mark: those are the keyword's own place).
   Widget _contextMenu(int ci, BuildContext ctx, EditableTextState es) {
-    final items = es.contextMenuButtonItems;
+    final items = [
+      for (final it in es.contextMenuButtonItems)
+        switch (it.type) {
+          ContextMenuButtonType.copy when widget.onCopy != null =>
+            it.copyWith(onPressed: () { ContextMenuController.removeAny(); widget.onCopy!(false); }),
+          ContextMenuButtonType.cut when widget.onCopy != null =>
+            it.copyWith(onPressed: () { ContextMenuController.removeAny(); widget.onCopy!(true); }),
+          ContextMenuButtonType.paste when widget.onPasteText != null =>
+            it.copyWith(onPressed: () { ContextMenuController.removeAny(); widget.onPasteText!(); }),
+          _ => it,
+        },
+    ];
     final sel = es.textEditingValue.selection;
     final text = es.textEditingValue.text;
+    final spellItems = Spell.menuItems(_ctrls[ci], es, onLearned: () {
+      for (final c in _ctrls) { c.respell(); }
+    });
     final hit = sel.isValid && widget.onSetLinked != null && _kwWordAt(text, sel.start) == null
         ? KeywordHighlight.wordAt(text, sel.start)
         : null;
@@ -4610,6 +5061,23 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
         },
       ));
     }
+    // The selection, or the <kw> mark the cursor is in.
+    final phrase = (sel.isValid && !sel.isCollapsed
+            ? text.substring(sel.start, sel.end)
+            : sel.isValid ? (_kwWordAt(text, sel.start) ?? '') : '')
+        .replaceAll(RegExp(r'</?kw>'), '')
+        .trim();
+    if (widget.onAddAlias != null && phrase.isNotEmpty && phrase.length <= 80 &&
+        !phrase.contains('\n') && widget.keywords.length > 1) {
+      items.insert(0, ContextMenuButtonItem(
+        label: sel.isCollapsed ? 'Add “$phrase” to another keyword…' : 'Add to keyword…',
+        onPressed: () {
+          ContextMenuController.removeAny();
+          widget.onAddAlias!(phrase);
+        },
+      ));
+    }
+    items.insertAll(0, spellItems);
     return AdaptiveTextSelectionToolbar.buttonItems(
       anchors: es.contextMenuAnchors,
       buttonItems: items,
@@ -4830,12 +5298,12 @@ class _NoteBodyEditorState extends State<_NoteBodyEditor> {
     final urlMatch = RegExp(r'\]\((.+)\)$').firstMatch(img.tag);
     final path = urlMatch?.group(1) ?? 'images/${img.fname}';
     final newTag = '![${jsonEncode(meta)}]($path)';
-    _blocks = [
-      for (final b in _blocks)
-        if (b is _EdImage && b.tag == img.tag)
-          _EdImage(tag: newTag, fname: img.fname)
-        else b,
-    ];
+    // This exact block; if it was already replaced (several resize steps in
+    // one frame), the block showing the same file.
+    var at = _blocks.indexWhere((b) => identical(b, img));
+    if (at < 0) at = _blocks.indexWhere((b) => b is _EdImage && b.fname == img.fname);
+    if (at < 0) return;
+    _blocks = [..._blocks]..[at] = _EdImage(tag: newTag, fname: img.fname);
     final newBody = _edBlocksToBody(_blocks);
     _lastText = newBody;
     _updating = true;
@@ -5218,7 +5686,7 @@ String _edBlocksToBody(List<_EdBlock> blocks) =>
 //   > quote → italic muted with accent bar marker
 //   ``` block → monospace with panel bg
 
-class _MdController extends TextEditingController {
+class _MdController extends TextEditingController with SpellMarks {
   /// Redraws the text (keyword words changed) without changing it.
   void redraw() => notifyListeners();
 
@@ -5250,9 +5718,10 @@ class _MdController extends TextEditingController {
   static final _findBg = Palette.warn.withValues(alpha: 0.28);
   static final _findCurBg = Palette.warn.withValues(alpha: 0.75);
 
-  // Adds a background to the found ranges. Hidden markdown markers still take
-  // their characters, so offsets in the span tree match offsets in the text.
-  TextSpan _withFinds(TextSpan root) {
+  // Adds styles to ranges of the text (found matches, misspelled words). Hidden
+  // markdown markers still take their characters, so offsets in the span tree
+  // match offsets in the text.
+  TextSpan _withMarks(TextSpan root, List<(int, int, TextStyle)> marks) {
     var off = 0;
     InlineSpan walk(InlineSpan sp) {
       if (sp is! TextSpan) { off += 1; return sp; }
@@ -5261,12 +5730,11 @@ class _MdController extends TextEditingController {
       if (t != null && t.isNotEmpty) {
         final a = off, b = off + t.length;
         var pos = a;
-        for (final (fs, fe, cur) in finds) {
+        for (final (fs, fe, st) in marks) {
           final s0 = fs < a ? a : fs, e0 = fe > b ? b : fe;
           if (s0 >= e0 || s0 < pos) continue;
           if (s0 > pos) out.add(TextSpan(text: t.substring(pos - a, s0 - a)));
-          out.add(TextSpan(text: t.substring(s0 - a, e0 - a),
-              style: TextStyle(backgroundColor: cur ? _findCurBg : _findBg)));
+          out.add(TextSpan(text: t.substring(s0 - a, e0 - a), style: st));
           pos = e0;
         }
         if (pos < b) out.add(TextSpan(text: t.substring(pos - a)));
@@ -5283,7 +5751,17 @@ class _MdController extends TextEditingController {
   @override
   TextSpan buildTextSpan({required BuildContext context, TextStyle? style, required bool withComposing}) {
     final root = _buildSpan(style);
-    return finds.isEmpty ? root : _withFinds(root);
+    final marks = <(int, int, TextStyle)>[
+      for (final (fs, fe, cur) in finds)
+        (fs, fe, TextStyle(backgroundColor: cur ? _findCurBg : _findBg)),
+    ];
+    for (final m in spellMarks()) {
+      if (marks.any((k) => m.start < k.$2 && m.end > k.$1)) continue;
+      marks.add((m.start, m.end, Spell.style));
+    }
+    if (marks.isEmpty) return root;
+    marks.sort((x, y) => x.$1.compareTo(y.$1));
+    return _withMarks(root, marks);
   }
 
   TextSpan _buildSpan(TextStyle? style) {
@@ -5328,7 +5806,13 @@ class _MdController extends TextEditingController {
       final sizes  = [22.0, 17.0, 14.0];
       final weights = [FontWeight.w800, FontWeight.w700, FontWeight.w600];
       spans.add(TextSpan(text: '${hm.group(1)} ', style: base.copyWith(color: _hide, fontSize: 0.001)));
-      _inline(hm.group(2)!, base.copyWith(fontSize: sizes[lvl - 1], fontWeight: weights[lvl - 1]), spans);
+      // Keyword words in a heading aren't linked.
+      KeywordHighlight.off = true;
+      try {
+        _inline(hm.group(2)!, base.copyWith(fontSize: sizes[lvl - 1], fontWeight: weights[lvl - 1]), spans);
+      } finally {
+        KeywordHighlight.off = false;
+      }
       return;
     }
 
@@ -5807,9 +6291,16 @@ class _MarkdownViewState extends State<_MarkdownView> {
     );
   }
 
-  Widget _mdText(String s, double size, FontWeight w, {double bottom = 2}) =>
-      Padding(padding: EdgeInsets.only(bottom: bottom),
+  /// A heading: keyword words in it aren't linked.
+  Widget _mdText(String s, double size, FontWeight w, {double bottom = 2}) {
+    KeywordHighlight.off = true;
+    try {
+      return Padding(padding: EdgeInsets.only(bottom: bottom),
           child: _inlineText(s, size, Palette.text, weight: w));
+    } finally {
+      KeywordHighlight.off = false;
+    }
+  }
 
   Widget _inlineText(String s, double size, Color color,
       {FontWeight weight = FontWeight.w400, TextAlign align = TextAlign.start}) {
@@ -5828,7 +6319,7 @@ class _MarkdownViewState extends State<_MarkdownView> {
     }
     if (at < s.length) spans.addAll(_inlineSpans(s.substring(at), size));
     return RichText(textAlign: align, text: TextSpan(
-      style: TextStyle(fontSize: size, color: color, fontWeight: weight, height: 1.6),
+      style: TextStyle(fontSize: size, color: color, fontWeight: weight, height: 1.6, fontFamily: Typing.fontFamily),
       children: spans,
     ));
   }
@@ -6045,8 +6536,8 @@ List<double> _tableMinWidths(NoteTable t) {
   double measure(String s, TextStyle st) => (TextPainter(
         text: TextSpan(text: s, style: st), textDirection: TextDirection.ltr, maxLines: 1,
       )..layout()).width;
-  const head = TextStyle(fontSize: 13, height: 1.4, fontWeight: FontWeight.w600);
-  const body = TextStyle(fontSize: 13, height: 1.4);
+  final head = TextStyle(fontSize: 13, height: 1.4, fontWeight: FontWeight.w600, fontFamily: Typing.fontFamily);
+  final body = TextStyle(fontSize: 13, height: 1.4, fontFamily: Typing.fontFamily);
   final space = RegExp(r'\s+');
   return [
     for (var c = 0; c < t.cols; c++)
@@ -6295,6 +6786,10 @@ class _TableEditorState extends State<_TableEditor> {
   KeyEventResult _onKey(int r, int c, KeyEvent e) {
     if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
     final k = e.logicalKey;
+    final kb = HardwareKeyboard.instance;
+    // Cmd+Z / Cmd+Shift+Z: the whole note's history, not just this cell.
+    if (k == LogicalKeyboardKey.keyZ && kb.isMetaPressed &&
+        (NotesPage.undoHook?.call(kb.isShiftPressed) ?? false)) return KeyEventResult.handled;
     if (k == LogicalKeyboardKey.tab) {
       final order = _order;
       final i = order.indexOf((r, c));
@@ -6481,6 +6976,7 @@ class _TableEditorState extends State<_TableEditor> {
           SizedBox(
             width: double.infinity,
             child: TextField(
+              cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
               controller: _ctrls[r]![c],
               focusNode: _foci[r]![c],
               maxLines: null,
@@ -6669,6 +7165,7 @@ class _DeckLinkDialogState extends State<_DeckLinkDialog> {
         ),
         const SizedBox(height: 12),
         TextField(
+          cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
           controller: _newCtrl,
           decoration: const InputDecoration(labelText: 'Or a new deck', isDense: true),
           onSubmitted: (_) => _save(),
@@ -6745,4 +7242,91 @@ class _RenderFloatFlow extends RenderBox
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
       defaultHitTestChildren(result, position: position);
+}
+
+/// Picks the keyword [phrase] should stand for ("PCB" for "process control
+/// block"). A phrase that is a keyword itself is folded into the one picked.
+Future<void> addPhraseToKeyword(BuildContext context, AppState state, String phrase) async {
+  final k = await showDialog<Keyword>(
+    context: context,
+    builder: (_) => _KeywordPicker(phrase: phrase, keywords: state.keywords),
+  );
+  if (k != null) await state.addKeywordAlias(k, phrase);
+}
+
+/// Choose a keyword for a phrase to stand for: type to filter, click to pick.
+class _KeywordPicker extends StatefulWidget {
+  const _KeywordPicker({required this.phrase, required this.keywords});
+  final String phrase;
+  final List<Keyword> keywords;
+
+  @override
+  State<_KeywordPicker> createState() => _KeywordPickerState();
+}
+
+class _KeywordPickerState extends State<_KeywordPicker> {
+  final _q = TextEditingController();
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  /// Keywords sharing a word with the phrase first, then by name.
+  List<Keyword> get _list {
+    final q = _q.text.trim().toLowerCase();
+    final words = widget.phrase.toLowerCase().split(RegExp(r'\W+')).where((w) => w.length > 2).toSet();
+    int shared(Keyword k) => k.word.toLowerCase().split(RegExp(r'\W+')).where(words.contains).length;
+    final seen = <String>{};
+    final out = [
+      for (final k in widget.keywords)
+        if ((q.isEmpty || k.word.toLowerCase().contains(q)) &&
+            KeywordHighlight.norm(k.word) != KeywordHighlight.norm(widget.phrase) &&
+            seen.add(k.word.toLowerCase())) k
+    ];
+    return out..sort((a, b) {
+      final c = shared(b).compareTo(shared(a));
+      return c != 0 ? c : a.word.toLowerCase().compareTo(b.word.toLowerCase());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = _list;
+    return AlertDialog(
+      title: Text('Add “${widget.phrase}” to'),
+      content: SizedBox(
+        width: 360,
+        height: 320,
+        child: Column(children: [
+          TextField(
+            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+            controller: _q,
+            autofocus: true,
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 16), isDense: true),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) {
+              if (list.isNotEmpty) Navigator.pop(context, list.first);
+            },
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: ListView(children: [
+              for (final k in list)
+                ListTile(
+                  dense: true,
+                  title: Text(k.word, style: const TextStyle(fontSize: 13)),
+                  subtitle: k.noteTitle == null
+                      ? null
+                      : Text(k.noteTitle!, style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                  onTap: () => Navigator.pop(context, k),
+                ),
+            ]),
+          ),
+        ]),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))],
+    );
+  }
 }

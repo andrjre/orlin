@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+
 /// Note stored as a .md file with YAML frontmatter.
 /// Keyword/flashcard entries extracted from highlighted words in notes.
 class Note {
@@ -82,8 +84,11 @@ class Keyword {
     this.definition,
     this.deck = '',
     this.front,
+    List<String>? aliases,
+    this.global = false,
     DateTime? created,
-  }) : created = created ?? DateTime.now().toUtc();
+  })  : aliases = aliases ?? [],
+        created = created ?? DateTime.now().toUtc();
 
   final String id;
   String word;
@@ -93,6 +98,12 @@ class Keyword {
   String? definition; // when set, becomes a flashcard entry
   String deck;        // which flashcard deck this card belongs to
   String? front;      // flashcard question; null = the word itself. Never changes the note.
+  /// Other phrases that stand for this keyword ("process identification" for
+  /// "process identifier"): linked to it wherever they're written.
+  final List<String> aliases;
+  /// Links in every note. Otherwise only in notes in the folder (subject) of
+  /// the note it was made in, so "apply" from Formal Reasoning stays there.
+  bool global;
   final DateTime created;
 
   String get cardFront => (front == null || front!.trim().isEmpty) ? word : front!;
@@ -108,6 +119,8 @@ class Keyword {
         if (definition != null) 'definition': definition,
         if (deck.isNotEmpty) 'deck': deck,
         if (front != null) 'front': front,
+        if (aliases.isNotEmpty) 'aliases': aliases,
+        if (global) 'global': true,
         'created': created.toIso8601String(),
       };
 
@@ -120,6 +133,8 @@ class Keyword {
         definition: j['definition'] as String?,
         deck: (j['deck'] as String?) ?? '',
         front: j['front'] as String?,
+        aliases: [for (final a in (j['aliases'] as List? ?? const [])) a as String],
+        global: j['global'] == true,
         created: DateTime.parse(j['created'] as String),
       );
 }
@@ -164,4 +179,44 @@ String unwrapPasted(String t) {
     out.add(line);
   }
   return out.join('\n');
+}
+
+/// Note text as it reads, for copying out of Orlin: no <u>, <kw> or alignment
+/// tags, no **, *, ~~, ` or [[ ]] marks, no hidden flags or heading #s, picture
+/// tags dropped, ticks shown as ☐ / ☑. Bullets, numbers and tables stay.
+String plainNoteText(String md) {
+  final out = <String>[];
+  for (var line in md.split('\n')) {
+    if (RegExp(r'^\s*!\[.*\]\(.*\)\s*$').hasMatch(line)) continue; // a picture
+    line = line
+        .replaceAll(RegExp(r'⚑<!--flag:.*?-->'), '')
+        .replaceAll(RegExp(r'</?(kw|u|center|right|left)>'), '')
+        .replaceAllMapped(RegExp(r'^(\s*)[-*] \[( |x|X)\] ?'), (m) => '${m[1]}${m[2] == ' ' ? '☐' : '☑'} ')
+        .replaceFirst(RegExp(r'^#{1,6} '), '')
+        .replaceFirst(RegExp(r'^> '), '')
+        .replaceAllMapped(RegExp(r'\*\*(.+?)\*\*'), (m) => m[1]!)
+        .replaceAllMapped(RegExp(r'~~(.+?)~~'), (m) => m[1]!)
+        .replaceAllMapped(RegExp(r'\[\[(.+?)\]\]'), (m) => m[1]!)
+        .replaceAllMapped(RegExp(r'`([^`]+)`'), (m) => m[1]!)
+        // *italic*, but not a "* " bullet or a lone star.
+        .replaceAllMapped(RegExp(r'(?<![\w*])\*(?=\S)(.+?)(?<=\S)\*(?![\w*])'), (m) => m[1]!);
+    out.add(line);
+  }
+  return out.join('\n');
+}
+
+/// What Orlin last put on the clipboard: pasting that same text back into a
+/// note brings back its formatting.
+class NoteClipboard {
+  static String? _raw, _plain;
+
+  static Future<void> copy(String raw) async {
+    final plain = plainNoteText(raw);
+    _raw = raw;
+    _plain = plain;
+    await Clipboard.setData(ClipboardData(text: plain));
+  }
+
+  /// [pasted] as note text: the original markdown if it is Orlin's own copy.
+  static String forPaste(String pasted) => (_raw != null && pasted == _plain) ? _raw! : pasted;
 }

@@ -169,6 +169,7 @@ class _FlagEditorState extends State<_FlagEditor> {
               Text('Comment', style: Txt.label),
               const SizedBox(height: 6),
               TextField(
+                cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                 controller: _ctrl,
                 style: const TextStyle(fontSize: 13),
                 decoration: const InputDecoration(isDense: true),
@@ -391,23 +392,23 @@ class _FlagsBoardState extends State<FlagsBoard> {
         padding: const EdgeInsets.fromLTRB(28, 14, 28, 16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
+            // Wraps onto a second line in a narrow window rather than running under the button.
             Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(children: [
-                  chip('All', all.length, _filter == null, () => setState(() => _filter = null)),
-                  for (final t in FlagType.values)
-                    chip(t.label, all.where((i) => i.type == t).length, _filter == t,
-                        () => setState(() => _filter = _filter == t ? null : t), flagColor(t), t.meaning),
-                ]),
-              ),
+              child: Wrap(runSpacing: 6, children: [
+                chip('All', all.length, _filter == null, () => setState(() => _filter = null)),
+                for (final t in FlagType.values)
+                  chip(t.label, all.where((i) => i.type == t).length, _filter == t,
+                      () => setState(() => _filter = _filter == t ? null : t), flagColor(t), t.meaning),
+              ]),
             ),
-            if (widget.onReview != null && shown.any((i) => i.placed != null))
+            if (widget.onReview != null && shown.any((i) => i.placed != null)) ...[
+              const SizedBox(width: 12),
               FilledButton.icon(
                 onPressed: () => widget.onReview!([for (final i in shown) if (i.placed != null) i]),
                 icon: const Icon(Icons.play_arrow_rounded, size: 18),
                 label: const Text('Go through'),
               ),
+            ],
           ]),
           const SizedBox(height: 14),
           Padding(

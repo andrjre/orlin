@@ -156,6 +156,7 @@ class _NoteSwitcherState extends State<_NoteSwitcher> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
               child: TextField(
+                cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                 controller: _ctrl,
                 autofocus: true,
                 style: const TextStyle(fontSize: 15),

@@ -12,6 +12,7 @@ class MainFlutterWindow: NSWindow {
     let flutterViewController = FlutterViewController()
     self.contentViewController = flutterViewController
     RegisterGeneratedPlugins(registry: flutterViewController)
+    SpellBridge.register(flutterViewController.engine.binaryMessenger)
     super.awakeFromNib()
 
     self.setFrameAutosaveName("")
@@ -98,5 +99,47 @@ class MainFlutterWindow: NSWindow {
       menu.insertItem(item, at: 0)
       _ = i
     }
+  }
+}
+
+// Spell check for the notes editor, using the Mac's own dictionaries (the same
+// as TextEdit and Notes, including words learned there).
+//   check(text)  -> [[start, length, [guesses]]], offsets in UTF-16 units
+//   learn(word)  -> adds the word to the user's dictionary
+//   ignore(word) -> ignored for as long as the app is open
+enum SpellBridge {
+  static var channel: FlutterMethodChannel?
+  static let tag = NSSpellChecker.uniqueSpellDocumentTag()
+
+  static func register(_ messenger: FlutterBinaryMessenger) {
+    let ch = FlutterMethodChannel(name: "orlin/spell", binaryMessenger: messenger)
+    ch.setMethodCallHandler { call, result in
+      let sc = NSSpellChecker.shared
+      switch call.method {
+      case "check":
+        guard let text = call.arguments as? String else { result([]); return }
+        let ns = text as NSString
+        let found = sc.check(text, range: NSRange(location: 0, length: ns.length),
+                             types: NSTextCheckingResult.CheckingType.spelling.rawValue,
+                             options: nil, inSpellDocumentWithTag: tag,
+                             orthography: nil, wordCount: nil)
+        var out: [[Any]] = []
+        for r in found.prefix(200) {
+          let g = sc.guesses(forWordRange: r.range, in: text, language: nil,
+                             inSpellDocumentWithTag: tag) ?? []
+          out.append([r.range.location, r.range.length, Array(g.prefix(5))])
+        }
+        result(out)
+      case "learn":
+        if let w = call.arguments as? String { sc.learnWord(w) }
+        result(nil)
+      case "ignore":
+        if let w = call.arguments as? String { sc.ignoreWord(w, inSpellDocumentWithTag: tag) }
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    channel = ch
   }
 }
