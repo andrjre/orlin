@@ -179,3 +179,54 @@ List<WeekRun> weeklyRuns(Habit h, DateTime from, DateTime to) {
   close(end);
   return runs;
 }
+
+// ── periods (week / month habits) ──
+
+/// The week (Monday to Sunday) or month containing [date], or just that day.
+/// [start] is the first day's local midnight; [end] is the local midnight
+/// after the last day (exclusive). Built from y/m/d with DateTime(), never by
+/// adding hours, so BST/GMT changes and month/year ends come out right.
+({DateTime start, DateTime end}) periodWindow(DateTime date, HabitPeriod period) {
+  final y = date.year, m = date.month, d = date.day;
+  return switch (period) {
+    HabitPeriod.day => (start: DateTime(y, m, d), end: DateTime(y, m, d + 1)),
+    HabitPeriod.week => (
+        start: DateTime(y, m, d - (date.weekday - 1)),
+        end: DateTime(y, m, d - (date.weekday - 1) + 7),
+      ),
+    HabitPeriod.month => (start: DateTime(y, m, 1), end: DateTime(y, m + 1, 1)),
+  };
+}
+
+/// yyyy-mm-dd keys of every day in [w], first to last.
+List<String> windowDays(({DateTime start, DateTime end}) w) {
+  final s = w.start;
+  return [
+    for (var i = 0; ymd(DateTime(s.year, s.month, s.day + i)).compareTo(ymd(w.end)) < 0; i++)
+      ymd(DateTime(s.year, s.month, s.day + i)),
+  ];
+}
+
+/// Different days in [days] on which [h] met that day's goal, capped at the
+/// habit's target. A day counts once however much was logged on it.
+int periodDone(Habit h, Iterable<String> days) {
+  var n = 0;
+  for (final k in days.toSet()) {
+    if (goalHit(h.asOf(k), h.entries[k])) n++;
+  }
+  return n < h.target ? n : h.target;
+}
+
+/// Progress in the week / month containing [date], counting days up to and
+/// including [date] (nothing after it is known yet).
+({int done, int target}) periodProgress(Habit h, DateTime date) {
+  final upTo = ymd(date);
+  final days = windowDays(periodWindow(date, h.period)).where((k) => k.compareTo(upTo) <= 0);
+  return (done: periodDone(h, days), target: h.target);
+}
+
+/// "2/3 this week", "4/8 this month".
+String periodLabel(Habit h, DateTime date) {
+  final p = periodProgress(h, date);
+  return '${p.done}/${p.target} this ${h.period == HabitPeriod.month ? 'month' : 'week'}';
+}

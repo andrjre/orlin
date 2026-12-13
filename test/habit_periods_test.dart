@@ -1,0 +1,177 @@
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:orlin/core/habit_stats.dart';
+import 'package:orlin/core/models.dart';
+import 'package:orlin/core/store.dart';
+
+Habit weekly(int target, Map<String, double> days, {double goal = 1}) => Habit(
+      name: 'Workout',
+      goal: goal,
+      period: HabitPeriod.week,
+      target: target,
+      entries: SplayTreeMapOf(days),
+    );
+
+// ignore: non_constant_identifier_names
+SplayTreeMap<String, HabitEntry> SplayTreeMapOf(Map<String, double> m) =>
+    SplayTreeMap.of({for (final e in m.entries) e.key: HabitEntry(e.value)});
+
+String k(DateTime d) => ymd(d);
+
+void main() {
+  group('periodWindow', () {
+    test('week runs Monday to the next Monday, local midnights', () {
+      final w = periodWindow(DateTime(2026, 12, 10, 15, 30), HabitPeriod.week); // Thursday afternoon
+      expect(w.start, DateTime(2026, 12, 7));
+      expect(w.end, DateTime(2026, 12, 14));
+      expect(w.start.hour, 0);
+      expect(windowDays(w), [for (var d = 7; d <= 13; d++) '2026-12-${d.toString().padLeft(2, '0')}']);
+    });
+
+    test('Monday and Sunday belong to the same week', () {
+      expect(periodWindow(DateTime(2026, 12, 7), HabitPeriod.week).start, DateTime(2026, 12, 7));
+      expect(periodWindow(DateTime(2026, 12, 13, 23, 59), HabitPeriod.week).start, DateTime(2026, 12, 7));
+      expect(periodWindow(DateTime(2026, 12, 14), HabitPeriod.week).start, DateTime(2026, 12, 14));
+    });
+
+    test('UTC-midnight days (how Orlin keys days) give the same window', () {
+      final w = periodWindow(DateTime.utc(2026, 12, 13), HabitPeriod.week);
+      expect(k(w.start), '2026-12-07');
+      expect(k(w.end), '2026-12-14');
+    });
+
+    test('BST ends in the week of Sun 25 Oct 2026: still 7 days, midnight to midnight', () {
+      final w = periodWindow(DateTime(2026, 10, 25, 12), HabitPeriod.week);
+      expect(k(w.start), '2026-10-19');
+      expect(k(w.end), '2026-10-26');
+      expect(w.end.hour, 0);
+      expect(windowDays(w).length, 7);
+      expect(windowDays(w).last, '2026-10-25');
+    });
+
+    test('BST starts in the week of Sun 29 Mar 2026: still 7 days', () {
+      final w = periodWindow(DateTime(2026, 3, 29, 1, 30), HabitPeriod.week);
+      expect(k(w.start), '2026-03-23');
+      expect(k(w.end), '2026-03-30');
+      expect(w.start.hour, 0);
+      expect(windowDays(w).length, 7);
+    });
+
+    test('a week spanning two months', () {
+      final w = periodWindow(DateTime(2026, 12, 2), HabitPeriod.week);
+      expect(windowDays(w), ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']);
+    });
+
+    test('a week spanning two years', () {
+      final w = periodWindow(DateTime(2027, 1, 1), HabitPeriod.week);
+      expect(k(w.start), '2026-12-28');
+      expect(k(w.end), '2027-01-04');
+      expect(windowDays(w).length, 7);
+    });
+
+    test('month ends: 31, 30, February and leap February, December into January', () {
+      int len(int y, int m) => windowDays(periodWindow(DateTime(y, m, 15), HabitPeriod.month)).length;
+      expect(len(2026, 1), 31);
+      expect(len(2026, 4), 30);
+      expect(len(2026, 2), 28);
+      expect(len(2028, 2), 29);
+      final dec = periodWindow(DateTime(2026, 12, 31, 23, 59), HabitPeriod.month);
+      expect(dec.start, DateTime(2026, 12, 1));
+      expect(dec.end, DateTime(2027, 1, 1));
+      expect(windowDays(periodWindow(DateTime(2026, 10, 31), HabitPeriod.month)).length, 31); // BST ends in it
+      expect(windowDays(periodWindow(DateTime(2026, 3, 1), HabitPeriod.month)).length, 31); // BST starts in it
+    });
+
+    test('day window is the day itself', () {
+      final w = periodWindow(DateTime(2026, 10, 25, 18), HabitPeriod.day);
+      expect(windowDays(w), ['2026-10-25']);
+    });
+  });
+
+  group('period completion', () {
+    test('distinct days with a tick, capped at the target', () {
+      final h = weekly(3, {'2026-12-07': 1, '2026-12-08': 1, '2026-12-09': 1, '2026-12-10': 1});
+      expect(periodProgress(h, DateTime(2026, 12, 13)), (done: 3, target: 3));
+      expect(periodProgress(h, DateTime(2026, 12, 8)), (done: 2, target: 3)); // only days up to the date
+    });
+
+    test('a day counts once, however much is logged or however often it is listed', () {
+      final h = weekly(3, {'2026-12-07': 4});
+      expect(periodDone(h, ['2026-12-07', '2026-12-07', '2026-12-07']), 1);
+      expect(periodProgress(h, DateTime(2026, 12, 13)).done, 1);
+    });
+
+    test('a day under its daily goal does not count; zero does not count', () {
+      final h = weekly(3, {'2026-12-07': 1, '2026-12-08': 2, '2026-12-09': 0}, goal: 2);
+      expect(periodProgress(h, DateTime(2026, 12, 13)).done, 1);
+    });
+
+    test('ticks in the neighbouring week or month are not counted', () {
+      final h = weekly(3, {'2026-11-29': 1, '2026-11-30': 1, '2026-12-06': 1, '2026-12-07': 1});
+      expect(periodProgress(h, DateTime(2026, 12, 6)).done, 2); // week 30 Nov – 6 Dec: not 29 Nov or 7 Dec
+      final m = Habit(name: 'Clean', period: HabitPeriod.month, target: 8,
+          entries: SplayTreeMapOf({'2026-11-30': 1, '2026-12-01': 1, '2026-12-31': 1, '2027-01-01': 1}));
+      expect(periodProgress(m, DateTime(2026, 12, 31)), (done: 2, target: 8));
+      expect(periodLabel(m, DateTime(2026, 12, 31)), '2/8 this month');
+    });
+
+    test('the DST week counts all seven days', () {
+      final h = weekly(7, {for (var d = 19; d <= 25; d++) '2026-10-$d': 1});
+      expect(periodProgress(h, DateTime(2026, 10, 25, 23)).done, 7);
+    });
+
+    test('label', () {
+      final h = weekly(3, {'2026-12-07': 1, '2026-12-09': 1});
+      expect(periodLabel(h, DateTime(2026, 12, 13)), '2/3 this week');
+    });
+  });
+
+  group('habits.json', () {
+    test('period and target round-trip; old habits read as day / 1', () {
+      final h = weekly(3, {'2026-12-07': 1});
+      final back = Habit.fromJson(jsonDecode(jsonEncode(h.toJson())) as Map<String, dynamic>);
+      expect(back.period, HabitPeriod.week);
+      expect(back.target, 3);
+      final old = Habit.fromJson({'name': 'Read', 'goal': 10, 'unit': 'min', 'entries': {'2026-12-01': {'v': 5}}});
+      expect(old.period, HabitPeriod.day);
+      expect(old.target, 1);
+    });
+
+    test('loading old habits writes day / 1, keeps every entry, and backs the file up once', () async {
+      final dir = await Directory.systemTemp.createTemp('orlin_periods');
+      addTearDown(() => dir.delete(recursive: true));
+      final f = File('${dir.path}/data/habits.json')..createSync(recursive: true);
+      final original = jsonEncode([
+        {'name': 'Read', 'quit': false, 'unit': 'min', 'goal': 10, 'color': 1, 'emoji': '',
+          'entries': {'2026-12-01': {'v': 5, 'm': 'book'}, '2026-12-02': {'v': 12}},
+          'history': [{'until': '2026-11-01', 'unit': '', 'goal': 1}]},
+        {'name': 'Ordering in', 'quit': true, 'unit': '', 'goal': 0, 'entries': {'2026-12-01': {'v': 1}}},
+      ]);
+      f.writeAsStringSync(original);
+
+      final store = DataStore(dir.path);
+      final habits = await store.loadHabits();
+      expect(habits['Read']!.entries.length, 2);
+      expect(habits['Read']!.entries['2026-12-01']!.memo, 'book');
+      expect(habits['Read']!.history.length, 1);
+
+      final before = File('${dir.path}/data/habits.before-periods.json');
+      expect(before.readAsStringSync(), original);
+      final saved = jsonDecode(f.readAsStringSync()) as List;
+      for (final j in saved) {
+        expect((j as Map)['period'], 'day');
+        expect(j['target'], 1);
+      }
+      expect((saved[0] as Map)['entries'], {'2026-12-01': {'v': 5.0, 'm': 'book'}, '2026-12-02': {'v': 12.0}});
+
+      // A second load changes nothing and leaves the backup alone.
+      final stamp = f.lastModifiedSync();
+      await store.loadHabits();
+      expect(f.lastModifiedSync(), stamp);
+      expect(before.readAsStringSync(), original);
+    });
+  });
+}

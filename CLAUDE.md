@@ -546,3 +546,14 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   (All · stats · … · To write N, `_fieldBar`; `cardTagsIn(deck)`). Phone: field chips and To write in the deck's
   sheet (`_deckFields`, `startStudy(deck, extra, field)`). Nothing about fields on the main Cards screens.
   `createDeck` no longer lists a deck twice in deckOrder when a card already used it (that broke deck dropdowns).
+- Habit periods (13 Dec): `Habit.period` (HabitPeriod day / week / month, JSON `period`) and `target` (days per period,
+  JSON `target`; day = 1). Entries stay one per day; a week/month habit is done on [target] different days whose daily
+  goal was met (`goalHit`), capped at target. `periodWindow(date, period)` (core/habit_stats.dart) gives local-midnight
+  start / exclusive end built with DateTime(y, m, d ± n), weeks Monday-Sunday; `windowDays`, `periodDone`,
+  `periodProgress`, `periodLabel` ("2/3 this week"). `DataStore.loadHabits` writes day / 1 into habits without a
+  period, once copying the file to data/habits.before-periods.json. Edit / New habit: `HabitPeriodSwitch` + `HabitTimesField` under the name; "Goal" daily, "Each time" weekly only for habits with an amount (not for
+  quit habits). Habit cards show the label instead of the streak; the week review shows it instead of the dot row and
+  its habit % adds weekly habits as min(days done, target) / target (monthly ones are left out of the week %); the
+  Today "Last 7 days" card lists them on top. New habit sits in the HABITS header next to Manage. Tests: test/habit_periods_test.dart (DST weeks, month and year ends,
+  duplicates, migration), habit_periods_ui_test.dart. Phone not done yet: it ignores period (treats every habit as
+  daily); the Pi keeps the fields (it edits habit dicts in place; new phone habits get day / 1).

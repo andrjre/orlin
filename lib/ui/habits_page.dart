@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app_state.dart';
 import '../core/habit_stats.dart';
@@ -147,7 +148,10 @@ class HabitCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Palette.text)),
                 ),
-                Text('${cur}d', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: color)),
+                habit.period == HabitPeriod.day
+                    ? Text('${cur}d', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: color))
+                    : Text(periodLabel(habit, today),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color)),
               ],
             ),
             const SizedBox(height: 3),
@@ -186,6 +190,10 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
   // Parts (sub-habits): the habit is done when all are ticked.
   final parts = [for (final p in h.parts) TextEditingController(text: p)];
   bool hasParts() => parts.any((c) => c.text.trim().isNotEmpty);
+  var period = h.period;
+  // Has an amount per day (minutes, a count): kept as "Each time" on weekly habits.
+  bool hasAmount() => unitCtrl.text.trim().isNotEmpty || (double.tryParse(goal.text.trim()) ?? 1) > 1;
+  final target = TextEditingController(text: h.period == HabitPeriod.day ? '3' : '${h.target}');
   String? error;
   await showDialog<void>(
     context: context,
@@ -196,12 +204,17 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
           if (hasGoal && !hasParts() && (g == null || g <= 0)) return setS(() => error = 'Enter a goal above 0.');
           // A number in Unit was meant as the goal ("Post an item" ended up "0 / 1 2").
           if (RegExp(r'^\s*[0-9.,]+\s*$').hasMatch(unitCtrl.text)) {
-            return setS(() => error = 'The number goes in Daily goal; Unit is a word like min or pages.');
+            return setS(() => error = 'The number goes in Goal; Unit is a word like min or pages.');
+          }
+          final t = int.tryParse(target.text.trim());
+          if (period != HabitPeriod.day && (t == null || t < 1 || t > (period == HabitPeriod.week ? 7 : 31))) {
+            return setS(() => error = period == HabitPeriod.week ? 'Times a week is 1 to 7.' : 'Times a month is 1 to 31.');
           }
           final ok = await state.editHabit(h,
               name: name.text, emoji: emoji.text,
               goal: hasParts() ? null : g, unit: hasGoal && !hasParts() ? unitCtrl.text : null,
-              parts: [for (final c in parts) c.text]);
+              parts: [for (final c in parts) c.text],
+              period: h.quit ? null : period, target: t);
           if (!ok) return setS(() => error = 'That name is empty or already used.');
           if (ctx.mounted) Navigator.pop(ctx);
         }
@@ -221,7 +234,16 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
                 Expanded(child: TextField(cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor, controller: name, autofocus: true,
                     decoration: const InputDecoration(labelText: 'Name', isDense: true))),
               ]),
-              if (hasGoal && !hasParts()) ...[
+              if (!h.quit) ...[
+                const SizedBox(height: 14),
+                HabitPeriodSwitch(period: period, onPeriod: (p) => setS(() => period = p)),
+              ],
+              if (!h.quit && period != HabitPeriod.day) ...[
+                const SizedBox(height: 14),
+                HabitTimesField(period: period, controller: target, onSubmitted: save),
+              ],
+              // A weekly tick habit needs no per-day amount; one with an amount keeps it as "Each time".
+              if (hasGoal && !hasParts() && (period == HabitPeriod.day || hasAmount())) ...[
                 const SizedBox(height: 14),
                 Row(children: [
                   Expanded(
@@ -231,8 +253,8 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       onChanged: (_) => setS(() {}),
                       onSubmitted: (_) => save(),
-                      decoration: const InputDecoration(
-                          labelText: 'Daily goal', isDense: true),
+                      decoration: InputDecoration(
+                          labelText: period == HabitPeriod.day ? 'Goal' : 'Each time', isDense: true),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -538,4 +560,47 @@ String habitTip(Habit habit, DateTime d) {
   final memo = e.memo.split('\n').map((l) => l.trim()).firstWhere((l) => l.isNotEmpty, orElse: () => '');
   final short = memo.length > 40 ? '${memo.substring(0, 40)}...' : memo;
   return '$date  ·  $body${short.isEmpty ? '' : '  ·  $short'}';
+}
+
+/// Day / Week / Month switch for the New habit and Edit habit dialogs.
+class HabitPeriodSwitch extends StatelessWidget {
+  const HabitPeriodSwitch({super.key, required this.period, required this.onPeriod});
+
+  final HabitPeriod period;
+  final ValueChanged<HabitPeriod> onPeriod;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: double.infinity,
+        child: SegmentedButton<HabitPeriod>(
+          segments: const [
+            ButtonSegment(value: HabitPeriod.day, label: Text('Every day')),
+            ButtonSegment(value: HabitPeriod.week, label: Text('Weekly')),
+            ButtonSegment(value: HabitPeriod.month, label: Text('Monthly')),
+          ],
+          selected: {period},
+          showSelectedIcon: false,
+          onSelectionChanged: (v) => onPeriod(v.first),
+        ),
+      );
+}
+
+/// "Times a week" / "Times a month" box for a weekly or monthly habit.
+class HabitTimesField extends StatelessWidget {
+  const HabitTimesField({super.key, required this.period, required this.controller, this.onSubmitted});
+
+  final HabitPeriod period;
+  final TextEditingController controller;
+  final VoidCallback? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+        controller: controller,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        onSubmitted: (_) => onSubmitted?.call(),
+        decoration: InputDecoration(
+            labelText: period == HabitPeriod.week ? 'Times a week' : 'Times a month', isDense: true),
+      );
 }

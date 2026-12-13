@@ -13,7 +13,7 @@ import '../core/study.dart';
 import '../core/rota.dart';
 import '../core/suggest.dart';
 import '../core/tasks.dart';
-import 'habits_page.dart' show showEditHabitDialog;
+import 'habits_page.dart' show showEditHabitDialog, HabitPeriodSwitch, HabitTimesField;
 import 'event_links.dart';
 import 'week_review.dart';
 import 'exams_ui.dart';
@@ -269,12 +269,21 @@ class _TodayPageState extends State<TodayPage> {
                 SectionTitle(
                   'Habits',
                   trailing: _isToday
-                      ? TextButton.icon(
-                          onPressed: () => setState(() => editing = !editing),
-                          icon: Icon(editing ? Icons.check : Icons.tune,
-                              size: 16),
-                          label: Text(editing ? 'Done' : 'Manage'),
-                        )
+                      ? Row(mainAxisSize: MainAxisSize.min, children: [
+                          TextButton.icon(
+                            onPressed: () => showDialog<void>(
+                                context: context,
+                                builder: (_) => NewHabitDialog(state: s)),
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('New habit'),
+                          ),
+                          TextButton.icon(
+                            onPressed: () => setState(() => editing = !editing),
+                            icon: Icon(editing ? Icons.check : Icons.tune,
+                                size: 16),
+                            label: Text(editing ? 'Done' : 'Manage'),
+                          ),
+                        ])
                       : null,
                 ),
                 if (editing)
@@ -355,19 +364,8 @@ class _TodayPageState extends State<TodayPage> {
                 if (habits.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 10),
-                    child: Text('No active habits. Add one below.',
+                    child: Text('No active habits.',
                         style: TextStyle(color: Palette.muted)),
-                  ),
-                if (editing)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
-                      onPressed: () => showDialog<void>(
-                          context: context,
-                          builder: (_) => NewHabitDialog(state: s)),
-                      icon: const Icon(Icons.add),
-                      label: const Text('New habit'),
-                    ),
                   ),
                 const SizedBox(height: 32),
                 // Relists live on Finances › Relists; todayTasks leaves them out.
@@ -2719,13 +2717,16 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
   final name = TextEditingController();
   final emoji = TextEditingController();
   final goal = TextEditingController();
+  final target = TextEditingController(text: '3');
   HabitKind kind = HabitKind.check;
+  HabitPeriod period = HabitPeriod.day;
 
   @override
   void dispose() {
     name.dispose();
     emoji.dispose();
     goal.dispose();
+    target.dispose();
     super.dispose();
   }
 
@@ -2771,7 +2772,13 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
               ],
             ),
             const SizedBox(height: 18),
-            SegmentedButton<HabitKind>(
+            HabitPeriodSwitch(period: period, onPeriod: (p) => setState(() => period = p)),
+            if (period != HabitPeriod.day) ...[
+              const SizedBox(height: 12),
+              HabitTimesField(period: period, controller: target),
+            ],
+            const SizedBox(height: 12),
+            SizedBox(width: double.infinity, child: SegmentedButton<HabitKind>(
               segments: const [
                 ButtonSegment(
                     value: HabitKind.check,
@@ -2788,7 +2795,7 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
               ],
               selected: {kind},
               onSelectionChanged: (v) => setState(() => kind = v.first),
-            ),
+            )),
             if (kind != HabitKind.check) ...[
               const SizedBox(height: 12),
               TextField(
@@ -2799,9 +2806,8 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))
                 ],
                 decoration: InputDecoration(
-                    labelText: kind == HabitKind.time
-                        ? 'Daily goal (minutes)'
-                        : 'Daily goal'),
+                    labelText: (period == HabitPeriod.day ? 'Goal' : 'Each time') +
+                        (kind == HabitKind.time ? ' (minutes)' : '')),
               ),
             ],
             const SizedBox(height: 18),
@@ -2822,6 +2828,9 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
                     kind: kind,
                     goal: double.tryParse(goal.text) ?? 1,
                     color: Palette.accent.toARGB32(),
+                    period: period,
+                    target: (int.tryParse(target.text) ?? 1)
+                        .clamp(1, period == HabitPeriod.week ? 7 : 31),
                   );
                   if (context.mounted) Navigator.pop(context);
                 },
@@ -3016,8 +3025,13 @@ class _WeeklyHabitsCard extends StatelessWidget {
 
     // Build per-habit completion dots for the last 7 days
     final rows = <({Habit h, int done, List<double> dots})>[];
+    final periodic = <Habit>[];
     for (final h in habits) {
       if (h.quit) continue;
+      if (h.period != HabitPeriod.day) {
+        periodic.add(h);
+        continue;
+      }
       final dots = days
           .map((d) =>
               completionStrength(completion(h.asOf(ymd(d)), h.entries[ymd(d)])))
@@ -3025,12 +3039,24 @@ class _WeeklyHabitsCard extends StatelessWidget {
       final done = dots.where((v) => v >= 1).length;
       rows.add((h: h, done: done, dots: dots));
     }
-    if (rows.isEmpty) return const SizedBox.shrink();
+    if (rows.isEmpty && periodic.isEmpty) return const SizedBox.shrink();
 
     return GlowPanel(
       glow: Palette.muted,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SectionTitle('Last 7 days'),
+        for (final h in periodic)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(children: [
+              Expanded(
+                child: WordText(h.emoji.isNotEmpty ? '${h.emoji} ${h.name}' : h.name,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+              ),
+              const SizedBox(width: 10),
+              Text(periodLabel(h, now), style: const TextStyle(fontSize: 11, color: Palette.muted)),
+            ]),
+          ),
         for (final row in rows)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),

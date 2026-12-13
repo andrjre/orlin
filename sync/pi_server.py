@@ -465,7 +465,8 @@ def _add_habit(name: str, emoji: str, goal: float, unit: str) -> None:
     habits = _load_habits()
     if any(h.get('name') == name for h in habits):
         raise ValueError(f'habit "{name}" already exists')
-    habits.append({'name': name, 'quit': False, 'unit': unit, 'goal': goal, 'emoji': emoji, 'entries': {}})
+    habits.append({'name': name, 'quit': False, 'unit': unit, 'goal': goal, 'emoji': emoji, 'entries': {},
+                   'period': 'day', 'target': 1})
     _save_habits(habits)
     _sync_file_to_mac('habits.json')
 

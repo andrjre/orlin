@@ -33,16 +33,27 @@ class _WeekReviewState extends State<WeekReview> {
   }
 
   // ── numbers for one week ──
-  /// A part-done day counts for the share of the goal reached (1 of 2 = ½).
+  /// Sum of capped progress over sum of targets. Daily habits: one target per
+  /// day so far, a part-done day counting for its share (1 of 2 = ½). Weekly
+  /// habits: their target, against different days done (capped). Monthly
+  /// habits are left out: a week can't say how a month is going.
   ({double hit, int possible}) _habits(_Week w) {
     final s = widget.state;
     var hit = 0.0, possible = 0;
+    final upTo = [for (final d in w.days) if (!d.isAfter(s.today)) ymd(d)];
     for (final h in s.activeHabits) {
-      for (final d in w.days) {
-        if (d.isAfter(s.today)) continue;
-        possible++;
-        final k = ymd(d);
-        hit += completion(h.asOf(k), h.entries[k]);
+      switch (h.period) {
+        case HabitPeriod.day:
+          for (final k in upTo) {
+            possible++;
+            hit += completion(h.asOf(k), h.entries[k]);
+          }
+        case HabitPeriod.week:
+          if (upTo.isEmpty) continue;
+          possible += h.target;
+          hit += periodDone(h, upTo);
+        case HabitPeriod.month:
+          break;
       }
     }
     return (hit: hit, possible: possible);
@@ -227,6 +238,23 @@ class _WeekReviewState extends State<WeekReview> {
                             maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
                       ),
                       ...() {
+                        if (h.period != HabitPeriod.day) {
+                          // Week / month habits: progress instead of the dot row.
+                          final last = w.days.lastWhere((d) => !d.isAfter(s.today), orElse: () => w.days.first);
+                          final p = periodProgress(h, last);
+                          final when = h.period == HabitPeriod.week
+                              ? (_offset == 0 ? 'this week' : '')
+                              : (_offset == 0 && last.month == s.today.month ? 'this month' : 'in ${months[last.month - 1]}');
+                          return [
+                            SizedBox(
+                              width: 30.0 * 7 + 44,
+                              child: Text('${p.done}/${p.target}${when.isEmpty ? '' : ' $when'}',
+                                  textAlign: TextAlign.right,
+                                  style: TextStyle(
+                                      fontSize: 12, color: p.done >= p.target ? Palette.accent : Palette.muted)),
+                            ),
+                          ];
+                        }
                         var n = 0.0, days = 0;
                         final cells = <Widget>[];
                         for (final d in w.days) {

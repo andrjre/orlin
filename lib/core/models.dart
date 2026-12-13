@@ -27,6 +27,10 @@ enum HabitKind {
   measure,
 }
 
+/// How often a habit is due: every day, or a number of days a week / month
+/// (e.g. Workout 3 times a week).
+enum HabitPeriod { day, week, month }
+
 class HabitEntry {
   const HabitEntry(this.value, [this.memo = '', this.parts = const [], this.before]);
 
@@ -92,6 +96,8 @@ class Habit {
     SplayTreeMap<String, HabitEntry>? entries,
     List<GoalPeriod>? history,
     List<String>? parts,
+    this.period = HabitPeriod.day,
+    this.target = 1,
   })  : entries = entries ?? SplayTreeMap<String, HabitEntry>(),
         history = history ?? [],
         parts = parts ?? [];
@@ -103,6 +109,11 @@ class Habit {
   final List<String> parts;
 
   String name;
+
+  /// Daily habits have period day and target 1. A weekly or monthly habit is
+  /// done once [target] different days in that week / month met the daily goal.
+  HabitPeriod period;
+  int target;
 
   /// "Quit" habits (e.g. Ordering in): a day is a success when the value stays at/below goal.
   bool quit;
@@ -142,7 +153,8 @@ class Habit {
     return _views.putIfAbsent(
         p.until,
         () => Habit(
-            name: name, quit: quit, unit: p.unit, goal: p.goal, color: color, emoji: emoji, entries: entries));
+            name: name, quit: quit, unit: p.unit, goal: p.goal, color: color, emoji: emoji, entries: entries,
+            period: period, target: target));
   }
 
   /// Takes on [other]'s data (a fresh load of the same habit), keeping this
@@ -153,6 +165,8 @@ class Habit {
     goal = other.goal;
     color = other.color;
     emoji = other.emoji;
+    period = other.period;
+    target = other.target;
     entries
       ..clear()
       ..addAll(other.entries);
@@ -192,6 +206,8 @@ class Habit {
         'entries': {for (final e in entries.entries) e.key: e.value.toJson()},
         if (history.isNotEmpty) 'history': [for (final p in history) p.toJson()],
         if (parts.isNotEmpty) 'parts': parts,
+        'period': period.name,
+        'target': target,
       };
 
   factory Habit.fromJson(Map<String, dynamic> j) {
@@ -210,6 +226,9 @@ class Habit {
         for (final p in (j['history'] as List?) ?? const []) GoalPeriod.fromJson(p as Map<String, dynamic>),
       ],
       parts: [for (final x in (j['parts'] as List?) ?? const []) x as String],
+      // Habits from before periods existed are daily, once a day.
+      period: HabitPeriod.values.asNameMap()[j['period']] ?? HabitPeriod.day,
+      target: ((j['target'] as num?)?.toInt() ?? 1).clamp(1, 31),
     );
   }
 }

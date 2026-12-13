@@ -82,10 +82,18 @@ class DataStore {
   Future<Map<String, Habit>> loadHabits() async {
     if (!await _habits.exists()) return {};
     final list = jsonDecode(await _habits.readAsString()) as List;
-    return {
+    final habits = {
       for (final j in list)
         (j as Map<String, dynamic>)['name'] as String: Habit.fromJson(j),
     };
+    // Habits from before periods (week / month) existed get period day,
+    // target 1 written in. The file as it was is kept once, next to it.
+    if (list.any((j) => (j as Map<String, dynamic>)['period'] == null)) {
+      final before = File('$root/data/habits.before-periods.json');
+      if (!await before.exists()) await _habits.copy(before.path);
+      await saveHabits(habits);
+    }
+    return habits;
   }
 
   Future<void> saveHabits(Map<String, Habit> habits) =>

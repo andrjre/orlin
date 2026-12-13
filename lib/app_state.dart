@@ -1276,6 +1276,8 @@ class AppState extends ChangeNotifier {
     required HabitKind kind,
     double? goal,
     required int color,
+    HabitPeriod period = HabitPeriod.day,
+    int target = 1,
   }) async {
     _checkpoint('New habit', {UndoPart.habits, UndoPart.settings});
     final n = name.trim();
@@ -1286,6 +1288,8 @@ class AppState extends ChangeNotifier {
       unit: kind == HabitKind.time ? 'min' : '',
       goal: kind == HabitKind.check ? 1 : goal,
       color: color,
+      period: period,
+      target: period == HabitPeriod.day ? 1 : target.clamp(1, 31),
     );
     settings.pinned.add(n);
     settings.archived.remove(n);
@@ -1298,12 +1302,17 @@ class AppState extends ChangeNotifier {
   /// history, order, pin and archive state over to the new name.
   /// Returns false if the new name is empty or already taken.
   Future<bool> editHabit(Habit h,
-      {required String name, required String emoji, double? goal, String? unit, List<String>? parts}) async {
+      {required String name, required String emoji, double? goal, String? unit, List<String>? parts,
+      HabitPeriod? period, int? target}) async {
     _checkpoint('Edit ${h.name.trim()}', {UndoPart.habits, UndoPart.settings});
     final n = name.trim();
     if (n.isEmpty || (n != h.name && habits.containsKey(n))) return false;
     final old = h.name;
     h.emoji = emoji.trim();
+    if (period != null) {
+      h.period = period;
+      h.target = period == HabitPeriod.day ? 1 : (target ?? h.target).clamp(1, 31);
+    }
     if (parts != null) {
       // Parts set the goal: one per part, no unit. Removing them makes it a tick habit again.
       final ps = [for (final p in parts) if (p.trim().isNotEmpty) p.trim()].toSet().toList();
