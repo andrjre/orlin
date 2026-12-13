@@ -258,19 +258,20 @@ class AppState extends ChangeNotifier {
           habit: timerHabit == 'Study' ? null : timerHabit, note: note));
       studySessions.sort((a, b) => b.start.compareTo(a.start));
       await store.saveStudySessions(studySessions);
-      await _addTimedMinutesToHabit(timerHabit, mins);
+      await _addTimedMinutesToHabit(timerHabit, mins, ymd(start.toLocal()));
     }
     _persistStudyTimer();
     notifyListeners();
   }
 
-  /// Adds timed minutes to today's entry of [habit] (on top of anything typed in).
-  Future<void> _addTimedMinutesToHabit(String habit, int mins) async {
+  /// Adds timed minutes to [habit]'s entry on [day] (on top of anything typed in).
+  /// [day] is the day the session started, the day the Study card counts it on:
+  /// a session paused one day and stopped the next used to land on the second day.
+  Future<void> _addTimedMinutesToHabit(String habit, int mins, String day) async {
     final h = habits[habit];
     if (h == null) return;
-    final today = todayKey;
-    final old = h.entries[today];
-    h.entries[today] = HabitEntry((old?.value ?? 0) + mins, old?.memo ?? '');
+    final old = h.entries[day];
+    h.entries[day] = HabitEntry((old?.value ?? 0) + mins, old?.memo ?? '');
     await store.saveHabits(habits);
   }
 
@@ -1699,7 +1700,7 @@ class AppState extends ChangeNotifier {
     studySessions.add(StudySession(start: start.toUtc(), minutes: minutes));
     studySessions.sort((a, b) => b.start.compareTo(a.start));
     await store.saveStudySessions(studySessions);
-    await _addTimedMinutesToHabit('Study', minutes);
+    await _addTimedMinutesToHabit('Study', minutes, ymd(start.toLocal()));
     notifyListeners();
   }
 

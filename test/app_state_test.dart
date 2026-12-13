@@ -72,6 +72,19 @@ void main() {
     s.dispose();
   });
 
+  test('a study session counts on the day it started, on the card and the habit', () async {
+    final s = await start();
+    // Started yesterday at 11:39 (paused overnight, saved today, like 12 -> 13 Dec).
+    final y = DateTime.now().subtract(const Duration(days: 1));
+    final started = DateTime(y.year, y.month, y.day, 11, 39);
+    await s.addStudySession(started, 16);
+    final yKey = ymd(started);
+    expect(s.habits['Study']!.entries[yKey]!.value, 16);
+    expect(s.habits['Study']!.entries[s.todayKey], isNull);
+    expect(s.timedMinutes('Study', yKey), 16);
+    s.dispose();
+  });
+
   test('a deleted note comes back with undo, with its flags', () async {
     final s = await start();
     final n = await s.createNote();
