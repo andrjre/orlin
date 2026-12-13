@@ -129,6 +129,35 @@ void main() {
     });
   });
 
+  test('the phone counts the same days (period-core in web/index.html)', () async {
+    final node = ['/opt/homebrew/bin/node', '/usr/local/bin/node'].where((p) => File(p).existsSync()).firstOrNull;
+    if (node == null) return markTestSkipped('node not installed');
+    final tmp = Directory.systemTemp.createTempSync('period_core');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final habits = [
+      weekly(3, {'2026-11-29': 1, '2026-11-30': 1, '2026-12-02': 4, '2026-12-03': 1, '2026-12-06': 1, '2026-12-07': 1}),
+      weekly(2, {'2026-10-19': 2, '2026-10-21': 1, '2026-10-25': 2}, goal: 2), // DST week, a day under its goal
+      Habit(name: 'Clean', period: HabitPeriod.month, target: 8,
+          entries: SplayTreeMapOf({'2026-11-30': 1, '2026-12-01': 1, '2026-12-15': 1, '2026-12-31': 1, '2027-01-01': 1})),
+      Habit(name: 'Feb', period: HabitPeriod.month, target: 30,
+          entries: SplayTreeMapOf({for (var d = 1; d <= 29; d++) '2028-02-${d.toString().padLeft(2, '0')}': 1})),
+    ];
+    final dates = ['2026-12-02', '2026-12-06', '2026-12-07', '2026-10-25', '2026-12-31', '2027-01-01', '2028-02-29', '2028-03-01'];
+    final calls = [for (final h in habits) for (final d in dates) [h.toJson(), d]];
+    final f = File('${tmp.path}/f.json')..writeAsStringSync(jsonEncode({'calls': calls}));
+    final r = await Process.run(node, ['tool/web_core.mjs', 'period-core', 'hPeriodProgress', f.path]);
+    expect(r.exitCode, 0, reason: r.stderr as String);
+    final js = jsonDecode(r.stdout as String) as List;
+    var i = 0;
+    for (final h in habits) {
+      for (final d in dates) {
+        final mac = periodProgress(h, parseYmd(d));
+        expect([js[i]['done'], js[i]['target']], [mac.done, mac.target], reason: '${h.name} $d');
+        i++;
+      }
+    }
+  });
+
   group('habits.json', () {
     test('period and target round-trip; old habits read as day / 1', () {
       final h = weekly(3, {'2026-12-07': 1});

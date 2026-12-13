@@ -461,12 +461,21 @@ def _add_task(title: str, task_id: str = '', created: str = '') -> None:
     _sync_file_to_mac('tasks.json')
 
 
-def _add_habit(name: str, emoji: str, goal: float, unit: str) -> None:
+def _habit_period(body) -> tuple:
+    """period / target from a request, like Habit.fromJson: day / 1 unless week or month (1-7 / 1-31)."""
+    period = body.get('period') if body.get('period') in ('day', 'week', 'month') else 'day'
+    try: target = int(body.get('target') or 1)
+    except (TypeError, ValueError): target = 1
+    if period == 'day': return 'day', 1
+    return period, max(1, min(7 if period == 'week' else 31, target))
+
+
+def _add_habit(name: str, emoji: str, goal: float, unit: str, period: str = 'day', target: int = 1) -> None:
     habits = _load_habits()
     if any(h.get('name') == name for h in habits):
         raise ValueError(f'habit "{name}" already exists')
     habits.append({'name': name, 'quit': False, 'unit': unit, 'goal': goal, 'emoji': emoji, 'entries': {},
-                   'period': 'day', 'target': 1})
+                   'period': period, 'target': target})
     _save_habits(habits)
     _sync_file_to_mac('habits.json')
 
@@ -1138,11 +1147,12 @@ class Handler(BaseHTTPRequestHandler):
             emoji = body.get('emoji', '').strip()
             goal  = body.get('goal', 1)
             unit  = body.get('unit', '').strip()
+            period, target = _habit_period(body)
             if not name:
                 self._err(400, 'name required')
                 return
             try:
-                _add_habit(name, emoji, float(goal), unit)
+                _add_habit(name, emoji, float(goal), unit, period, target)
                 self._json({'ok': True})
             except ValueError as e:
                 self._err(400, str(e))
@@ -1660,6 +1670,8 @@ class Handler(BaseHTTPRequestHandler):
                     if new != old and any(x.get('name') == new for x in habits):
                         raise ValueError(f'There is already a habit called "{new}".')
                     if 'emoji' in body: h['emoji'] = (body.get('emoji') or '').strip()
+                    if 'period' in body and not h.get('quit'):
+                        h['period'], h['target'] = _habit_period(body)
                     goal = body.get('goal')
                     if 'parts' in body:
                         ps = []

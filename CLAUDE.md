@@ -555,5 +555,14 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   quit habits). Habit cards show the label instead of the streak; the week review shows it instead of the dot row and
   its habit % adds weekly habits as min(days done, target) / target (monthly ones are left out of the week %); the
   Today "Last 7 days" card lists them on top. New habit sits in the HABITS header next to Manage. Tests: test/habit_periods_test.dart (DST weeks, month and year ends,
-  duplicates, migration), habit_periods_ui_test.dart. Phone not done yet: it ignores period (treats every habit as
-  daily); the Pi keeps the fields (it edits habit dicts in place; new phone habits get day / 1).
+  duplicates, migration), habit_periods_ui_test.dart. Phone (13 Dec): `// <period-core>` block in index.html
+  (`hPeriodDays`, `hPeriodDone`, `hPeriodProgress`, `hPeriodLabel`; habit_periods_test runs it against the Dart);
+  "n/3 this week" on tiles, the Habits list and sheet, week stats the same as the Mac; edit sheet Every day / Weekly /
+  Monthly chips + Times a week, New habit "How often". Pi `/api/habit/add|edit` take period/target (`_habit_period`).
+- Away from the Pi (13 Dec): pi_server.conf on the Pi had MAC_HOST=192.168.0.207 and the old ~/Documents/orlin path,
+  so phone patches stopped reaching the Mac around 7 Dec (three were stuck in the Pi's inbox; delivered once fixed).
+  It is now MAC_HOST=Andres-MacBook-Air.local, MAC_DATA=~/Documents/projects/orlin/data. The Pi and iPhone are on
+  Tailscale (Pi 100.64.209.30, in the TLS cert); the phone works anywhere at https://100.64.209.30:8443 with Tailscale on.
+  mac_to_pi.sh and `_pullFromPi` fall back to 100.64.209.30 when raspberrypi.local doesn't answer (HostKeyAlias keeps
+  the known host key); that needs Tailscale on the Mac. For Pi -> Mac pushes when away, set MAC_HOST to the Mac's
+  Tailscale name or address.

@@ -2166,7 +2166,9 @@ class AppState extends ChangeNotifier {
   }
 
   Timer? _piSyncTimer;
-  static const _piUrl = 'http://raspberrypi.local:8080';
+  // On the Pi's network by name; away from it through Tailscale (needs Tailscale on this Mac).
+  static const _piUrls = ['http://raspberrypi.local:8080', 'http://100.64.209.30:8080'];
+  String _piUrl = _piUrls.first;
 
   /// Every 30s: pull tasks (and habits) from the Pi web server and merge
   /// them locally so tasks added on mobile appear without SSH write-back.
@@ -2190,7 +2192,14 @@ class AppState extends ChangeNotifier {
     try {
       final client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 5);
-      final req = await client.getUrl(Uri.parse('$_piUrl/api/all'));
+      HttpClientRequest req;
+      try {
+        req = await client.getUrl(Uri.parse('$_piUrl/api/all'));
+      } catch (_) {
+        // The other address next time (and right away).
+        _piUrl = _piUrls[(_piUrls.indexOf(_piUrl) + 1) % _piUrls.length];
+        req = await client.getUrl(Uri.parse('$_piUrl/api/all'));
+      }
       final key = _piKey();
       if (key.isNotEmpty) req.headers.set('X-Orlin-Key', key);
       final res = await req.close();

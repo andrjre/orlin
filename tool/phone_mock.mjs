@@ -14,7 +14,7 @@ const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.to
 const days = (n, f) => Object.fromEntries([...Array(n)].map((_, i) => [day(-i), f(i)]).filter(([, v]) => v));
 
 const habits = [
-  { name: 'Gym', emoji: '', quit: false, unit: '', goal: 1, entries: days(30, i => i % 2 ? null : { v: 1 }) },
+  { name: 'Gym', emoji: '', quit: false, unit: '', goal: 1, period: 'week', target: 3, entries: days(30, i => i % 2 ? null : { v: 1 }) },
   { name: 'Study', emoji: '', quit: false, unit: 'min', goal: 60, entries: days(30, i => ({ v: 30 + (i * 17) % 70 })) },
   { name: 'Read', emoji: '', quit: false, unit: 'pages', goal: 20, entries: days(20, i => i % 3 ? { v: 10 + i } : null) },
   { name: 'Water plants', emoji: '', quit: false, unit: '', goal: 1, entries: days(10, i => i % 4 ? null : { v: 1 }) },
