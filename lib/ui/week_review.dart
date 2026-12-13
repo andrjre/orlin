@@ -33,15 +33,16 @@ class _WeekReviewState extends State<WeekReview> {
   }
 
   // ── numbers for one week ──
-  ({int hit, int possible}) _habits(_Week w) {
+  /// A part-done day counts for the share of the goal reached (1 of 2 = ½).
+  ({double hit, int possible}) _habits(_Week w) {
     final s = widget.state;
-    var hit = 0, possible = 0;
+    var hit = 0.0, possible = 0;
     for (final h in s.activeHabits) {
       for (final d in w.days) {
         if (d.isAfter(s.today)) continue;
         possible++;
         final k = ymd(d);
-        if (goalHit(h.asOf(k), h.entries[k])) hit++;
+        hit += completion(h.asOf(k), h.entries[k]);
       }
     }
     return (hit: hit, possible: possible);
@@ -95,6 +96,14 @@ class _WeekReviewState extends State<WeekReview> {
     return pay + sales;
   }
 
+  /// 2, 2½, 2.3: whole and half days read as such.
+  String _days(double d) {
+    final r = (d * 10).round() / 10;
+    if (r == r.roundToDouble()) return '${r.round()}';
+    if ((r - r.floor() - 0.5).abs() < 0.01) return '${r.floor() == 0 ? '' : r.floor()}½';
+    return r.toStringAsFixed(1);
+  }
+
   String _hm(double mins) {
     final m = mins.round();
     if (m < 60) return '${m}m';
@@ -122,7 +131,7 @@ class _WeekReviewState extends State<WeekReview> {
     final food = _food(w), foodP = _food(prev);
     final foodWas = foodP.logged == 0 ? '' : ' · was ${foodP.kcal.round()}';
     final money = _money(w), moneyP = _money(prev);
-    String pct(int a, int b) => b == 0 ? '–' : '${(a * 100 / b).round()}%';
+    String pct(num a, int b) => b == 0 ? '–' : '${(a * 100 / b).round()}%';
     final first = w.days.first, last = w.days.last;
     final range = first.month == last.month
         ? '${first.day} – ${last.day} ${months[last.month - 1]}'
@@ -181,7 +190,7 @@ class _WeekReviewState extends State<WeekReview> {
       GlowPanel(
         padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
         child: Row(children: [
-          tile(pct(hab.hit, hab.possible), 'Habits', '${hab.hit} of ${hab.possible} ticks · was ${pct(habP.hit, habP.possible)}'),
+          tile(pct(hab.hit, hab.possible), 'Habits', '${_days(hab.hit)} of ${hab.possible} ticks · was ${pct(habP.hit, habP.possible)}'),
           tile(_hm(studyT), 'Study', _delta(studyT, studyPT, _hm)),
           tile('${cards.reviews}', 'Cards reviewed',
               '${pct(cards.correct, cards.reviews)} right · ${_delta(cards.reviews.toDouble(), cardsP.reviews.toDouble(), (d) => d.round().toString())}'),
@@ -218,16 +227,17 @@ class _WeekReviewState extends State<WeekReview> {
                             maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
                       ),
                       ...() {
-                        var n = 0, days = 0;
+                        var n = 0.0, days = 0;
                         final cells = <Widget>[];
                         for (final d in w.days) {
                           final k = ymd(d);
                           final future = d.isAfter(s.today);
                           final e = h.entries[k];
-                          final hit = !future && goalHit(h.asOf(k), e);
-                          final part = !hit && e != null && e.value > 0;
+                          final c = future ? 0.0 : completion(h.asOf(k), e);
+                          final hit = c >= 1;
+                          final part = c > 0 && !hit;
                           if (!future) days++;
-                          if (hit) n++;
+                          n += c;
                           cells.add(SizedBox(
                             width: 30,
                             child: Center(
@@ -239,7 +249,7 @@ class _WeekReviewState extends State<WeekReview> {
                                   color: hit
                                       ? Palette.accent
                                       : part
-                                          ? Palette.accent.withValues(alpha: 0.35)
+                                          ? Palette.accent.withValues(alpha: completionStrength(c))
                                           : future
                                               ? Colors.transparent
                                               : Palette.empty,
@@ -251,7 +261,7 @@ class _WeekReviewState extends State<WeekReview> {
                         }
                         cells.add(SizedBox(
                           width: 44,
-                          child: Text('$n/$days',
+                          child: Text('${_days(n)}/$days',
                               textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, color: Palette.muted)),
                         ));
                         return cells;

@@ -753,7 +753,7 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
 .wk-dot { width: 22px; height: 12px; display: flex; justify-content: center; flex-shrink: 0; }
 .wk-dot::before { content: ''; width: 12px; height: 12px; border-radius: 50%; background: var(--line); }
 .wk-dot.on::before { background: var(--accent); }
-.wk-dot.part::before { background: rgba(147,166,183,.4); }
+.wk-dot.part::before { background: var(--accent); opacity: var(--a, .4); }
 .wk-dot.fut::before { background: none; border: 1px solid var(--line); box-sizing: border-box; }
 .wk-dot.hd { font-size: 11px; color: var(--muted); height: auto; }
 .wk-dot.hd::before { display: none; }
@@ -2567,16 +2567,19 @@ function hRate(h, days) {
   for (let i = 0; i < w; i++) if (hDoneOn(h, addDays(end, -i))) n++;
   return n / w;
 }
-function hIntensity(h, e) {
+// 0..1 share of the goal reached that day (Mac `completion`).
+function hComp(h, e) {
   if (!e) return 0;
-  let c;
-  if (h.quit) c = hDone(h, e) ? 1 : 0;
-  else {
-    const g = h.goal;
-    c = (habitKind(h) === 'check' || g == null || g <= 1) ? (e.v > 0 ? 1 : 0) : Math.max(0, Math.min(1, e.v / g));
-  }
+  if (h.quit) return hDone(h, e) ? 1 : 0;
+  const g = h.goal;
+  return (habitKind(h) === 'check' || g == null || g <= 1) ? (e.v > 0 ? 1 : 0) : Math.max(0, Math.min(1, e.v / g));
+}
+function hIntensity(h, e) {
+  const c = hComp(h, e);
   return c <= 0 ? 0 : c >= 1 ? 1 : 0.2 + 0.6 * c;
 }
+const wkDays = d => { const r = Math.round(d * 10) / 10; if (r === Math.round(r)) return String(r);
+  const f = Math.floor(r); return Math.abs(r - f - 0.5) < 0.01 ? (f ? f : '') + '½' : r.toFixed(1); };
 function hArchived(h) {
   const s = X.settings || {};
   if ((s.archived || []).includes(h.name)) return true;
@@ -3421,7 +3424,7 @@ function _weekNums(days) {
   let hit = 0, possible = 0;
   for (const h of (X.habits || []).filter(h => isActive(h))) for (const d of days) {
     if (d > t) continue; possible++;
-    if (hGoalHit(hAt(h, d), (h.entries || {})[d])) hit++; // the goal that applied that day
+    hit += hComp(hAt(h, d), (h.entries || {})[d]); // part-done days count for their share, by the goal that applied that day
   }
   const study = (X.habits || []).find(h => h.name === 'Study');
   const studyMins = days.map(d => ((study && study.entries || {})[d] || {}).v || 0);
@@ -3454,10 +3457,12 @@ function drawWeekWeb() {
       if (d > t) return '<span class="wk-dot fut"></span>';
       c++;
       const e = (h.entries || {})[d];
-      if (hGoalHit(hAt(h, d), e)) { n++; return '<span class="wk-dot on"></span>'; }
-      return `<span class="wk-dot${e && e.v > 0 ? ' part' : ''}"></span>`;
+      const k = hComp(hAt(h, d), e);
+      n += k;
+      if (k >= 1) return '<span class="wk-dot on"></span>';
+      return k > 0 ? `<span class="wk-dot part" style="--a:${(0.2 + 0.6 * k).toFixed(2)}"></span>` : '<span class="wk-dot"></span>';
     }).join('');
-    return `<div class="wk-row"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(h.name.trim())}</span>${cells}<span class="small muted" style="width:30px;text-align:right">${n}/${c}</span></div>`;
+    return `<div class="wk-row"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(h.name.trim())}</span>${cells}<span class="small muted" style="width:40px;text-align:right">${wkDays(n)}/${c}</span></div>`;
   }).join('');
   const maxS = Math.max(60, ...w.studyMins);
   const [a, b] = [days[0], days[6]].map(k => { const [y, m, d] = k.split('-').map(Number); return `${d} ${MON3[m - 1]}`; });
