@@ -331,10 +331,11 @@ class _TodayPageState extends State<TodayPage> {
                       for (var i = 0; i < habits.length; i += cols)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 6),
-                          // Same height side by side (a habit with parts is taller).
+                          // Tops lined up; an open parts checklist grows on its own,
+                          // without stretching the habit beside it.
                           child: IntrinsicHeight(
                               child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(
                                   child: _HabitTile(
@@ -876,6 +877,15 @@ class _CheckOrbState extends State<CheckOrb>
 
 // ------------------------------------------------------------------ habit tile
 
+/// Habits with parts whose checklist is open (by name), kept while the app runs.
+final _openParts = ValueNotifier<Set<String>>({});
+
+void _toggleParts(String name) {
+  final s = {..._openParts.value};
+  if (!s.remove(name)) s.add(name);
+  _openParts.value = s;
+}
+
 class _HabitTile extends StatelessWidget {
   const _HabitTile(
       {super.key,
@@ -899,7 +909,7 @@ class _HabitTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: state,
+      listenable: Listenable.merge([state, _openParts]),
       builder: (context, _) => _build(context),
     );
   }
@@ -929,17 +939,20 @@ class _HabitTile extends StatelessWidget {
         : (v.unit.isEmpty ? '' : ' ${v.unit}');
 
     final subtitle = switch (v.kind) {
-      _ when withParts => '${doneParts.length} of ${h.parts.length} done',
+      _ when withParts => '${doneParts.length} of ${h.parts.length}',
       HabitKind.measure =>
         value > 0 ? '${fmtNum(value)}$unit logged' : 'Tap to log',
       _ when hasGoal => '${fmtNum(value)} / ${fmtNum(v.goal ?? 1)}$unit',
       _ => streak > 0 ? '$streak day streak' : 'Start a streak today',
     };
 
+    final open = withParts && !editing && _openParts.value.contains(h.name);
+
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
-        onTap: editing ? null : () => _primary(context),
+        // A habit with parts opens its checklist; the circle still ticks it all.
+        onTap: editing ? null : () => withParts ? _toggleParts(h.name) : _primary(context),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 260),
           curve: Curves.easeOut,
@@ -963,7 +976,8 @@ class _HabitTile extends StatelessWidget {
                   ]
                 : const [],
           ),
-          child: Row(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(
             children: [
               Container(
                 width: 34,
@@ -995,7 +1009,7 @@ class _HabitTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontSize: 11, color: done ? color : Palette.muted)),
-                    if (g != null && g > 0) ...[
+                    if (g != null && g > 0 && !withParts) ...[
                       const SizedBox(height: 5),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(3),
@@ -1019,18 +1033,6 @@ class _HabitTile extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (withParts && !editing) ...[
-                      const SizedBox(height: 7),
-                      Wrap(spacing: 5, runSpacing: 5, children: [
-                        for (final p in h.parts)
-                          _PartChip(
-                            label: p,
-                            done: doneParts.contains(p),
-                            color: color,
-                            onTap: () => state.togglePart(h, p, dateKey),
-                          ),
-                      ]),
-                    ],
                   ],
                 ),
               ),
@@ -1051,6 +1053,16 @@ class _HabitTile extends StatelessWidget {
                     icon: Icons.add,
                     onTap: () => state.stepOn(h, _step, dateKey)),
               ],
+              if (withParts && !editing)
+                IconButton(
+                  tooltip: open ? 'Hide parts' : 'Show parts',
+                  onPressed: () => _toggleParts(h.name),
+                  icon: AnimatedRotation(
+                    turns: open ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: const Icon(Icons.expand_more, size: 18, color: Palette.muted),
+                  ),
+                ),
               if (editing) ...[
                 TextButton.icon(
                   onPressed: () => showEditHabitDialog(context, state, h),
@@ -1072,6 +1084,28 @@ class _HabitTile extends StatelessWidget {
                     onTap: () => _primary(context)),
             ],
           ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            alignment: Alignment.topCenter,
+            child: !open
+                ? const SizedBox(width: double.infinity)
+                : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(0, 6, 4, 4),
+                      child: Divider(height: 1, color: Palette.line),
+                    ),
+                    for (final p in h.parts)
+                      _PartRow(
+                        label: p,
+                        done: doneParts.contains(p),
+                        color: color,
+                        onTap: () => state.togglePart(h, p, dateKey),
+                      ),
+                    const SizedBox(height: 2),
+                  ]),
+          ),
+          ]),
         ),
       ),
     );
@@ -1088,13 +1122,9 @@ class _HabitTile extends StatelessWidget {
   }
 }
 
-/// One part of a habit with parts: tap to tick it on its own.
-class _PartChip extends StatelessWidget {
-  const _PartChip(
-      {required this.label,
-      required this.done,
-      required this.color,
-      required this.onTap});
+/// One part in an open checklist: tap to tick it on its own; done parts are crossed out.
+class _PartRow extends StatelessWidget {
+  const _PartRow({required this.label, required this.done, required this.color, required this.onTap});
   final String label;
   final bool done;
   final Color color;
@@ -1105,23 +1135,34 @@ class _PartChip extends StatelessWidget {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.fromLTRB(6, 3, 9, 3),
-          decoration: BoxDecoration(
-            color: done ? color.withValues(alpha: 0.16) : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-                color: done ? color.withValues(alpha: 0.6) : Palette.line),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(done ? Icons.check_circle : Icons.radio_button_unchecked,
-                size: 13, color: done ? color : Palette.muted),
-            const SizedBox(width: 5),
-            Text(label,
-                style: TextStyle(
-                    fontSize: 11, color: done ? Palette.text : Palette.muted)),
+        child: Padding(
+          // Lined up with the habit's name (34 icon + 10 gap).
+          padding: const EdgeInsets.fromLTRB(44, 5, 8, 5),
+          child: Row(children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              width: 16,
+              height: 16,
+              decoration: BoxDecoration(
+                color: done ? color.withValues(alpha: 0.85) : Colors.transparent,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: done ? color : Palette.muted, width: 1.4),
+              ),
+              child: done ? const Icon(Icons.check, size: 12, color: Palette.bg) : null,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: done ? Palette.muted : Palette.text,
+                    decoration: done ? TextDecoration.lineThrough : null,
+                    decorationColor: Palette.muted,
+                  )),
+            ),
           ]),
         ),
       ),
