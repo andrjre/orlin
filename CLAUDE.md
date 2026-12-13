@@ -581,3 +581,6 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   day so far; a weekly habit fills its slots by the share of its target (so 600 min doesn't outweigh the rest).
   Parts checklist: the habit rows no longer use IntrinsicHeight (it re-measured every tile per frame: the jerky
   opening); AnimatedSize easeOutCubic 240 ms plus a fade. Phone and Pi match (period-core, `_habit_period` 1..1e6).
+- Fractions are spaced everywhere: "0 / 10", "1 / 3 this week" (Andre, 13 Dec: unspaced "0/10" looked out of place).
+  Only the Today ring's big number stays "1/5". Today habits sit under DAILY / WEEKLY / MONTHLY titles (Mac and
+  phone), shown only when more than one kind exists.

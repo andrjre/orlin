@@ -330,8 +330,8 @@ class _TodayPageState extends State<TodayPage> {
                   LayoutBuilder(builder: (ctx, bc) {
                     final cols =
                         (!bc.maxWidth.isInfinite && bc.maxWidth >= 440) ? 2 : 1;
-                    return Column(children: [
-                      for (var i = 0; i < habits.length; i += cols)
+                    Widget grid(List<Habit> hs) => Column(children: [
+                      for (var i = 0; i < hs.length; i += cols)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 6),
                           // Tops lined up; an open parts checklist grows on its own,
@@ -342,18 +342,18 @@ class _TodayPageState extends State<TodayPage> {
                             children: [
                               Expanded(
                                   child: _HabitTile(
-                                      key: ValueKey(habits[i].name),
-                                      habit: habits[i],
+                                      key: ValueKey(hs[i].name),
+                                      habit: hs[i],
                                       state: s,
                                       editing: false,
                                       dateKey: _viewKey)),
                               if (cols > 1) ...[
                                 const SizedBox(width: 8),
                                 Expanded(
-                                  child: i + 1 < habits.length
+                                  child: i + 1 < hs.length
                                       ? _HabitTile(
-                                          key: ValueKey(habits[i + 1].name),
-                                          habit: habits[i + 1],
+                                          key: ValueKey(hs[i + 1].name),
+                                          habit: hs[i + 1],
                                           state: s,
                                           editing: false,
                                           dateKey: _viewKey)
@@ -363,6 +363,26 @@ class _TodayPageState extends State<TodayPage> {
                             ],
                           ),
                         ),
+                    ]);
+                    // Daily, weekly and monthly habits under their own titles
+                    // (no title while every habit is daily).
+                    final groups = [
+                      for (final (p, title) in const [
+                        (HabitPeriod.day, 'Daily'),
+                        (HabitPeriod.week, 'Weekly'),
+                        (HabitPeriod.month, 'Monthly'),
+                      ])
+                        (title, habits.where((h) => h.period == p).toList()),
+                    ].where((g) => g.$2.isNotEmpty).toList();
+                    if (groups.length <= 1) return grid(habits);
+                    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      for (final (i, g) in groups.indexed) ...[
+                        Padding(
+                          padding: EdgeInsets.only(top: i == 0 ? 0 : 12, bottom: 8),
+                          child: Text(g.$1.toUpperCase(), style: Txt.label),
+                        ),
+                        grid(g.$2),
+                      ],
                     ]);
                   }),
                 if (habits.isEmpty)
@@ -3156,8 +3176,8 @@ class _WeeklyHabitsCard extends StatelessWidget {
               ]),
               const SizedBox(width: 8),
               SizedBox(
-                width: 32,
-                child: Text('${row.done}/7',
+                width: 40,
+                child: Text('${row.done} / 7',
                     textAlign: TextAlign.right,
                     style: TextStyle(
                       fontSize: 11,

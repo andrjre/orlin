@@ -226,7 +226,7 @@ class _WeekReviewState extends State<WeekReview> {
                   const Expanded(child: SizedBox()),
                   for (var i = 0; i < 7; i++)
                     SizedBox(width: 30, child: Text(wd[i], textAlign: TextAlign.center, style: Txt.label)),
-                  SizedBox(width: 44, child: Text('', style: Txt.label)),
+                  SizedBox(width: 54, child: Text('', style: Txt.label)),
                 ]),
                 const SizedBox(height: 6),
                 for (final h in habits) ...[
@@ -248,9 +248,9 @@ class _WeekReviewState extends State<WeekReview> {
                               : (_offset == 0 && last.month == s.today.month ? 'this month' : 'in ${months[last.month - 1]}');
                           return [
                             SizedBox(
-                              width: 30.0 * 7 + 44,
+                              width: 30.0 * 7 + 54,
                               child: Text(
-                                  '${_days(p.done)}/${p.target}'
+                                  '${_days(p.done)} / ${p.target}'
                                   '${periodCountsDays(h) || h.unit.isEmpty ? '' : ' ${h.unit}'}${when.isEmpty ? '' : ' $when'}',
                                   textAlign: TextAlign.right,
                                   style: TextStyle(
@@ -291,8 +291,8 @@ class _WeekReviewState extends State<WeekReview> {
                           ));
                         }
                         cells.add(SizedBox(
-                          width: 44,
-                          child: Text('${_days(n)}/$days',
+                          width: 54,
+                          child: Text('${_days(n)} / $days',
                               textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, color: Palette.muted)),
                         ));
                         return cells;

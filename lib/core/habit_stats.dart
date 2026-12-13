@@ -238,9 +238,9 @@ double periodDone(Habit h, Iterable<String> days) {
 
 String _num(double v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
 
-/// "2/3 this week", "45/600 min this week", "4/8 this month".
+/// "2 / 3 this week", "45 / 600 min this week", "4 / 8 this month".
 String periodLabel(Habit h, DateTime date) {
   final p = periodProgress(h, date);
   final u = periodCountsDays(h) || h.unit.isEmpty ? '' : ' ${h.unit}';
-  return '${_num(p.done)}/${p.target}$u this ${h.period == HabitPeriod.month ? 'month' : 'week'}';
+  return '${_num(p.done)} / ${p.target}$u this ${h.period == HabitPeriod.month ? 'month' : 'week'}';
 }

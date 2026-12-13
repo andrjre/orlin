@@ -107,12 +107,12 @@ void main() {
     test('a habit with an amount adds up the week, capped at the total', () {
       final posts = weekly(7, {'2026-12-07': 2, '2026-12-08': 3, '2026-12-09': 0}, goal: 7); // Post an item, 7 a week
       expect(periodProgress(posts, DateTime(2026, 12, 13)).done, 5);
-      expect(periodLabel(posts, DateTime(2026, 12, 13)), '5/7 this week');
+      expect(periodLabel(posts, DateTime(2026, 12, 13)), '5 / 7 this week');
       posts.entries['2026-12-10'] = const HabitEntry(4);
       expect(periodProgress(posts, DateTime(2026, 12, 13)).done, 7);
       final study = Habit(name: 'Study', unit: 'min', goal: 600, period: HabitPeriod.week, target: 600,
           entries: SplayTreeMapOf({'2026-12-07': 90, '2026-12-08': 45}));
-      expect(periodLabel(study, DateTime(2026, 12, 13)), '135/600 min this week');
+      expect(periodLabel(study, DateTime(2026, 12, 13)), '135 / 600 min this week');
     });
 
     test('a habit with parts counts days with every part done', () {
@@ -127,7 +127,7 @@ void main() {
       final m = Habit(name: 'Clean', period: HabitPeriod.month, target: 8,
           entries: SplayTreeMapOf({'2026-11-30': 1, '2026-12-01': 1, '2026-12-31': 1, '2027-01-01': 1}));
       expect(periodProgress(m, DateTime(2026, 12, 31)), (done: 2.0, target: 8));
-      expect(periodLabel(m, DateTime(2026, 12, 31)), '2/8 this month');
+      expect(periodLabel(m, DateTime(2026, 12, 31)), '2 / 8 this month');
     });
 
     test('the DST week counts all seven days', () {
@@ -137,7 +137,7 @@ void main() {
 
     test('label', () {
       final h = weekly(3, {'2026-12-07': 1, '2026-12-09': 1});
-      expect(periodLabel(h, DateTime(2026, 12, 13)), '2/3 this week');
+      expect(periodLabel(h, DateTime(2026, 12, 13)), '2 / 3 this week');
     });
   });
 

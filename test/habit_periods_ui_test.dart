@@ -98,12 +98,12 @@ void main() {
     final saved = jsonDecode(File('${tmp.path}/data/habits.json').readAsStringSync()) as List;
     expect(saved.firstWhere((j) => j['name'] == 'Workout')['period'], 'week');
 
-    expect(find.text('1/3 this week'), findsOneWidget); // habit card
+    expect(find.text('1 / 3 this week'), findsOneWidget); // habit card
     await shot('2_cards');
 
     flip(() => review = true);
     await t.pumpAndSettle();
-    expect(find.text('1/3 this week'), findsOneWidget); // week review row, no dots
+    expect(find.text('1 / 3 this week'), findsOneWidget); // week review row, no dots
     await shot('3_review');
 
     // A minutes habit made weekly has one number: the week's total.

@@ -59,7 +59,9 @@ void main() {
     addTearDown(t.view.reset);
     await t.pumpWidget(RepaintBoundary(
         key: const ValueKey('root'),
-        child: MaterialApp(theme: buildTheme(), home: Scaffold(body: TodayPage(state: s)))));
+                // Rebuilt on every change, like the app's shell (main.dart) does.
+        child: MaterialApp(theme: buildTheme(), home: Scaffold(body: ListenableBuilder(
+            listenable: s, builder: (_, __) => TodayPage(state: s))))));
     await t.pump(const Duration(milliseconds: 500));
     Future<void> shot(String n) async {
       if (shots.isEmpty) return;
@@ -91,9 +93,12 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is WordText && w.data == '2 of 3'), findsOneWidget);
     await shot('3_ticked');
 
+    // Daily and weekly habits under their own titles.
+    expect(find.text('DAILY'), findsOneWidget);
+    expect(find.text('WEEKLY'), findsOneWidget);
     // Weekly tiles: days for a tick habit, the week's total for an amount habit.
-    expect(find.byWidgetPredicate((w) => w is WordText && w.data == '1/3 this week'), findsOneWidget);
-    expect(find.byWidgetPredicate((w) => w is WordText && w.data == '45/600 min this week'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is WordText && w.data == '1 / 3 this week'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is WordText && w.data == '45 / 600 min this week'), findsOneWidget);
 
     // Post an item (2 a day) made weekly, 7 a week: no hidden-goal error, the week's total is the goal.
     await t.runAsync(() async {
@@ -117,6 +122,8 @@ void main() {
     expect(find.text('Enter a goal above 0.'), findsNothing);
     final post = s.habits['Post an item']!;
     expect((post.period, post.target, post.goal), (HabitPeriod.week, 7, 7.0));
+    // It moved under WEEKLY: below that title.
+    expect(t.getTopLeft(find.byWidgetPredicate((w) => w is WordText && w.data == 'Post an item')).dy, greaterThan(t.getTopLeft(find.text('WEEKLY')).dy));
     await shot('5_today_weekly');
     await t.pumpWidget(const SizedBox()); // stop the page's timers
   });

@@ -415,6 +415,9 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
   flex-direction: column;
   gap: 8px;
 }
+.hb-group { grid-column: 1 / -1; font-size: 11px; font-weight: 600; letter-spacing: 2.5px; color: var(--muted);
+  text-transform: uppercase; margin-top: 8px; }
+.hb-group:first-child { margin-top: 0; }
 .habit-card {
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
   padding: 12px 14px; user-select: none; -webkit-tap-highlight-color: transparent;
@@ -2578,7 +2581,7 @@ function hPeriodLabel(h, k) {
   const p = hPeriodProgress(h, k);
   const u = hPeriodDays_(h) || !h.unit ? '' : ' ' + h.unit;
   const d = p.done === Math.round(p.done) ? p.done : p.done.toFixed(1);
-  return `${d}/${p.target}${u} this ${h.period === 'month' ? 'month' : 'week'}`;
+  return `${d} / ${p.target}${u} this ${h.period === 'month' ? 'month' : 'week'}`;
 }
 // </period-core>
 const hPeriodic = h => h.period === 'week' || h.period === 'month';
@@ -2713,7 +2716,7 @@ function renderHabitSheet() {
   const memos = Object.entries(ents).filter(([, e]) => e.m).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 40);
   setSheet(`
     <div class="card"><div class="stats">
-      ${hPeriodic(h) ? (p => `<div class="stat"><b>${p.done}/${p.target}</b><span>This ${h.period}</span></div>`)(hPeriodProgress(h, todayUTC()))
+      ${hPeriodic(h) ? (p => `<div class="stat"><b>${p.done} / ${p.target}</b><span>This ${h.period}</span></div>`)(hPeriodProgress(h, todayUTC()))
         : `<div class="stat"><b>${hStreak(h)}d</b><span>Current streak</span></div>`}
       <div class="stat"><b>${hBest(h)}d</b><span>Best streak</span></div>
       <div class="stat"><b>${done}</b><span>Days done</span></div>
@@ -3505,7 +3508,7 @@ function drawWeekWeb() {
       const p = hPeriodProgress(h, last);
       const when = _weekOff === 0 ? ` this ${h.period}` : '';
       const u = hPeriodDays_(h) || !h.unit ? '' : ' ' + h.unit;
-      return `<div class="wk-row"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(h.name.trim())}</span><span class="small ${p.done >= p.target ? '' : 'muted'}">${wkDays(p.done)}/${p.target}${u}${when}</span></div>`;
+      return `<div class="wk-row"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(h.name.trim())}</span><span class="small ${p.done >= p.target ? '' : 'muted'}">${wkDays(p.done)} / ${p.target}${u}${when}</span></div>`;
     }
     let n = 0, c = 0;
     const cells = days.map(d => {
@@ -3517,7 +3520,7 @@ function drawWeekWeb() {
       if (k >= 1) return '<span class="wk-dot on"></span>';
       return k > 0 ? `<span class="wk-dot part" style="--a:${(0.2 + 0.6 * k).toFixed(2)}"></span>` : '<span class="wk-dot"></span>';
     }).join('');
-    return `<div class="wk-row"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(h.name.trim())}</span>${cells}<span class="small muted" style="width:40px;text-align:right">${wkDays(n)}/${c}</span></div>`;
+    return `<div class="wk-row"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(h.name.trim())}</span>${cells}<span class="small muted" style="width:52px;text-align:right">${wkDays(n)} / ${c}</span></div>`;
   }).join('');
   const maxS = Math.max(60, ...w.studyMins);
   const [a, b] = [days[0], days[6]].map(k => { const [y, m, d] = k.split('-').map(Number); return `${d} ${MON3[m - 1]}`; });
@@ -4010,7 +4013,7 @@ function renderHabits() {
     grid.innerHTML = '<div style="color:var(--muted);font-size:13px">No active habits.</div>';
     return;
   }
-  grid.innerHTML = active.map(h => {
+  const card = h => {
     const entry = (h.entries || {})[today];
     const done  = isDone(h, entry);
     const kind  = habitKind(h);
@@ -4090,7 +4093,12 @@ function renderHabits() {
         </div>
       </div>
     </div>`;
-  }).join('');
+  };
+  // Daily, weekly and monthly habits under their own titles (none while every habit is daily).
+  const groups = [['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']]
+    .map(([p, t]) => [t, active.filter(h => (h.period || 'day') === p)]).filter(([, hs]) => hs.length);
+  grid.innerHTML = groups.length <= 1 ? active.map(card).join('')
+    : groups.map(([t, hs]) => `<div class="hb-group">${t}</div>` + hs.map(card).join('')).join('');
 }
 
 // ── render tasks ──────────────────────────────────────────────────────────────
