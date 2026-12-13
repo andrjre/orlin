@@ -415,9 +415,6 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
   flex-direction: column;
   gap: 8px;
 }
-.hb-group { grid-column: 1 / -1; font-size: 11px; font-weight: 600; letter-spacing: 2.5px; color: var(--muted);
-  text-transform: uppercase; margin-top: 8px; }
-.hb-group:first-child { margin-top: 0; }
 .habit-card {
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
   padding: 12px 14px; user-select: none; -webkit-tap-highlight-color: transparent;
@@ -1102,7 +1099,7 @@ body.modal-open { overflow: hidden; }
         </select>
       </div>
       <div class="modal-field" id="hb-times-wrap" style="display:none">
-        <label class="modal-label" for="hb-times" id="hb-times-label">Times a week</label>
+        <label class="modal-label" for="hb-times" id="hb-times-label">Days a week</label>
         <input class="modal-input" id="hb-times" type="number" min="1" max="31" value="3" inputmode="numeric">
       </div>
     </div>
@@ -2564,14 +2561,11 @@ function hPeriodDays(k, period) {
   if (period === 'month') { const out = []; for (let d = k.slice(0, 8) + '01'; d.slice(0, 7) === k.slice(0, 7); d = addDays(d, 1)) out.push(d); return out; }
   return [k];
 }
-// Tick habits (and parts, quit) count days; habits with an amount add up the period's total.
-function hPeriodDays_(h) { return !!h.quit || (h.parts || []).length > 0 || habitKind(h) === 'check'; }
+const hPeriodic = h => h.period === 'week' || h.period === 'month';
+// A week / month counts the days its daily goal was met (every part, quit under the limit), capped at the target.
 function hPeriodDone(h, days) {
   let n = 0;
-  for (const k of new Set(days)) {
-    const e = (h.entries || {})[k];
-    if (hPeriodDays_(h)) { if (hGoalHit(hAt(h, k), e)) n++; } else n += (e && e.v) || 0;
-  }
+  for (const k of new Set(days)) if (hGoalHit(hAt(h, k), (h.entries || {})[k])) n++;
   return Math.min(n, h.target || 1);
 }
 function hPeriodProgress(h, k) {
@@ -2579,12 +2573,18 @@ function hPeriodProgress(h, k) {
 }
 function hPeriodLabel(h, k) {
   const p = hPeriodProgress(h, k);
-  const u = hPeriodDays_(h) || !h.unit ? '' : ' ' + h.unit;
-  const d = p.done === Math.round(p.done) ? p.done : p.done.toFixed(1);
-  return `${d} / ${p.target}${u} this ${h.period === 'month' ? 'month' : 'week'}`;
+  return `${p.done} / ${p.target} this ${h.period === 'month' ? 'month' : 'week'}`;
 }
+// Like dayStatus / countsOn: due = in the day's list (daily always; weekly / monthly once days left = days needed).
+function hDayStatus(h, k) {
+  const hit = hGoalHit(hAt(h, k), (h.entries || {})[k]);
+  if (!hPeriodic(h)) return { due: true, hitToday: hit, periodMet: false };
+  const all = hPeriodDays(k, h.period);
+  const need = (h.target || 1) - hPeriodDone(h, all.filter(d => d < k)), left = all.filter(d => d >= k).length;
+  return { due: need > 0 && need >= left, hitToday: hit, periodMet: need <= 0 };
+}
+function hCountsOn(h, k) { const s = hDayStatus(h, k); return s.due || s.hitToday; }
 // </period-core>
-const hPeriodic = h => h.period === 'week' || h.period === 'month';
 function hStreak(h) {
   let k = todayUTC();
   if (!hDoneOn(h, k)) k = addDays(k, -1);
@@ -3507,8 +3507,7 @@ function drawWeekWeb() {
       const last = days.filter(d => d <= t).pop() || days[0];
       const p = hPeriodProgress(h, last);
       const when = _weekOff === 0 ? ` this ${h.period}` : '';
-      const u = hPeriodDays_(h) || !h.unit ? '' : ' ' + h.unit;
-      return `<div class="wk-row"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(h.name.trim())}</span><span class="small ${p.done >= p.target ? '' : 'muted'}">${wkDays(p.done)} / ${p.target}${u}${when}</span></div>`;
+      return `<div class="wk-row"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(h.name.trim())}</span><span class="small ${p.done >= p.target ? '' : 'muted'}">${p.done} / ${p.target}${when}</span></div>`;
     }
     let n = 0, c = 0;
     const cells = days.map(d => {
@@ -3839,8 +3838,8 @@ function renderTodayTop() {
   const now = new Date();
   const days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const t = todayUTC();
-  // The day's ticks: weekly / monthly habits aren't due every day (like the Mac's ring).
-  const list = (habits || []).filter(h => isActive(h) && !h.quit && !hPeriodic(h));
+  // What the day needs (like the Mac's ring): weekly / monthly habits once due or done today.
+  const list = (habits || []).filter(h => isActive(h) && !h.quit && hCountsOn(h, t));
   const done = list.filter(h => hGoalHit(h, (h.entries || {})[t])).length;
   const sum = list.length && done === list.length ? 'Everything done. Enjoy it.'
     : `${done} of ${list.length} habits done`;
@@ -4015,11 +4014,14 @@ function renderHabits() {
   }
   const card = h => {
     const entry = (h.entries || {})[today];
-    const done  = isDone(h, entry);
+    // Weekly / monthly: the day as usual, plus the week; "needed today" once it can't be skipped,
+    // done once the week's target is met.
+    const st = hDayStatus(h, today), dayDone = isDone(h, entry);
+    const done  = dayDone || (hPeriodic(h) && st.periodMet);
     const kind  = habitKind(h);
 
     let statusText;
-    if (done) {
+    if (dayDone) {
       statusText = kind === 'check' ? 'done ✓' : `${entry.v}${h.unit ? ' '+h.unit : ''} ✓`;
     } else if (entry) {
       statusText = `${entry.v}${h.unit ? ' '+h.unit : ''} / ${h.goal ?? 1}${h.unit ? ' '+h.unit : ''}`;
@@ -4027,18 +4029,18 @@ function renderHabits() {
       statusText = kind === 'check' ? '' : `0 / ${h.goal ?? 1}${h.unit ? ' '+h.unit : ''}`;
     }
 
-    if (hPeriodic(h)) statusText = hPeriodDays_(h)
-      ? (statusText ? statusText + ' · ' : '') + hPeriodLabel(h, today)
-      : `${entry ? entry.v : 0}${h.unit ? ' ' + h.unit : ''} today · ` + hPeriodLabel(h, today);
+    const wp = hPeriodic(h) && hPeriodProgress(h, today);
+    const wk = !wp ? '' : st.due && !dayDone ? `${wp.done} / ${wp.target} · needed today` : hPeriodLabel(h, today);
+    if (hPeriodic(h)) statusText = (kind === 'check' || !statusText ? '' : statusText + ' · ') + wk;
 
     if (hUsesParts(h, today)) {
       const got = new Set((entry && entry.p) || []);
       const all = got.size === h.parts.length;
-      return `<div class="habit-card${all ? ' done' : ''}" role="article" aria-label="${esc(h.name)}">
+      return `<div class="habit-card${all || done ? ' done' : ''}" role="article" aria-label="${esc(h.name)}">
         <div class="habit-emoji">${h.emoji || '●'}</div>
         <div class="habit-body">
           <div class="habit-name">${esc(h.name)}</div>
-          <div class="habit-status">${got.size} of ${h.parts.length} done</div>
+          <div class="habit-status">${got.size} of ${h.parts.length} done${wk ? ' · ' + wk : ''}</div>
           <div class="part-chips">${h.parts.map(pt => `<button class="part-chip${got.has(pt) ? ' on' : ''}"
             onclick="tickPart(${esc(JSON.stringify(h.name))}, ${esc(JSON.stringify(pt))})">${got.has(pt) ? '✓ ' : ''}${esc(pt)}</button>`).join('')}</div>
         </div>
@@ -4094,11 +4096,7 @@ function renderHabits() {
       </div>
     </div>`;
   };
-  // Daily, weekly and monthly habits under their own titles (none while every habit is daily).
-  const groups = [['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']]
-    .map(([p, t]) => [t, active.filter(h => (h.period || 'day') === p)]).filter(([, hs]) => hs.length);
-  grid.innerHTML = groups.length <= 1 ? active.map(card).join('')
-    : groups.map(([t, hs]) => `<div class="hb-group">${t}</div>` + hs.map(card).join('')).join('');
+  grid.innerHTML = active.map(card).join('');
 }
 
 // ── render tasks ──────────────────────────────────────────────────────────────
@@ -5336,32 +5334,27 @@ function openHabitEdit(name) {
     ${h.quit ? '' : `<div class="chips" id="he-period" style="margin-bottom:12px">${[['day', 'Every day'], ['week', 'Weekly'], ['month', 'Monthly']].map(([v, l]) =>
       `<button type="button" data-v="${v}" class="chip${(h.period || 'day') === v ? ' on' : ''}" onclick="hePeriod('${v}')">${l}</button>`).join('')}</div>
     `}
+    <div id="he-times-wrap" style="display:${hPeriodic(h) && !h.quit ? '' : 'none'}">${_inp('he-times', h.period === 'month' ? 'Days a month' : 'Days a week',
+      hPeriodic(h) ? h.target : 3, 'number', 'inputmode="numeric"')}</div>
     <div style="display:flex;gap:8px" id="he-goal-row">
-      <div style="flex:1;min-width:0;display:${hPeriodic(h) && !h.quit ? 'none' : ''}" id="he-goal-wrap">${_inp('he-goal', h.quit ? 'Limit per day' : 'Goal', h.goal ?? '', 'number', 'inputmode="decimal"')}</div>
-      <div style="flex:1;min-width:0;display:${hPeriodic(h) && !h.quit ? '' : 'none'}" id="he-times-wrap">${_inp('he-times', 'Times a week',
-        hPeriodic(h) ? h.target : (habitKind(h) === 'check' || (h.parts || []).length ? 3 : Math.round((h.goal || 1) * 7)), 'number', 'inputmode="numeric"')}</div>
+      <div style="flex:1;min-width:0" id="he-goal-wrap">${_inp('he-goal', h.quit ? 'Limit per day' : hPeriodic(h) ? 'Goal on those days' : 'Goal', h.goal ?? '', 'number', 'inputmode="decimal"')}</div>
       <div style="flex:1;min-width:0" id="he-unit-wrap">${_inp('he-unit', 'Unit', h.unit || '')}</div>
     </div>
     ${_inp('he-parts', 'Parts', (h.parts || []).join(', '))}
     <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveHabitEdit(${esc(JSON.stringify(name))})">Save</button>
     <button class="btn" style="width:100%;color:var(--warn)" onclick="deleteHabitWeb(${esc(JSON.stringify(name))})">Delete habit</button>`);
-  if (!h.quit) {
-    for (const id of ['he-unit', 'he-goal', 'he-parts']) document.getElementById(id).addEventListener('input', () => hePeriod());
-    hePeriod();
-  }
+  if (!h.quit) { document.getElementById('he-parts').addEventListener('input', () => hePeriod()); hePeriod(); }
 }
-// Every day / Weekly / Monthly in the edit sheet: one number, the daily goal or the period's
-// days (tick habits) or total (habits with an amount: unit, or a goal above 1).
-function heAmount() { return !_val('he-parts') && (_val('he-unit') !== '' || (parseFloat(_val('he-goal')) || 1) > 1); }
+// Every day / Weekly / Monthly in the edit sheet: weekly / monthly add Days a week / month;
+// the day's goal and unit stay (hidden while the habit has parts).
 function hePeriod(v) {
   if (v) document.querySelectorAll('#he-period button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   const on = document.querySelector('#he-period button.on'); v = on ? on.dataset.v : 'day';
-  document.getElementById('he-goal-wrap').style.display = v === 'day' ? '' : 'none';
   const wrap = document.getElementById('he-times-wrap');
   wrap.style.display = v === 'day' ? 'none' : '';
-  document.getElementById('he-unit-wrap').style.display = _val('he-parts') ? 'none' : '';
-  const w = v === 'month' ? 'month' : 'week';
-  const lab = wrap.querySelector('label'); if (lab) lab.textContent = heAmount() ? 'Per ' + w : 'Times a ' + w;
+  const lab = wrap.querySelector('label'); if (lab) lab.textContent = v === 'month' ? 'Days a month' : 'Days a week';
+  document.getElementById('he-goal-row').style.display = _val('he-parts') ? 'none' : 'flex';
+  const gl = document.querySelector('#he-goal-wrap label'); if (gl) gl.textContent = v === 'day' ? 'Goal' : 'Goal on those days';
 }
 async function saveHabitEdit(name) {
   const newName = _val('he-name');
@@ -5369,13 +5362,10 @@ async function saveHabitEdit(name) {
   const parts = _val('he-parts').split(',').map(x => x.trim()).filter(Boolean);
   if (/^[0-9.,]+$/.test(_val('he-unit'))) { alert('The number goes in Goal; Unit is a word like min or pages.'); return; }
   const on = document.querySelector('#he-period button.on'), period = on ? on.dataset.v : null;
-  const target = parseInt(_val('he-times'), 10), amount = heAmount();
-  let goal = parts.length ? '' : _val('he-goal'), unit = parts.length ? '' : _val('he-unit');
-  if (period && period !== 'day') {
-    if (!(target >= 1)) { alert('Enter a number above 0.'); return; }
-    if (!amount && target > (period === 'week' ? 7 : 31)) { alert(period === 'week' ? 'Times a week is 1 to 7.' : 'Times a month is 1 to 31.'); return; }
-    // The total is the goal of an amount habit; a tick habit is ticked once a day.
-    if (!parts.length) { goal = amount ? target : 1; if (!amount) unit = ''; }
+  const target = parseInt(_val('he-times'), 10);
+  const goal = parts.length ? '' : _val('he-goal'), unit = parts.length ? '' : _val('he-unit');
+  if (period && period !== 'day' && !(target >= 1 && target <= (period === 'week' ? 7 : 31))) {
+    alert(period === 'week' ? 'Days a week is 1 to 7.' : 'Days a month is 1 to 31.'); return;
   }
   const r = await _post('/api/habit/edit', { name, newName, emoji: _val('he-emoji'), goal, unit, parts, today: todayUTC(),
     ...(period ? { period, target: period === 'day' ? 1 : target } : {}) });
@@ -6089,19 +6079,15 @@ function closeHabitModal() {
   document.body.classList.remove('modal-open');
 }
 function updateHabitTypeFields() {
-  // One number: the daily goal, or the period's days (tick) or total (count, minutes).
+  // Weekly / monthly: Days a week / month. Count, time, measure: the day's goal (and unit for counts).
   const type = document.getElementById('hb-type').value;
-  const period = document.getElementById('hb-period').value, w = period === 'month' ? 'month' : 'week';
-  const daily = period === 'day', count = type === 'count';
-  document.getElementById('hb-times-wrap').style.display = daily ? 'none' : '';
-  document.getElementById('hb-times-label').textContent =
-    type === 'check' ? 'Times a ' + w : type === 'time' ? 'Minutes a ' + w : 'Per ' + w;
-  document.getElementById('hb-goal-label').textContent = 'Goal';
-  // Goal row: the daily goal (not for ticks) and the unit (counts only).
-  const goalRow = document.getElementById('hb-goal-row');
-  goalRow.style.display = (daily && type !== 'check') || count ? '' : 'none';
-  goalRow.querySelector('.modal-field').style.display = daily ? '' : 'none';
-  document.getElementById('hb-unit-wrap').style.display = count ? '' : 'none';
+  const period = document.getElementById('hb-period').value;
+  document.getElementById('hb-times-wrap').style.display = period === 'day' ? 'none' : '';
+  document.getElementById('hb-times-label').textContent = period === 'month' ? 'Days a month' : 'Days a week';
+  document.getElementById('hb-goal-row').style.display = type === 'check' ? 'none' : '';
+  document.getElementById('hb-goal-row').querySelector('.modal-field').style.display = '';
+  document.getElementById('hb-goal-label').textContent = type === 'time' ? 'Minutes a day' : 'Goal a day';
+  document.getElementById('hb-unit-wrap').style.display = type === 'count' ? '' : 'none';
 }
 async function submitAddHabit() {
   const name  = document.getElementById('hb-name').value.trim();
@@ -6120,10 +6106,8 @@ async function submitAddHabit() {
   try {
     const r = await fetch('/api/habit/add', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(((t) => ({ name, emoji, unit, period, target: t,
-        // A weekly / monthly amount habit keeps its goal equal to the total.
-        goal: period !== 'day' && type !== 'check' ? t : goal }))(
-        period === 'day' ? 1 : Math.max(1, Math.min(type === 'check' ? (period === 'week' ? 7 : 31) : 1e6, parseInt(document.getElementById('hb-times').value, 10) || 1)))),
+      body: JSON.stringify({ name, emoji, goal, unit, period,
+        target: period === 'day' ? 1 : Math.max(1, Math.min(period === 'week' ? 7 : 31, parseInt(document.getElementById('hb-times').value, 10) || 1)) }),
     });
     const data = await r.json();
     if (!data.ok) throw new Error(data.error || 'failed');

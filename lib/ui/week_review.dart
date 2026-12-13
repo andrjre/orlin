@@ -250,8 +250,7 @@ class _WeekReviewState extends State<WeekReview> {
                             SizedBox(
                               width: 30.0 * 7 + 54,
                               child: Text(
-                                  '${_days(p.done)} / ${p.target}'
-                                  '${periodCountsDays(h) || h.unit.isEmpty ? '' : ' ${h.unit}'}${when.isEmpty ? '' : ' $when'}',
+                                  '${p.done} / ${p.target}${when.isEmpty ? '' : ' $when'}',
                                   textAlign: TextAlign.right,
                                   style: TextStyle(
                                       fontSize: 12, color: p.done >= p.target ? Palette.accent : Palette.muted)),

@@ -207,40 +207,52 @@ List<String> windowDays(({DateTime start, DateTime end}) w) {
   ];
 }
 
-/// A weekly / monthly habit counts days (tick habits, habits with parts, quit
-/// habits: Workout 3 times a week) or adds up an amount over the period (Post
-/// 7 items a week, Study 600 min a week).
-bool periodCountsDays(Habit h) => h.quit || h.parts.isNotEmpty || h.kind == HabitKind.check;
-
-/// Progress over [days] towards [h]'s target, capped at the target. Counting
-/// days, a day counts once (its daily tick / all parts done) however often it
-/// is listed or however much was logged. Otherwise the days' values add up.
-double periodDone(Habit h, Iterable<String> days) {
-  var n = 0.0;
+/// Days in the week / month (up to [days]) on which [h]'s daily goal was met
+/// (every part done; quit habits kept under their limit), capped at the target.
+/// A day counts once however often it is listed.
+int periodDone(Habit h, Iterable<String> days) {
+  var n = 0;
   for (final k in days.toSet()) {
-    final e = h.entries[k];
-    if (periodCountsDays(h)) {
-      if (goalHit(h.asOf(k), e)) n++;
-    } else {
-      n += e?.value ?? 0;
-    }
+    if (goalHit(h.asOf(k), h.entries[k])) n++;
   }
-  return n < h.target ? n : h.target.toDouble();
+  return n < h.target ? n : h.target;
 }
 
 /// Progress in the week / month containing [date], counting days up to and
 /// including [date] (nothing after it is known yet).
-({double done, int target}) periodProgress(Habit h, DateTime date) {
+({int done, int target}) periodProgress(Habit h, DateTime date) {
   final upTo = ymd(date);
   final days = windowDays(periodWindow(date, h.period)).where((k) => k.compareTo(upTo) <= 0);
   return (done: periodDone(h, days), target: h.target);
 }
 
-String _num(double v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
-
-/// "2 / 3 this week", "45 / 600 min this week", "4 / 8 this month".
+/// "2 / 3 this week", "4 / 8 this month".
 String periodLabel(Habit h, DateTime date) {
   final p = periodProgress(h, date);
-  final u = periodCountsDays(h) || h.unit.isEmpty ? '' : ' ${h.unit}';
-  return '${_num(p.done)} / ${p.target}$u this ${h.period == HabitPeriod.month ? 'month' : 'week'}';
+  return '${p.done} / ${p.target} this ${h.period == HabitPeriod.month ? 'month' : 'week'}';
+}
+
+/// Where a habit stands on [date] (a UTC-midnight day, like entry keys):
+/// [due] it belongs to the day's list (daily habits always; weekly / monthly
+/// ones once they can't be skipped: days left, today included, = days still
+/// needed), [hitToday] the day's goal met, [periodMet] the week's / month's
+/// target met on earlier days already.
+({bool due, bool hitToday, bool periodMet}) dayStatus(Habit h, DateTime date) {
+  final k = ymd(date);
+  final hit = goalHit(h.asOf(k), h.entries[k]);
+  if (h.period == HabitPeriod.day) return (due: true, hitToday: hit, periodMet: false);
+  final w = periodWindow(DateTime(date.year, date.month, date.day), h.period);
+  final before = windowDays(w).where((d) => d.compareTo(k) < 0);
+  final done = periodDone(h, before);
+  final left = windowDays(w).where((d) => d.compareTo(k) >= 0).length; // today and later
+  final need = h.target - done;
+  return (due: need > 0 && need >= left, hitToday: hit, periodMet: need <= 0);
+}
+
+/// Counts in the day's tally (ring, "left to tick", week strip): every daily
+/// habit, a weekly / monthly one when it's due or was done that day, so the day
+/// can always be finished and doing one early only adds.
+bool countsOn(Habit h, DateTime date) {
+  final s = dayStatus(h, date);
+  return s.due || s.hitToday;
 }

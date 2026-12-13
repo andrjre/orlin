@@ -551,8 +551,7 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   goal was met (`goalHit`), capped at target. `periodWindow(date, period)` (core/habit_stats.dart) gives local-midnight
   start / exclusive end built with DateTime(y, m, d ± n), weeks Monday-Sunday; `windowDays`, `periodDone`,
   `periodProgress`, `periodLabel` ("2/3 this week"). `DataStore.loadHabits` writes day / 1 into habits without a
-  period, once copying the file to data/habits.before-periods.json. Edit / New habit: `HabitPeriodSwitch` + `HabitTimesField` under the name; "Goal" daily, "Each time" weekly only for habits with an amount (not for
-  quit habits). Habit cards show the label instead of the streak; the week review shows it instead of the dot row and
+  period, once copying the file to data/habits.before-periods.json. Edit / New habit: `HabitPeriodSwitch` under the name (see the final rule below). Habit cards show the label instead of the streak; the week review shows it instead of the dot row and
   its habit % adds weekly habits as min(days done, target) / target (monthly ones are left out of the week %); the
   Today "Last 7 days" card lists them on top. New habit sits in the HABITS header next to Manage. Tests: test/habit_periods_test.dart (DST weeks, month and year ends,
   duplicates, migration), habit_periods_ui_test.dart. Phone (13 Dec): `// <period-core>` block in index.html
@@ -571,16 +570,16 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   tile or the chevron opens it; the circle still ticks every part. Open tiles: `_openParts` (by name, until quit).
   Habit rows line up at the top (no stretching), so an open checklist doesn't stretch the habit beside it.
   test/habit_parts_ui_test.dart renders TodayPage on scratch data. Phone still shows part chips.
-- Weekly habits, second pass (13 Dec, Andre: "Daily goal" next to Week was confusing; "Enter a goal above 0." on a
-  hidden field). Rule now: tick habits / parts / quit count DAYS (`periodCountsDays`); habits with an amount add up the
-  period's TOTAL (Post an item 7 a week, Study 600 min a week) and keep goal == target so they stay count habits.
-  Dialogs show one number: Goal (daily) or Times a week / Per week / Minutes a week, plus Unit; hidden boxes are never
-  validated. Today tiles: subtitle and bar follow the week ("45/600 min this week"); an amount habit's circle shows
-  the week met and is logged with +/-. The daily ring, "N left to tick", the week strip (`dayScore`, `todayProgress`)
-  and the phone's "N of M habits done" leave weekly / monthly habits out. Week review %: each habit has one slot per
-  day so far; a weekly habit fills its slots by the share of its target (so 600 min doesn't outweigh the rest).
-  Parts checklist: the habit rows no longer use IntrinsicHeight (it re-measured every tile per frame: the jerky
-  opening); AnimatedSize easeOutCubic 240 ms plus a fade. Phone and Pi match (period-core, `_habit_period` 1..1e6).
+- Weekly habits, final rule (13 Dec; Andre tried weekly totals and Daily / Weekly titles and didn't like them: "i like
+  the feeling of doing everything for the day"). One rule: a weekly / monthly habit keeps its normal daily goal and
+  `target` is DAYS a week / month (1-7 / 1-31) on which that goal is met (`periodDone`). No weekly totals, no group
+  titles: one Today list. `dayStatus(h, date)` -> due (daily always; periodic once days left incl. today = days still
+  needed), hitToday, periodMet; `countsOn` = due || hitToday decides the ring, "N left to tick", Focus, `dayScore`,
+  `todayProgress` and the phone's "N of M habits done", so the day can always be finished and doing one early only
+  adds. Tiles: the day as usual; weekly line "1 / 3 this week", or "0 / 5 · needed today" (accent colour) when due,
+  on its own line when there is a day's count; week met = shown done. Dialogs: Every day / Weekly / Monthly, then
+  Days a week, then "Goal on those days" + Unit (New habit: Days a week + Goal a day / Minutes a day). Phone mirrors it
+  (`hDayStatus`, `hCountsOn` in period-core; the test compares both). Parts checklist rows: no IntrinsicHeight (it made
+  opening jerky); AnimatedSize easeOutCubic 240 ms plus a fade.
 - Fractions are spaced everywhere: "0 / 10", "1 / 3 this week" (Andre, 13 Dec: unspaced "0/10" looked out of place).
-  Only the Today ring's big number stays "1/5". Today habits sit under DAILY / WEEKLY / MONTHLY titles (Mac and
-  phone), shown only when more than one kind exists.
+  Only the Today ring's big number stays "1/5".

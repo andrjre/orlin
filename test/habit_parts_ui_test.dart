@@ -44,7 +44,7 @@ void main() {
           'entries': {today: {'v': 4}}},
         {'name': 'Workout', 'quit': false, 'unit': '', 'goal': 1, 'emoji': '💪', 'period': 'week', 'target': 3,
           'entries': {today: {'v': 1}}},
-        {'name': 'Study', 'quit': false, 'unit': 'min', 'goal': 600, 'emoji': '💻', 'period': 'week', 'target': 600,
+        {'name': 'Study', 'quit': false, 'unit': 'min', 'goal': 60, 'emoji': '💻', 'period': 'week', 'target': 4,
           'entries': {today: {'v': 45}}},
         {'name': 'Post an item', 'quit': false, 'unit': '', 'goal': 2, 'emoji': '🧢', 'period': 'day', 'target': 1,
           'entries': {}},
@@ -93,14 +93,14 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is WordText && w.data == '2 of 3'), findsOneWidget);
     await shot('3_ticked');
 
-    // Daily and weekly habits under their own titles.
-    expect(find.text('DAILY'), findsOneWidget);
-    expect(find.text('WEEKLY'), findsOneWidget);
-    // Weekly tiles: days for a tick habit, the week's total for an amount habit.
-    expect(find.byWidgetPredicate((w) => w is WordText && w.data == '1 / 3 this week'), findsOneWidget);
-    expect(find.byWidgetPredicate((w) => w is WordText && w.data == '45 / 600 min this week'), findsOneWidget);
+    // One list, no group titles; weekly tiles show the day and the week.
+    expect(find.text('WEEKLY'), findsNothing);
+    Finder word(String part) => find.byWidgetPredicate((w) => w is WordText && w.data.contains(part));
+    expect(word('1 / 3 this week'), findsOneWidget); // Workout, done today
+    expect(word('45 / 60 min'), findsOneWidget); // Study: today's minutes, the week below
+    expect(word('0 / 4'), findsOneWidget); // Study: today's minutes, then the week
 
-    // Post an item (2 a day) made weekly, 7 a week: no hidden-goal error, the week's total is the goal.
+    // Post an item (2 a day) made weekly, 5 days a week: the daily goal stays.
     await t.runAsync(() async {
       showEditHabitDialog(t.element(find.byType(TodayPage)), s, s.habits['Post an item']!);
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -110,7 +110,7 @@ void main() {
     await t.tap(find.text('Weekly'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
-    await t.enterText(find.widgetWithText(TextField, 'Per week'), '7');
+    await t.enterText(find.widgetWithText(TextField, 'Days a week'), '5');
     await t.pump();
     await shot('4_post_weekly');
     await t.runAsync(() async {
@@ -121,9 +121,8 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     expect(find.text('Enter a goal above 0.'), findsNothing);
     final post = s.habits['Post an item']!;
-    expect((post.period, post.target, post.goal), (HabitPeriod.week, 7, 7.0));
-    // It moved under WEEKLY: below that title.
-    expect(t.getTopLeft(find.byWidgetPredicate((w) => w is WordText && w.data == 'Post an item')).dy, greaterThan(t.getTopLeft(find.text('WEEKLY')).dy));
+    expect((post.period, post.target, post.goal), (HabitPeriod.week, 5, 2.0));
+    expect(word('0 / 5'), findsOneWidget);
     await shot('5_today_weekly');
     await t.pumpWidget(const SizedBox()); // stop the page's timers
   });

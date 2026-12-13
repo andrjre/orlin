@@ -1286,11 +1286,11 @@ class AppState extends ChangeNotifier {
       name: n,
       emoji: emoji.trim(),
       unit: kind == HabitKind.time ? 'min' : '',
-      // A weekly / monthly amount habit keeps its goal equal to the total (so it stays a count habit).
-      goal: kind == HabitKind.check ? 1 : (period == HabitPeriod.day ? goal : target.toDouble()),
+      goal: kind == HabitKind.check ? 1 : goal,
       color: color,
       period: period,
-      target: period == HabitPeriod.day ? 1 : target.clamp(1, 1000000),
+      // Days a week / month on which the daily goal is met.
+      target: period == HabitPeriod.day ? 1 : target.clamp(1, period == HabitPeriod.week ? 7 : 31),
     );
     settings.pinned.add(n);
     settings.archived.remove(n);
@@ -1312,7 +1312,7 @@ class AppState extends ChangeNotifier {
     h.emoji = emoji.trim();
     if (period != null) {
       h.period = period;
-      h.target = period == HabitPeriod.day ? 1 : (target ?? h.target).clamp(1, 1000000);
+      h.target = period == HabitPeriod.day ? 1 : (target ?? h.target).clamp(1, period == HabitPeriod.week ? 7 : 31);
     }
     if (parts != null) {
       // Parts set the goal: one per part, no unit. Removing them makes it a tick habit again.
@@ -1720,8 +1720,9 @@ class AppState extends ChangeNotifier {
 
   /// Today's habits + tasks done, out of total.
   (int, int) get todayProgress {
-    // Weekly / monthly habits aren't due every day.
-    final hs = todayHabits.where((h) => h.period == HabitPeriod.day).toList();
+    // Weekly / monthly habits count once due or done that day (`countsOn`).
+    final today = dayOnly(DateTime.now());
+    final hs = todayHabits.where((h) => countsOn(h, today)).toList();
     final ts = todayTasks;
     final done = hs.where((h) => isDone(h, entryToday(h))).length +
         ts.where((t) => t.done).length;
@@ -1730,7 +1731,7 @@ class AppState extends ChangeNotifier {
 
   /// Share of Today habits done on [day] (for the week strip).
   double dayScore(DateTime day) {
-    final hs = todayHabits.where((h) => h.period == HabitPeriod.day).toList();
+    final hs = todayHabits.where((h) => countsOn(h, day)).toList();
     if (hs.isEmpty) return 0;
     return hs.where((h) => doneOn(h, day)).length / hs.length;
   }

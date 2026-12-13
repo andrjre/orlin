@@ -94,8 +94,8 @@ void main() {
   group('period completion', () {
     test('distinct days with a tick, capped at the target', () {
       final h = weekly(3, {'2026-12-07': 1, '2026-12-08': 1, '2026-12-09': 1, '2026-12-10': 1});
-      expect(periodProgress(h, DateTime(2026, 12, 13)), (done: 3.0, target: 3));
-      expect(periodProgress(h, DateTime(2026, 12, 8)), (done: 2.0, target: 3)); // only days up to the date
+      expect(periodProgress(h, DateTime(2026, 12, 13)), (done: 3, target: 3));
+      expect(periodProgress(h, DateTime(2026, 12, 8)), (done: 2, target: 3)); // only days up to the date
     });
 
     test('a day counts once, however much is logged or however often it is listed', () {
@@ -104,15 +104,10 @@ void main() {
       expect(periodProgress(h, DateTime(2026, 12, 13)).done, 1);
     });
 
-    test('a habit with an amount adds up the week, capped at the total', () {
-      final posts = weekly(7, {'2026-12-07': 2, '2026-12-08': 3, '2026-12-09': 0}, goal: 7); // Post an item, 7 a week
-      expect(periodProgress(posts, DateTime(2026, 12, 13)).done, 5);
-      expect(periodLabel(posts, DateTime(2026, 12, 13)), '5 / 7 this week');
-      posts.entries['2026-12-10'] = const HabitEntry(4);
-      expect(periodProgress(posts, DateTime(2026, 12, 13)).done, 7);
-      final study = Habit(name: 'Study', unit: 'min', goal: 600, period: HabitPeriod.week, target: 600,
-          entries: SplayTreeMapOf({'2026-12-07': 90, '2026-12-08': 45}));
-      expect(periodLabel(study, DateTime(2026, 12, 13)), '135 / 600 min this week');
+    test('a habit with an amount counts days its daily goal was met', () {
+      final posts = weekly(5, {'2026-12-07': 2, '2026-12-08': 3, '2026-12-09': 1}, goal: 2); // 2 a day, 5 days a week
+      expect(periodProgress(posts, DateTime(2026, 12, 13)).done, 2);
+      expect(periodLabel(posts, DateTime(2026, 12, 13)), '2 / 5 this week');
     });
 
     test('a habit with parts counts days with every part done', () {
@@ -126,7 +121,7 @@ void main() {
       expect(periodProgress(h, DateTime(2026, 12, 6)).done, 2); // week 30 Nov – 6 Dec: not 29 Nov or 7 Dec
       final m = Habit(name: 'Clean', period: HabitPeriod.month, target: 8,
           entries: SplayTreeMapOf({'2026-11-30': 1, '2026-12-01': 1, '2026-12-31': 1, '2027-01-01': 1}));
-      expect(periodProgress(m, DateTime(2026, 12, 31)), (done: 2.0, target: 8));
+      expect(periodProgress(m, DateTime(2026, 12, 31)), (done: 2, target: 8));
       expect(periodLabel(m, DateTime(2026, 12, 31)), '2 / 8 this month');
     });
 
@@ -148,9 +143,9 @@ void main() {
     addTearDown(() => tmp.deleteSync(recursive: true));
     final habits = [
       weekly(3, {'2026-11-29': 1, '2026-11-30': 1, '2026-12-02': 4, '2026-12-03': 1, '2026-12-06': 1, '2026-12-07': 1}),
-      weekly(2, {'2026-10-19': 2, '2026-10-21': 1, '2026-10-25': 2}, goal: 2), // DST week, an amount habit
-      Habit(name: 'Study', unit: 'min', goal: 600, period: HabitPeriod.week, target: 600,
-          entries: SplayTreeMapOf({'2026-11-30': 300, '2026-12-01': 250, '2026-12-06': 90, '2026-12-07': 45})),
+      weekly(2, {'2026-10-19': 2, '2026-10-21': 1, '2026-10-25': 2}, goal: 2), // DST week, a day under its goal
+      Habit(name: 'Study', unit: 'min', goal: 60, period: HabitPeriod.week, target: 4,
+          entries: SplayTreeMapOf({'2026-11-30': 90, '2026-12-01': 50, '2026-12-06': 60, '2026-12-07': 45})),
       Habit(name: 'Dental', goal: 3, parts: ['a', 'b', 'c'], period: HabitPeriod.week, target: 5,
           entries: SplayTreeMapOf({'2026-11-30': 3, '2026-12-01': 2, '2026-12-02': 3})),
       Habit(name: 'Clean', period: HabitPeriod.month, target: 8,
@@ -168,10 +163,50 @@ void main() {
     for (final h in habits) {
       for (final d in dates) {
         final mac = periodProgress(h, parseYmd(d));
-        expect([(js[i]['done'] as num).toDouble(), js[i]['target']], [mac.done, mac.target], reason: '${h.name} $d');
+        expect([js[i]['done'], js[i]['target']], [mac.done, mac.target], reason: '${h.name} $d');
         i++;
       }
     }
+    // ...and agrees on which days a weekly habit is needed.
+    final r2 = await Process.run(node, ['tool/web_core.mjs', 'period-core', 'hDayStatus', f.path]);
+    expect(r2.exitCode, 0, reason: r2.stderr as String);
+    final js2 = jsonDecode(r2.stdout as String) as List;
+    i = 0;
+    for (final h in habits) {
+      for (final d in dates) {
+        final mac = dayStatus(h, parseYmd(d));
+        expect([js2[i]['due'], js2[i]['hitToday'], js2[i]['periodMet']], [mac.due, mac.hitToday, mac.periodMet],
+            reason: 'status ${h.name} $d');
+        i++;
+      }
+    }
+  });
+
+  group('dayStatus: a weekly habit is needed once it can\'t be skipped', () {
+    // Workout 3 days a week; the week of Mon 7 Dec 2026.
+    DateTime d(int day) => DateTime.utc(2026, 12, day);
+    test('early in the week it is optional; done early, it counts for that day', () {
+      final h = weekly(3, {});
+      expect(dayStatus(h, d(7)), (due: false, hitToday: false, periodMet: false));
+      expect(countsOn(h, d(7)), isFalse);
+      h.entries['2026-12-07'] = const HabitEntry(1);
+      expect(countsOn(h, d(7)), isTrue);
+    });
+    test('needed once the days left equal the days still needed', () {
+      final h = weekly(3, {'2026-12-07': 1});
+      expect(dayStatus(h, d(10)).due, isFalse); // Thu: 2 needed, 4 days left
+      expect(dayStatus(h, d(12)).due, isTrue); // Sat: 2 needed, 2 days left
+      expect(dayStatus(h, d(13)).due, isTrue); // Sun: still 2 needed, 1 day left
+    });
+    test('met on earlier days: not needed, shown as met', () {
+      final h = weekly(3, {'2026-12-07': 1, '2026-12-08': 1, '2026-12-09': 1});
+      expect(dayStatus(h, d(10)), (due: false, hitToday: false, periodMet: true));
+      expect(countsOn(h, d(13)), isFalse);
+    });
+    test('7 days a week is needed every day; daily habits always count', () {
+      expect(dayStatus(weekly(7, {}), d(7)).due, isTrue);
+      expect(countsOn(Habit(name: 'Read'), d(7)), isTrue);
+    });
   });
 
   group('habits.json', () {

@@ -135,9 +135,9 @@ class _TodayPageState extends State<TodayPage> {
           state: widget.state, onBack: () => setState(() => _week = false));
     final s = widget.state;
     final habits = s.todayHabits;
-    // The ring is the day's ticks: weekly / monthly habits aren't due every day
-    // (their tiles show how the week is going).
-    final daily = habits.where((h) => h.period == HabitPeriod.day).toList();
+    // The ring is what the day needs: weekly / monthly habits count once they
+    // can't be skipped or were done that day, so the day can always be finished.
+    final daily = habits.where((h) => countsOn(h, parseYmd(_viewKey))).toList();
     final done = daily
         .where((h) => goalHit(h.asOf(_viewKey), s.entryOn(h, _viewKey)))
         .length;
@@ -364,26 +364,7 @@ class _TodayPageState extends State<TodayPage> {
                           ),
                         ),
                     ]);
-                    // Daily, weekly and monthly habits under their own titles
-                    // (no title while every habit is daily).
-                    final groups = [
-                      for (final (p, title) in const [
-                        (HabitPeriod.day, 'Daily'),
-                        (HabitPeriod.week, 'Weekly'),
-                        (HabitPeriod.month, 'Monthly'),
-                      ])
-                        (title, habits.where((h) => h.period == p).toList()),
-                    ].where((g) => g.$2.isNotEmpty).toList();
-                    if (groups.length <= 1) return grid(habits);
-                    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      for (final (i, g) in groups.indexed) ...[
-                        Padding(
-                          padding: EdgeInsets.only(top: i == 0 ? 0 : 12, bottom: 8),
-                          child: Text(g.$1.toUpperCase(), style: Txt.label),
-                        ),
-                        grid(g.$2),
-                      ],
-                    ]);
+                    return grid(habits);
                   }),
                 if (habits.isEmpty)
                   const Padding(
@@ -943,12 +924,19 @@ class _HabitTile extends StatelessWidget {
     final v = h.asOf(dateKey);
     final color = habitTone(h);
     final e = state.entryOn(h, dateKey);
+    // Weekly / monthly: the day works like a daily habit; the subtitle adds the
+    // week so far, "needed today" once it can't be skipped, and the week's
+    // target met earlier shows as done.
+    final periodic = h.period != HabitPeriod.day;
+    final day = parseYmd(dateKey);
+    final st = dayStatus(h, day);
+    final weekDone = periodic && st.periodMet;
     // Ticked only when the goal is met; part-way just moves the bar.
-    final done = goalHit(v, e);
+    final done = goalHit(v, e) || weekDone;
     final value = e?.value ?? 0;
     // Colour strength: full when the goal is met, lighter for partial progress.
-    final full = completion(v, e) >= 1;
-    final tone = completionStrength(completion(v, e));
+    final full = completion(v, e) >= 1 || weekDone;
+    final tone = weekDone ? 1.0 : completionStrength(completion(v, e));
     final streak = currentStreak(h, state.today);
     final withParts = state.usesParts(h, dateKey);
     final doneParts = {...?e?.parts};
@@ -960,23 +948,27 @@ class _HabitTile extends StatelessWidget {
     final unit = v.kind == HabitKind.time
         ? ' min'
         : (v.unit.isEmpty ? '' : ' ${v.unit}');
-    // Weekly / monthly: the subtitle and bar follow the week (or month) so far.
-    final periodic = h.period != HabitPeriod.day;
-    final week = periodic ? periodProgress(h, parseYmd(dateKey)) : null;
-    // An amount habit (Study 600 min a week) is logged with +/-; its circle shows the week met.
-    final weekTotal = periodic && !periodCountsDays(h);
-    final weekMet = week != null && week.done >= week.target;
+    // Tick and parts habits: the bar is the week; amount habits keep the day's bar.
+    final week = periodic && !hasGoal ? periodProgress(h, day) : null;
+    final needed = periodic && st.due && !st.hitToday;
+    final weekText = !periodic
+        ? ''
+        : needed
+            // Short enough for a tile with - / + buttons.
+            ? (() { final p = periodProgress(h, day); return '${p.done} / ${p.target} · needed today'; })()
+            : periodLabel(h, day);
 
-    final subtitle = switch (v.kind) {
-      _ when periodic && withParts =>
-        '${doneParts.length} of ${h.parts.length}  ·  ${periodLabel(h, parseYmd(dateKey))}',
-      _ when periodic => periodLabel(h, parseYmd(dateKey)),
+    final dayText = switch (v.kind) {
       _ when withParts => '${doneParts.length} of ${h.parts.length}',
       HabitKind.measure =>
         value > 0 ? '${fmtNum(value)}$unit logged' : 'Tap to log',
       _ when hasGoal => '${fmtNum(value)} / ${fmtNum(v.goal ?? 1)}$unit',
+      _ when periodic => '',
       _ => streak > 0 ? '$streak day streak' : 'Start a streak today',
     };
+    // The day first; the week goes on a line of its own when there is a day's count too.
+    final subtitle = dayText.isEmpty ? weekText : dayText;
+    final weekLine = dayText.isEmpty ? '' : weekText;
 
     final open = withParts && !editing && _openParts.value.contains(h.name);
 
@@ -1040,8 +1032,13 @@ class _HabitTile extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            fontSize: 11, color: done ? color : Palette.muted)),
-                    if (periodic || (g != null && g > 0 && !withParts)) ...[
+                            fontSize: 11, color: done || (needed && weekLine.isEmpty) ? color : Palette.muted)),
+                    if (weekLine.isNotEmpty)
+                      WordText(weekLine,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: done || needed ? color : Palette.muted)),
+                    if (week != null || (g != null && g > 0 && !withParts)) ...[
                       const SizedBox(height: 5),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(3),
@@ -1059,7 +1056,7 @@ class _HabitTile extends StatelessWidget {
                                   ? (week.done / week.target).clamp(0.0, 1.0)
                                   : progress,
                               child: Container(
-                                  color: (week != null ? weekMet : done)
+                                  color: done
                                       ? color
                                       : color.withValues(alpha: 0.7)),
                             ),
@@ -1112,10 +1109,10 @@ class _HabitTile extends StatelessWidget {
                 ),
               ] else
                 CheckOrb(
-                    done: weekTotal ? weekMet : done,
+                    done: done,
                     color: color,
                     size: 28,
-                    onTap: weekTotal ? null : () => _primary(context)),
+                    onTap: () => _primary(context)),
             ],
           ),
           AnimatedSize(
@@ -2801,16 +2798,7 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
   HabitKind kind = HabitKind.check;
   HabitPeriod period = HabitPeriod.day;
 
-  String get _numberLabel {
-    final w = period == HabitPeriod.week ? 'week' : 'month';
-    return switch ((period == HabitPeriod.day, kind)) {
-      (true, HabitKind.time) => 'Goal (minutes)',
-      (true, _) => 'Goal',
-      (false, HabitKind.check) => 'Times a $w',
-      (false, HabitKind.time) => 'Minutes a $w',
-      (false, _) => 'Per $w',
-    };
-  }
+  String get _goalLabel => kind == HabitKind.time ? 'Minutes a day' : 'Goal a day';
 
   @override
   void dispose() {
@@ -2883,19 +2871,35 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
               selected: {kind},
               onSelectionChanged: (v) => setState(() => kind = v.first),
             )),
-            // One number: the daily goal, or the week's / month's days (tick) or total (count, minutes).
+            // Weekly / monthly: how many days. Count and minutes habits: the day's goal.
             if (period != HabitPeriod.day || kind != HabitKind.check) ...[
               const SizedBox(height: 12),
-              TextField(
-                key: ValueKey(period == HabitPeriod.day ? 'goal' : 'target'),
-                cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
-                controller: period == HabitPeriod.day ? goal : target,
-                keyboardType: TextInputType.number,
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(period == HabitPeriod.day ? r'[0-9.]' : r'[0-9]'))
-                ],
-                decoration: InputDecoration(labelText: _numberLabel),
-              ),
+              Row(children: [
+                if (period != HabitPeriod.day)
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('target'),
+                      cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+                      controller: target,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: InputDecoration(
+                          labelText: period == HabitPeriod.week ? 'Days a week' : 'Days a month'),
+                    ),
+                  ),
+                if (period != HabitPeriod.day && kind != HabitKind.check) const SizedBox(width: 12),
+                if (kind != HabitKind.check)
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('goal'),
+                      cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+                      controller: goal,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                      decoration: InputDecoration(labelText: _goalLabel),
+                    ),
+                  ),
+              ]),
             ],
             const SizedBox(height: 18),
           ],
@@ -2916,8 +2920,7 @@ class _NewHabitDialogState extends State<NewHabitDialog> {
                     goal: double.tryParse(goal.text) ?? 1,
                     color: Palette.accent.toARGB32(),
                     period: period,
-                    target: (int.tryParse(target.text) ?? 1).clamp(
-                        1, kind != HabitKind.check ? 1000000 : period == HabitPeriod.week ? 7 : 31),
+                    target: (int.tryParse(target.text) ?? 1).clamp(1, period == HabitPeriod.week ? 7 : 31),
                   );
                   if (context.mounted) Navigator.pop(context);
                 },
@@ -3564,7 +3567,7 @@ class _FocusPanel extends StatelessWidget {
 
     // Habits: unticked streak-critical habits → ORANGE (10pm+) or YELLOW (8pm+)
     final unticked =
-        s.todayHabits.where((h) => h.period == HabitPeriod.day && !goalHit(h, s.entryOn(h, todayKey))).length;
+        s.todayHabits.where((h) => countsOn(h, parseYmd(todayKey)) && !goalHit(h, s.entryOn(h, todayKey))).length;
     if (unticked > 0 && now.hour >= 20) {
       items.add(_FocusData(
         icon: Icons.grid_view_rounded,

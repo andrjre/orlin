@@ -83,8 +83,8 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Weekly'));
     await t.pumpAndSettle();
-    expect(find.widgetWithText(TextField, 'Goal'), findsNothing); // a tick habit has no per-day amount when weekly
-    await t.enterText(find.widgetWithText(TextField, 'Times a week'), '3');
+    expect(find.widgetWithText(TextField, 'Goal on those days'), findsOneWidget); // 1 = a tick
+    await t.enterText(find.widgetWithText(TextField, 'Days a week'), '3');
     await t.pump();
     await shot('1_edit');
     await t.runAsync(() async {
@@ -106,7 +106,7 @@ void main() {
     expect(find.text('1 / 3 this week'), findsOneWidget); // week review row, no dots
     await shot('3_review');
 
-    // A minutes habit made weekly has one number: the week's total.
+    // A minutes habit made weekly keeps its daily goal and adds days a week.
     await t.runAsync(() async {
       s.habits['Study'] = Habit(name: 'Study', unit: 'min', goal: 60);
       showEditHabitDialog(t.element(find.byType(WeekReview)), s, s.habits['Study']!);
@@ -116,10 +116,8 @@ void main() {
     expect(find.widgetWithText(TextField, 'Goal'), findsOneWidget);
     await t.tap(find.text('Weekly'));
     await t.pumpAndSettle();
-    expect(find.widgetWithText(TextField, 'Goal'), findsNothing);
-    expect(find.widgetWithText(TextField, 'Per week'), findsOneWidget);
-    expect(find.text('Enter a goal above 0.'), findsNothing);
-    await t.enterText(find.widgetWithText(TextField, 'Per week'), '600');
+    expect(find.widgetWithText(TextField, 'Goal on those days'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'Days a week'), '4');
     await t.pump();
     await shot('4_edit_minutes');
     await t.runAsync(() async {
@@ -127,15 +125,17 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 200));
     });
     await t.pumpAndSettle();
+    expect(find.text('Enter a goal above 0.'), findsNothing);
     final st = s.habits['Study']!;
-    expect((st.period, st.target, st.goal, st.unit), (HabitPeriod.week, 600, 600.0, 'min'));
+    expect((st.period, st.target, st.goal, st.unit), (HabitPeriod.week, 4, 60.0, 'min'));
 
     showDialog<void>(context: t.element(find.byType(WeekReview)), builder: (_) => NewHabitDialog(state: s));
     await t.pumpAndSettle();
     await t.tap(find.text('Weekly'));
     await t.tap(find.text('Minutes'));
     await t.pumpAndSettle();
-    expect(find.widgetWithText(TextField, 'Minutes a week'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Days a week'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Minutes a day'), findsOneWidget);
     await shot('5_new');
   });
 }

@@ -191,15 +191,8 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
   final parts = [for (final p in h.parts) TextEditingController(text: p)];
   bool hasParts() => parts.any((c) => c.text.trim().isNotEmpty);
   var period = h.period;
-  // A habit with an amount (minutes, posts) has a weekly / monthly total;
-  // a tick habit (or one with parts) a number of days.
-  bool hasAmount() =>
-      !hasParts() && (unitCtrl.text.trim().isNotEmpty || (double.tryParse(goal.text.trim()) ?? 1) > 1);
-  final target = TextEditingController(
-      text: h.period != HabitPeriod.day ? '${h.target}' : hasAmount() ? fmtNum((h.goal ?? 1) * 7) : '3');
-  String targetLabel() => hasAmount()
-      ? (period == HabitPeriod.week ? 'Per week' : 'Per month')
-      : (period == HabitPeriod.week ? 'Times a week' : 'Times a month');
+  // Weekly / monthly: on how many days the day's goal must be met.
+  final target = TextEditingController(text: h.period != HabitPeriod.day ? '${h.target}' : '3');
   String? error;
   await showDialog<void>(
     context: context,
@@ -207,26 +200,20 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
       builder: (ctx, setS) {
         Future<void> save() async {
           final daily = h.quit || period == HabitPeriod.day;
-          final amount = hasAmount();
-          var g = double.tryParse(goal.text.trim());
-          if (daily && hasGoal && !hasParts() && (g == null || g <= 0)) return setS(() => error = 'Enter a goal above 0.');
+          final g = double.tryParse(goal.text.trim());
+          if (hasGoal && !hasParts() && (g == null || g <= 0)) return setS(() => error = 'Enter a goal above 0.');
           // A number in Unit was meant as the goal ("Post an item" ended up "0 / 1 2").
           if (RegExp(r'^\s*[0-9.,]+\s*$').hasMatch(unitCtrl.text)) {
             return setS(() => error = 'The number goes in Goal; Unit is a word like min or pages.');
           }
           final t = int.tryParse(target.text.trim());
-          if (!daily) {
-            if (t == null || t < 1) return setS(() => error = 'Enter a number above 0.');
-            if (!amount && t > (period == HabitPeriod.week ? 7 : 31)) {
-              return setS(() => error = period == HabitPeriod.week ? 'Times a week is 1 to 7.' : 'Times a month is 1 to 31.');
-            }
-            // The total is the goal of an amount habit; a tick habit is ticked once a day.
-            g = amount ? t.toDouble() : 1;
+          if (!daily && (t == null || t < 1 || t > (period == HabitPeriod.week ? 7 : 31))) {
+            return setS(() => error = period == HabitPeriod.week ? 'Days a week is 1 to 7.' : 'Days a month is 1 to 31.');
           }
           final ok = await state.editHabit(h,
               name: name.text, emoji: emoji.text,
               goal: hasParts() ? null : g,
-              unit: hasGoal && !hasParts() ? (daily || amount ? unitCtrl.text : '') : null,
+              unit: hasGoal && !hasParts() ? unitCtrl.text : null,
               parts: [for (final c in parts) c.text],
               period: h.quit ? null : period, target: t);
           if (!ok) return setS(() => error = 'That name is empty or already used.');
@@ -252,45 +239,44 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
                 const SizedBox(height: 14),
                 HabitPeriodSwitch(period: period, onPeriod: (p) => setS(() => period = p)),
               ],
-              // One number: the daily goal, or the week's / month's days or total.
-              if (hasGoal && (period != HabitPeriod.day || !hasParts())) ...[
+              // Weekly / monthly: how many days. Then the day's goal (1 = a tick) and unit.
+              if (!h.quit && period != HabitPeriod.day) ...[
+                const SizedBox(height: 14),
+                TextField(
+                  key: const ValueKey('target'),
+                  cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+                  controller: target,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  onSubmitted: (_) => save(),
+                  decoration: InputDecoration(
+                      labelText: period == HabitPeriod.week ? 'Days a week' : 'Days a month', isDense: true),
+                ),
+              ],
+              if (hasGoal && !hasParts()) ...[
                 const SizedBox(height: 14),
                 Row(children: [
                   Expanded(
-                    child: period == HabitPeriod.day
-                        ? TextField(
-                            key: const ValueKey('goal'),
-                            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
-                            controller: goal,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            onChanged: (_) => setS(() {}),
-                            onSubmitted: (_) => save(),
-                            decoration: const InputDecoration(labelText: 'Goal', isDense: true),
-                          )
-                        : TextField(
-                            key: const ValueKey('target'),
-                            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
-                            controller: target,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                            onSubmitted: (_) => save(),
-                            decoration: InputDecoration(labelText: targetLabel(), isDense: true),
-                          ),
+                    child: TextField(
+                      key: const ValueKey('goal'),
+                      cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+                      controller: goal,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      onSubmitted: (_) => save(),
+                      decoration: InputDecoration(
+                          labelText: period == HabitPeriod.day ? 'Goal' : 'Goal on those days', isDense: true),
+                    ),
                   ),
-                  if (!hasParts()) ...[
                   const SizedBox(width: 12),
                   SizedBox(
                     width: 110,
                     child: TextField(
                       cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
                       controller: unitCtrl,
-                      onChanged: (_) => setS(() {}),
                       onSubmitted: (_) => save(),
-                      decoration: const InputDecoration(
-                          labelText: 'Unit', isDense: true),
+                      decoration: const InputDecoration(labelText: 'Unit', isDense: true),
                     ),
                   ),
-                  ],
                 ]),
               ],
               if (!h.quit) ...[
