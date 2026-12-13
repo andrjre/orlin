@@ -1286,10 +1286,11 @@ class AppState extends ChangeNotifier {
       name: n,
       emoji: emoji.trim(),
       unit: kind == HabitKind.time ? 'min' : '',
-      goal: kind == HabitKind.check ? 1 : goal,
+      // A weekly / monthly amount habit keeps its goal equal to the total (so it stays a count habit).
+      goal: kind == HabitKind.check ? 1 : (period == HabitPeriod.day ? goal : target.toDouble()),
       color: color,
       period: period,
-      target: period == HabitPeriod.day ? 1 : target.clamp(1, 31),
+      target: period == HabitPeriod.day ? 1 : target.clamp(1, 1000000),
     );
     settings.pinned.add(n);
     settings.archived.remove(n);
@@ -1311,7 +1312,7 @@ class AppState extends ChangeNotifier {
     h.emoji = emoji.trim();
     if (period != null) {
       h.period = period;
-      h.target = period == HabitPeriod.day ? 1 : (target ?? h.target).clamp(1, 31);
+      h.target = period == HabitPeriod.day ? 1 : (target ?? h.target).clamp(1, 1000000);
     }
     if (parts != null) {
       // Parts set the goal: one per part, no unit. Removing them makes it a tick habit again.
@@ -1719,7 +1720,8 @@ class AppState extends ChangeNotifier {
 
   /// Today's habits + tasks done, out of total.
   (int, int) get todayProgress {
-    final hs = todayHabits;
+    // Weekly / monthly habits aren't due every day.
+    final hs = todayHabits.where((h) => h.period == HabitPeriod.day).toList();
     final ts = todayTasks;
     final done = hs.where((h) => isDone(h, entryToday(h))).length +
         ts.where((t) => t.done).length;
@@ -1728,7 +1730,7 @@ class AppState extends ChangeNotifier {
 
   /// Share of Today habits done on [day] (for the week strip).
   double dayScore(DateTime day) {
-    final hs = todayHabits;
+    final hs = todayHabits.where((h) => h.period == HabitPeriod.day).toList();
     if (hs.isEmpty) return 0;
     return hs.where((h) => doneOn(h, day)).length / hs.length;
   }

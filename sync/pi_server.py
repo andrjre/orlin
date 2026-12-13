@@ -467,7 +467,8 @@ def _habit_period(body) -> tuple:
     try: target = int(body.get('target') or 1)
     except (TypeError, ValueError): target = 1
     if period == 'day': return 'day', 1
-    return period, max(1, min(7 if period == 'week' else 31, target))
+    # Days a week / month for tick habits, a total for habits with an amount (checked by the forms).
+    return period, max(1, min(1000000, target))
 
 
 def _add_habit(name: str, emoji: str, goal: float, unit: str, period: str = 'day', target: int = 1) -> None:

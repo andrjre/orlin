@@ -228,7 +228,8 @@ class Habit {
       parts: [for (final x in (j['parts'] as List?) ?? const []) x as String],
       // Habits from before periods existed are daily, once a day.
       period: HabitPeriod.values.asNameMap()[j['period']] ?? HabitPeriod.day,
-      target: ((j['target'] as num?)?.toInt() ?? 1).clamp(1, 31),
+      // Days a week / month for tick habits; a total (posts, minutes) for habits with an amount.
+      target: ((j['target'] as num?)?.toInt() ?? 1).clamp(1, 1000000),
     );
   }
 }

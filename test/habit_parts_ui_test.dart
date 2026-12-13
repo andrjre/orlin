@@ -10,6 +10,7 @@ import 'package:orlin/app_state.dart';
 import 'package:orlin/core/liyals_files.dart';
 import 'package:orlin/core/models.dart';
 import 'package:orlin/core/store.dart';
+import 'package:orlin/ui/habits_page.dart';
 import 'package:orlin/ui/theme.dart';
 import 'package:orlin/ui/today_page.dart';
 
@@ -41,8 +42,15 @@ void main() {
           'entries': {today: {'v': 1, 'p': ['Brush Teeth']}}},
         {'name': 'Read', 'quit': false, 'unit': 'min', 'goal': 10, 'emoji': '📚', 'period': 'day', 'target': 1,
           'entries': {today: {'v': 4}}},
+        {'name': 'Workout', 'quit': false, 'unit': '', 'goal': 1, 'emoji': '💪', 'period': 'week', 'target': 3,
+          'entries': {today: {'v': 1}}},
+        {'name': 'Study', 'quit': false, 'unit': 'min', 'goal': 600, 'emoji': '💻', 'period': 'week', 'target': 600,
+          'entries': {today: {'v': 45}}},
+        {'name': 'Post an item', 'quit': false, 'unit': '', 'goal': 2, 'emoji': '🧢', 'period': 'day', 'target': 1,
+          'entries': {}},
       ]));
-      File('${d.path}/settings.json').writeAsStringSync(jsonEncode({'pinned': ['Dental Hygiene', 'Read']}));
+      File('${d.path}/settings.json').writeAsStringSync(
+          jsonEncode({'pinned': ['Dental Hygiene', 'Read', 'Workout', 'Study', 'Post an item']}));
       s = AppState(DataStore(tmp.path), LiyalsFolders('${tmp.path}/liyals'));
       await s.init();
     });
@@ -82,6 +90,34 @@ void main() {
     expect(s.habits['Dental Hygiene']!.entries[today]!.parts.toSet(), {'Brush Teeth', 'Mouthwash'});
     expect(find.byWidgetPredicate((w) => w is WordText && w.data == '2 of 3'), findsOneWidget);
     await shot('3_ticked');
+
+    // Weekly tiles: days for a tick habit, the week's total for an amount habit.
+    expect(find.byWidgetPredicate((w) => w is WordText && w.data == '1/3 this week'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is WordText && w.data == '45/600 min this week'), findsOneWidget);
+
+    // Post an item (2 a day) made weekly, 7 a week: no hidden-goal error, the week's total is the goal.
+    await t.runAsync(() async {
+      showEditHabitDialog(t.element(find.byType(TodayPage)), s, s.habits['Post an item']!);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('Weekly'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    await t.enterText(find.widgetWithText(TextField, 'Per week'), '7');
+    await t.pump();
+    await shot('4_post_weekly');
+    await t.runAsync(() async {
+      await t.tap(find.text('Save'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Enter a goal above 0.'), findsNothing);
+    final post = s.habits['Post an item']!;
+    expect((post.period, post.target, post.goal), (HabitPeriod.week, 7, 7.0));
+    await shot('5_today_weekly');
     await t.pumpWidget(const SizedBox()); // stop the page's timers
   });
 }

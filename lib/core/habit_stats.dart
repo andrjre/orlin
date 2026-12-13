@@ -207,26 +207,40 @@ List<String> windowDays(({DateTime start, DateTime end}) w) {
   ];
 }
 
-/// Different days in [days] on which [h] met that day's goal, capped at the
-/// habit's target. A day counts once however much was logged on it.
-int periodDone(Habit h, Iterable<String> days) {
-  var n = 0;
+/// A weekly / monthly habit counts days (tick habits, habits with parts, quit
+/// habits: Workout 3 times a week) or adds up an amount over the period (Post
+/// 7 items a week, Study 600 min a week).
+bool periodCountsDays(Habit h) => h.quit || h.parts.isNotEmpty || h.kind == HabitKind.check;
+
+/// Progress over [days] towards [h]'s target, capped at the target. Counting
+/// days, a day counts once (its daily tick / all parts done) however often it
+/// is listed or however much was logged. Otherwise the days' values add up.
+double periodDone(Habit h, Iterable<String> days) {
+  var n = 0.0;
   for (final k in days.toSet()) {
-    if (goalHit(h.asOf(k), h.entries[k])) n++;
+    final e = h.entries[k];
+    if (periodCountsDays(h)) {
+      if (goalHit(h.asOf(k), e)) n++;
+    } else {
+      n += e?.value ?? 0;
+    }
   }
-  return n < h.target ? n : h.target;
+  return n < h.target ? n : h.target.toDouble();
 }
 
 /// Progress in the week / month containing [date], counting days up to and
 /// including [date] (nothing after it is known yet).
-({int done, int target}) periodProgress(Habit h, DateTime date) {
+({double done, int target}) periodProgress(Habit h, DateTime date) {
   final upTo = ymd(date);
   final days = windowDays(periodWindow(date, h.period)).where((k) => k.compareTo(upTo) <= 0);
   return (done: periodDone(h, days), target: h.target);
 }
 
-/// "2/3 this week", "4/8 this month".
+String _num(double v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
+
+/// "2/3 this week", "45/600 min this week", "4/8 this month".
 String periodLabel(Habit h, DateTime date) {
   final p = periodProgress(h, date);
-  return '${p.done}/${p.target} this ${h.period == HabitPeriod.month ? 'month' : 'week'}';
+  final u = periodCountsDays(h) || h.unit.isEmpty ? '' : ' ${h.unit}';
+  return '${_num(p.done)}/${p.target}$u this ${h.period == HabitPeriod.month ? 'month' : 'week'}';
 }

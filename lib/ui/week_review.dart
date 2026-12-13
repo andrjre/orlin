@@ -33,10 +33,11 @@ class _WeekReviewState extends State<WeekReview> {
   }
 
   // ── numbers for one week ──
-  /// Sum of capped progress over sum of targets. Daily habits: one target per
-  /// day so far, a part-done day counting for its share (1 of 2 = ½). Weekly
-  /// habits: their target, against different days done (capped). Monthly
-  /// habits are left out: a week can't say how a month is going.
+  /// Each habit has one slot per day so far. Daily habits fill each day's slot
+  /// by the share of that day's goal reached (1 of 2 = ½). Weekly habits fill
+  /// their slots by the share of the week's target reached (capped), so a
+  /// 600-minute target weighs the same as a daily habit. Monthly habits are
+  /// left out: a week can't say how a month is going.
   ({double hit, int possible}) _habits(_Week w) {
     final s = widget.state;
     var hit = 0.0, possible = 0;
@@ -50,8 +51,8 @@ class _WeekReviewState extends State<WeekReview> {
           }
         case HabitPeriod.week:
           if (upTo.isEmpty) continue;
-          possible += h.target;
-          hit += periodDone(h, upTo);
+          possible += upTo.length;
+          hit += upTo.length * periodDone(h, upTo) / h.target;
         case HabitPeriod.month:
           break;
       }
@@ -248,7 +249,9 @@ class _WeekReviewState extends State<WeekReview> {
                           return [
                             SizedBox(
                               width: 30.0 * 7 + 44,
-                              child: Text('${p.done}/${p.target}${when.isEmpty ? '' : ' $when'}',
+                              child: Text(
+                                  '${_days(p.done)}/${p.target}'
+                                  '${periodCountsDays(h) || h.unit.isEmpty ? '' : ' ${h.unit}'}${when.isEmpty ? '' : ' $when'}',
                                   textAlign: TextAlign.right,
                                   style: TextStyle(
                                       fontSize: 12, color: p.done >= p.target ? Palette.accent : Palette.muted)),

@@ -94,8 +94,8 @@ void main() {
   group('period completion', () {
     test('distinct days with a tick, capped at the target', () {
       final h = weekly(3, {'2026-12-07': 1, '2026-12-08': 1, '2026-12-09': 1, '2026-12-10': 1});
-      expect(periodProgress(h, DateTime(2026, 12, 13)), (done: 3, target: 3));
-      expect(periodProgress(h, DateTime(2026, 12, 8)), (done: 2, target: 3)); // only days up to the date
+      expect(periodProgress(h, DateTime(2026, 12, 13)), (done: 3.0, target: 3));
+      expect(periodProgress(h, DateTime(2026, 12, 8)), (done: 2.0, target: 3)); // only days up to the date
     });
 
     test('a day counts once, however much is logged or however often it is listed', () {
@@ -104,9 +104,21 @@ void main() {
       expect(periodProgress(h, DateTime(2026, 12, 13)).done, 1);
     });
 
-    test('a day under its daily goal does not count; zero does not count', () {
-      final h = weekly(3, {'2026-12-07': 1, '2026-12-08': 2, '2026-12-09': 0}, goal: 2);
-      expect(periodProgress(h, DateTime(2026, 12, 13)).done, 1);
+    test('a habit with an amount adds up the week, capped at the total', () {
+      final posts = weekly(7, {'2026-12-07': 2, '2026-12-08': 3, '2026-12-09': 0}, goal: 7); // Post an item, 7 a week
+      expect(periodProgress(posts, DateTime(2026, 12, 13)).done, 5);
+      expect(periodLabel(posts, DateTime(2026, 12, 13)), '5/7 this week');
+      posts.entries['2026-12-10'] = const HabitEntry(4);
+      expect(periodProgress(posts, DateTime(2026, 12, 13)).done, 7);
+      final study = Habit(name: 'Study', unit: 'min', goal: 600, period: HabitPeriod.week, target: 600,
+          entries: SplayTreeMapOf({'2026-12-07': 90, '2026-12-08': 45}));
+      expect(periodLabel(study, DateTime(2026, 12, 13)), '135/600 min this week');
+    });
+
+    test('a habit with parts counts days with every part done', () {
+      final h = Habit(name: 'Dental', goal: 3, parts: ['a', 'b', 'c'], period: HabitPeriod.week, target: 5,
+          entries: SplayTreeMapOf({'2026-12-07': 3, '2026-12-08': 2, '2026-12-09': 3}));
+      expect(periodProgress(h, DateTime(2026, 12, 13)).done, 2);
     });
 
     test('ticks in the neighbouring week or month are not counted', () {
@@ -114,7 +126,7 @@ void main() {
       expect(periodProgress(h, DateTime(2026, 12, 6)).done, 2); // week 30 Nov – 6 Dec: not 29 Nov or 7 Dec
       final m = Habit(name: 'Clean', period: HabitPeriod.month, target: 8,
           entries: SplayTreeMapOf({'2026-11-30': 1, '2026-12-01': 1, '2026-12-31': 1, '2027-01-01': 1}));
-      expect(periodProgress(m, DateTime(2026, 12, 31)), (done: 2, target: 8));
+      expect(periodProgress(m, DateTime(2026, 12, 31)), (done: 2.0, target: 8));
       expect(periodLabel(m, DateTime(2026, 12, 31)), '2/8 this month');
     });
 
@@ -136,7 +148,11 @@ void main() {
     addTearDown(() => tmp.deleteSync(recursive: true));
     final habits = [
       weekly(3, {'2026-11-29': 1, '2026-11-30': 1, '2026-12-02': 4, '2026-12-03': 1, '2026-12-06': 1, '2026-12-07': 1}),
-      weekly(2, {'2026-10-19': 2, '2026-10-21': 1, '2026-10-25': 2}, goal: 2), // DST week, a day under its goal
+      weekly(2, {'2026-10-19': 2, '2026-10-21': 1, '2026-10-25': 2}, goal: 2), // DST week, an amount habit
+      Habit(name: 'Study', unit: 'min', goal: 600, period: HabitPeriod.week, target: 600,
+          entries: SplayTreeMapOf({'2026-11-30': 300, '2026-12-01': 250, '2026-12-06': 90, '2026-12-07': 45})),
+      Habit(name: 'Dental', goal: 3, parts: ['a', 'b', 'c'], period: HabitPeriod.week, target: 5,
+          entries: SplayTreeMapOf({'2026-11-30': 3, '2026-12-01': 2, '2026-12-02': 3})),
       Habit(name: 'Clean', period: HabitPeriod.month, target: 8,
           entries: SplayTreeMapOf({'2026-11-30': 1, '2026-12-01': 1, '2026-12-15': 1, '2026-12-31': 1, '2027-01-01': 1})),
       Habit(name: 'Feb', period: HabitPeriod.month, target: 30,
@@ -152,7 +168,7 @@ void main() {
     for (final h in habits) {
       for (final d in dates) {
         final mac = periodProgress(h, parseYmd(d));
-        expect([js[i]['done'], js[i]['target']], [mac.done, mac.target], reason: '${h.name} $d');
+        expect([(js[i]['done'] as num).toDouble(), js[i]['target']], [mac.done, mac.target], reason: '${h.name} $d');
         i++;
       }
     }

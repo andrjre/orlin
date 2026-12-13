@@ -571,3 +571,13 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   tile or the chevron opens it; the circle still ticks every part. Open tiles: `_openParts` (by name, until quit).
   Habit rows line up at the top (no stretching), so an open checklist doesn't stretch the habit beside it.
   test/habit_parts_ui_test.dart renders TodayPage on scratch data. Phone still shows part chips.
+- Weekly habits, second pass (13 Dec, Andre: "Daily goal" next to Week was confusing; "Enter a goal above 0." on a
+  hidden field). Rule now: tick habits / parts / quit count DAYS (`periodCountsDays`); habits with an amount add up the
+  period's TOTAL (Post an item 7 a week, Study 600 min a week) and keep goal == target so they stay count habits.
+  Dialogs show one number: Goal (daily) or Times a week / Per week / Minutes a week, plus Unit; hidden boxes are never
+  validated. Today tiles: subtitle and bar follow the week ("45/600 min this week"); an amount habit's circle shows
+  the week met and is logged with +/-. The daily ring, "N left to tick", the week strip (`dayScore`, `todayProgress`)
+  and the phone's "N of M habits done" leave weekly / monthly habits out. Week review %: each habit has one slot per
+  day so far; a weekly habit fills its slots by the share of its target (so 600 min doesn't outweigh the rest).
+  Parts checklist: the habit rows no longer use IntrinsicHeight (it re-measured every tile per frame: the jerky
+  opening); AnimatedSize easeOutCubic 240 ms plus a fade. Phone and Pi match (period-core, `_habit_period` 1..1e6).
