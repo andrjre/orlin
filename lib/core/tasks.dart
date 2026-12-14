@@ -129,6 +129,7 @@ class Settings {
     List<CalendarFeed>? calendars,
     List<String>? extraFolders,
     List<String>? folderOrder,
+    List<String>? noteOrder,
     List<String>? deckOrder,
     Map<String, String>? folderDecks,
     this.rotaStart,
@@ -149,6 +150,7 @@ class Settings {
         calendars = calendars ?? [],
         extraFolders = extraFolders ?? [],
         folderOrder = folderOrder ?? [],
+        noteOrder = noteOrder ?? [],
         deckOrder = deckOrder ?? [];
 
   final Set<String> archived;
@@ -174,6 +176,9 @@ class Settings {
   /// among folders with the same parent matters; folders not listed come after,
   /// sorted by name.
   List<String> folderOrder;
+  /// Note ids in the order arranged by dragging. Only the order among notes in
+  /// the same folder matters; notes not listed come after, sorted by title.
+  List<String> noteOrder;
   /// Flashcard decks in the order arranged in Cards; decks not listed come after.
   List<String> deckOrder;
   /// Note folder path -> flashcard deck. Subfolders inherit the link.
@@ -203,6 +208,7 @@ class Settings {
         'calendars': [for (final c in calendars) c.toJson()],
         'extraFolders': extraFolders..sort(),
         if (folderOrder.isNotEmpty) 'folderOrder': folderOrder,
+        if (noteOrder.isNotEmpty) 'noteOrder': noteOrder,
         if (deckOrder.isNotEmpty) 'deckOrder': deckOrder,
         if (folderDecks.isNotEmpty) 'folderDecks': folderDecks,
         if (rotaStart != null) 'rotaStart': rotaStart,
@@ -243,6 +249,7 @@ class Settings {
       calendars: calendars,
       extraFolders: [for (final s in (j['extraFolders'] as List? ?? const [])) s as String],
       folderOrder: [for (final s in (j['folderOrder'] as List? ?? const [])) s as String],
+      noteOrder: [for (final s in (j['noteOrder'] as List? ?? const [])) s as String],
       deckOrder: [for (final s in (j['deckOrder'] as List? ?? const [])) s as String],
       folderDecks: {
         for (final e in (j['folderDecks'] as Map<String, dynamic>? ?? const {}).entries)

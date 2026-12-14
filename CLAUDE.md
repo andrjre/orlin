@@ -602,5 +602,8 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   (a card's old `paper` is kept, `cardsFromPaper`/`cardPapers` unused by the UI); Tags is one plain box ("stats, ml",
   lower-case, spaces -> '-'); tags with a colon (note:…) are hidden and kept.
 - Card lists show the whole question, wrapped (14 Dec; Mac `_BrowseRow`, phone `drawBrowseList`); the answer stays one line.
+- Note order (14 Dec): drag a note onto another's top / bottom half to put it above / below (from another folder it
+  moves in), or right-click > Move up / Move down. `settings.noteOrder` (note ids; `compareNotes`: pinned, then the
+  order, then title; `placeNote`, `moveNoteBy`). Phone list sorts the same way. Search results can't be reordered.
 - Fractions are spaced everywhere: "0 / 10", "1 / 3 this week" (Andre, 13 Dec: unspaced "0/10" looked out of place).
   Only the Today ring's big number stays "1/5".

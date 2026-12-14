@@ -2782,6 +2782,47 @@ class AppState extends ChangeNotifier {
 
   bool isNotePinned(Note n) => settings.pinnedNotes.contains(n.id);
 
+  /// Notes in a folder: pinned first, then as arranged by dragging, then the
+  /// rest by title.
+  int compareNotes(Note a, Note b) {
+    final pa = isNotePinned(a) ? 0 : 1, pb = isNotePinned(b) ? 0 : 1;
+    if (pa != pb) return pa - pb;
+    final o = settings.noteOrder;
+    final ia = o.indexOf(a.id), ib = o.indexOf(b.id);
+    if (ia >= 0 && ib >= 0) return ia.compareTo(ib);
+    if (ia >= 0) return -1;
+    if (ib >= 0) return 1;
+    return naturalCompare(a.title, b.title);
+  }
+
+  /// Puts [note] just above (or below, when [after]) [target], moving it into
+  /// [target]'s folder first if needed. The whole folder's order is written
+  /// down, so later notes don't jump in by title.
+  Future<void> placeNote(Note note, Note target, {required bool after}) async {
+    if (note.id == target.id) return;
+    _checkpoint('Move note', {UndoPart.settings});
+    if (note.folder != target.folder) await setNoteFolder(note, target.folder);
+    final sibs = notes.where((n) => n.folder == target.folder && n.id != note.id).toList()
+      ..sort(compareNotes);
+    final at = sibs.indexWhere((n) => n.id == target.id);
+    sibs.insert(after ? at + 1 : at, note);
+    final ids = {for (final n in sibs) n.id};
+    final alive = {for (final n in notes) n.id};
+    settings.noteOrder
+      ..removeWhere((id) => ids.contains(id) || !alive.contains(id))
+      ..addAll(ids);
+    notifyListeners();
+    await store.saveSettings(settings);
+  }
+
+  /// Moves [note] one place up (-1) or down (1) in its folder.
+  Future<void> moveNoteBy(Note note, int delta) async {
+    final sibs = notes.where((n) => n.folder == note.folder).toList()..sort(compareNotes);
+    final i = sibs.indexWhere((n) => n.id == note.id), j = i + delta;
+    if (i < 0 || j < 0 || j >= sibs.length) return;
+    await placeNote(note, sibs[j], after: delta > 0);
+  }
+
   Future<void> toggleNotePin(Note n) async {
     if (settings.pinnedNotes.contains(n.id)) {
       settings.pinnedNotes.remove(n.id);

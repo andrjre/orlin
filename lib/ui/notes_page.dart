@@ -2150,6 +2150,18 @@ end try''';
 
   Widget _draggableNote(Note note, {required int indent, String? snippet}) {
     final s = widget.state;
+    // Search results are a flat list: no reordering there.
+    if (snippet != null || _search.isNotEmpty) return _noteDraggable(note, indent: indent, snippet: snippet);
+    return _NoteDropTarget(
+      key: ValueKey('nd:${note.id}'),
+      note: note,
+      onPlace: (from, after) => s.placeNote(from, note, after: after),
+      builder: (edge) => _noteDraggable(note, indent: indent, dropEdge: edge),
+    );
+  }
+
+  Widget _noteDraggable(Note note, {required int indent, String? snippet, int dropEdge = 0}) {
+    final s = widget.state;
     return Draggable<Note>(
       data: note,
       feedback: Material(
@@ -2189,10 +2201,12 @@ end try''';
         pinned: s.isNotePinned(note),
         indent: indent,
         snippet: snippet,
+        dropEdge: dropEdge,
         onTap: () => _select(note),
         onDelete: () => _deleteNote(note),
         onPin: () => s.toggleNotePin(note),
         onMove: () => _pickFolder(note),
+        onMoveBy: snippet != null || _search.isNotEmpty ? null : (d) => s.moveNoteBy(note, d),
       ),
     );
   }
@@ -2306,13 +2320,7 @@ end try''';
       });
     }
     final folders = s.noteFolders;
-    final allNotes = List.of(s.notes)
-      ..sort((a, b) {
-        final pa = s.isNotePinned(a) ? 0 : 1;
-        final pb = s.isNotePinned(b) ? 0 : 1;
-        if (pa != pb) return pa - pb;
-        return naturalCompare(a.title, b.title);
-      });
+    final allNotes = List.of(s.notes)..sort(s.compareNotes);
 
     // When searching: show flat list of all matching notes, no folder grouping
     if (_search.isNotEmpty) {
@@ -3293,12 +3301,18 @@ class _NoteRow extends StatelessWidget {
     required this.onDelete,
     required this.onPin,
     this.onMove,
+    this.onMoveBy,
     this.indent = 0,
     this.openInTab = false,
     this.snippet,
+    this.dropEdge = 0,
   });
   /// Right-click > Move to folder…
   final VoidCallback? onMove;
+  /// Right-click > Move up (-1) / Move down (1).
+  final void Function(int)? onMoveBy;
+  /// A note being dragged will land above (-1) or below (1) this one.
+  final int dropEdge;
 
   final Note note;
   final bool selected;
@@ -3318,13 +3332,19 @@ class _NoteRow extends StatelessWidget {
         onTap: onTap,
         onSecondaryTapDown: (d) => _menu(context, d.globalPosition),
         child: Container(
-          color: selected
-              ? Palette.accent.withValues(alpha: 0.08)
-              : openInTab
-                  ? Palette.accent.withValues(alpha: 0.03)
-                  : Colors.transparent,
+          decoration: BoxDecoration(
+            color: selected
+                ? Palette.accent.withValues(alpha: 0.08)
+                : openInTab
+                    ? Palette.accent.withValues(alpha: 0.03)
+                    : Colors.transparent,
+            border: Border(
+              top: dropEdge < 0 ? const BorderSide(color: Palette.accent, width: 2) : BorderSide.none,
+              bottom: dropEdge > 0 ? const BorderSide(color: Palette.accent, width: 2) : BorderSide.none,
+            ),
+          ),
           // One quiet line: title, and the date at the right (search hits add their snippet).
-          padding: EdgeInsets.fromLTRB(14.0 + indent * 14.0, 5, 8, 5),
+          padding: EdgeInsets.fromLTRB(14.0 + indent * 14.0, dropEdge < 0 ? 3 : 5, 8, dropEdge > 0 ? 3 : 5),
           child: Row(
             children: [
               Expanded(
@@ -3394,6 +3414,7 @@ class _NoteRow extends StatelessWidget {
       position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
       items: [
         item('open', 'Open'),
+        if (onMoveBy != null) ...[item('up', 'Move up'), item('down', 'Move down')],
         if (onMove != null) item('move', 'Move to folder…'),
         item('pin', pinned ? 'Unpin' : 'Pin to top'),
         const PopupMenuDivider(height: 8),
@@ -3402,11 +3423,57 @@ class _NoteRow extends StatelessWidget {
     );
     switch (choice) {
       case 'open': onTap();
+      case 'up': onMoveBy?.call(-1);
+      case 'down': onMoveBy?.call(1);
       case 'move': onMove?.call();
       case 'pin': onPin();
       case 'delete': onDelete();
     }
   }
+}
+
+/// Drop a dragged note on the top or bottom half of another note to put it
+/// above or below (moving it into that folder if it was elsewhere).
+class _NoteDropTarget extends StatefulWidget {
+  const _NoteDropTarget({super.key, required this.note, required this.onPlace, required this.builder});
+  final Note note;
+  final void Function(Note from, bool after) onPlace;
+  final Widget Function(int edge) builder;
+  @override
+  State<_NoteDropTarget> createState() => _NoteDropTargetState();
+}
+
+class _NoteDropTargetState extends State<_NoteDropTarget> {
+  int _edge = 0;
+
+  int _edgeAt(Offset global) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null) return -1;
+    // The drag feedback's top-left is reported; its middle is ~12 px lower.
+    final y = box.globalToLocal(global).dy + 12;
+    return y < box.size.height / 2 ? -1 : 1;
+  }
+
+  @override
+  Widget build(BuildContext context) => DragTarget<Note>(
+        onWillAcceptWithDetails: (d) {
+          if (d.data.id == widget.note.id) return false;
+          setState(() => _edge = _edgeAt(d.offset));
+          return true;
+        },
+        onMove: (d) {
+          if (d.data.id == widget.note.id) return;
+          final e = _edgeAt(d.offset);
+          if (e != _edge) setState(() => _edge = e);
+        },
+        onLeave: (_) => setState(() => _edge = 0),
+        onAcceptWithDetails: (d) {
+          final after = _edgeAt(d.offset) > 0;
+          setState(() => _edge = 0);
+          widget.onPlace(d.data, after);
+        },
+        builder: (_, __, ___) => widget.builder(_edge),
+      );
 }
 
 // Draggable divider line above the keywords panel.
