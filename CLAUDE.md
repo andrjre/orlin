@@ -601,5 +601,6 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   padding, no divider lines between folders or notes. Cards: Paper removed from the dialog, To write and the phone
   (a card's old `paper` is kept, `cardsFromPaper`/`cardPapers` unused by the UI); Tags is one plain box ("stats, ml",
   lower-case, spaces -> '-'); tags with a colon (note:…) are hidden and kept.
+- Card lists show the whole question, wrapped (14 Dec; Mac `_BrowseRow`, phone `drawBrowseList`); the answer stays one line.
 - Fractions are spaced everywhere: "0 / 10", "1 / 3 this week" (Andre, 13 Dec: unspaced "0/10" looked out of place).
   Only the Today ring's big number stays "1/5".
