@@ -20,7 +20,6 @@ enum _View { browse, study, stats, toWrite }
 class _FlashcardsPageState extends State<FlashcardsPage> {
   _View _view = _View.browse;
   String? _filterDeck; // null = All
-  String? _filterTag; // a field (card tag): study / browse one field across decks
   bool _filterLeeches = false;
   String _search = '';
   final _searchCtrl = TextEditingController();
@@ -39,7 +38,6 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
   List<Flashcard> get _cards {
     var cards = widget.state.ankiCards.toList();
     if (_filterDeck != null) cards = cards.where((c) => c.deck == _filterDeck).toList();
-    if (_filterTag != null) cards = cards.where((c) => c.tags.contains(_filterTag)).toList();
     if (_filterLeeches) cards = cards.where((c) => c.lapses >= _preLeechThreshold).toList();
     if (_search.isNotEmpty) {
       final q = _search.toLowerCase();
@@ -52,21 +50,19 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
   List<Flashcard> get _dueCards {
     var cards = widget.state.ankiCards.where((c) => c.isDue).toList();
     if (_filterDeck != null) cards = cards.where((c) => c.deck == _filterDeck).toList();
-    if (_filterTag != null) cards = cards.where((c) => c.tags.contains(_filterTag)).toList();
     return cards;
   }
 
   List<CardToWrite> get _toWriteHere =>
       widget.state.cardsToWrite.where((q) => _filterDeck == null || q.deck == _filterDeck).toList();
 
-  /// Inside a deck that uses fields (Concepts): All · stats · ml … and To write, as one
+  /// Inside a deck with questions still to write: All and To write, as one
   /// quiet tab row over the list. Other decks show nothing here.
   List<Widget> _fieldBar(AppState s) {
     final deck = _filterDeck;
     if (deck == null) return const [];
-    final fields = s.cardTagsIn(deck);
     final toWrite = _toWriteHere.length;
-    if (fields.isEmpty && toWrite == 0) return const [];
+    if (toWrite == 0) return const [];
     Widget tab(String label, bool on, VoidCallback tap) => Padding(
           padding: const EdgeInsets.only(right: 18),
           child: InkWell(
@@ -85,12 +81,9 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
         child: Row(children: [
-          tab('All', browse && _filterTag == null, () => setState(() { _filterTag = null; _view = _View.browse; })),
-          for (final t in fields)
-            tab(t, browse && _filterTag == t, () => setState(() { _filterTag = t; _view = _View.browse; })),
+          tab('All', browse, () => setState(() { _view = _View.browse; })),
           const Spacer(),
-          if (toWrite > 0)
-            tab('To write  $toWrite', !browse, () => setState(() { _filterTag = null; _view = _View.toWrite; })),
+          tab('To write  $toWrite', !browse, () => setState(() { _view = _View.toWrite; })),
         ]),
       ),
       const Divider(height: 1, color: Palette.line),
@@ -191,8 +184,8 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                 _DeckTile(
                   label: 'All',
                   count: s.ankiCards.length,
-                  selected: _filterDeck == null && _filterTag == null && !_filterLeeches,
-                  onTap: () => setState(() { _filterDeck = null; _filterTag = null; _filterLeeches = false; _view = _View.browse; }),
+                  selected: _filterDeck == null && !_filterLeeches,
+                  onTap: () => setState(() { _filterDeck = null; _filterLeeches = false; _view = _View.browse; }),
                 ),
                 if (preLeechCount > 0)
                   _DeckTile(
@@ -200,14 +193,14 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                     count: preLeechCount,
                     selected: _filterLeeches,
                     color: Colors.orange,
-                    onTap: () => setState(() { _filterDeck = null; _filterTag = null; _filterLeeches = true; _view = _View.browse; }),
+                    onTap: () => setState(() { _filterDeck = null; _filterLeeches = true; _view = _View.browse; }),
                   ),
                 for (final deck in _allDecks)
                   _DeckTile(
                     label: deck,
                     count: s.ankiCards.where((c) => c.deck == deck).length,
                     selected: _filterDeck == deck,
-                    onTap: () => setState(() { _filterDeck = deck; _filterTag = null; _filterLeeches = false; _view = _View.browse; }),
+                    onTap: () => setState(() { _filterDeck = deck; _filterLeeches = false; _view = _View.browse; }),
                     onDelete: () => _confirmDeleteDeck(deck),
                     onRename: () => _renameDeck(deck),
                     onPlace: (from, after) => s.placeDeck(from, deck, after: after),
@@ -1362,7 +1355,6 @@ class _ToWriteView extends StatelessWidget {
             child: Row(children: [
               Expanded(flex: 5, child: Text('QUESTION', style: Txt.label)),
               Expanded(flex: 3, child: Text('PAPER', style: Txt.label)),
-              Expanded(flex: 2, child: Text('FIELD', style: Txt.label)),
               SizedBox(width: 40),
             ]),
           ),
@@ -1378,7 +1370,6 @@ class _ToWriteView extends StatelessWidget {
                 child: Row(children: [
                   Expanded(flex: 5, child: Text(c.front, style: const TextStyle(fontSize: 13))),
                   Expanded(flex: 3, child: Text(c.paper, style: _dim, overflow: TextOverflow.ellipsis)),
-                  Expanded(flex: 2, child: Text(c.tags.join(', '), style: _dim)),
                   SizedBox(
                     width: 40,
                     child: hover
@@ -1718,7 +1709,6 @@ class _CardDialogState extends State<_CardDialog> {
   late final TextEditingController _backCtrl;
   late final TextEditingController _exampleCtrl;
   late final TextEditingController _paperCtrl;
-  final _newTagCtrl = TextEditingController();
   late String _deck;
   late List<String> _tags;
 
@@ -1742,7 +1732,7 @@ class _CardDialogState extends State<_CardDialog> {
 
   @override
   void dispose() {
-    for (final c in [_frontCtrl, _backCtrl, _exampleCtrl, _paperCtrl, _newTagCtrl]) {
+    for (final c in [_frontCtrl, _backCtrl, _exampleCtrl, _paperCtrl]) {
       c.dispose();
     }
     super.dispose();
@@ -1758,12 +1748,6 @@ class _CardDialogState extends State<_CardDialog> {
         deck: _deck, paper: _paperCtrl.text.trim()));
   }
 
-  void _addTag() {
-    final t = _newTagCtrl.text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '-');
-    if (t.isNotEmpty && !_tags.contains(t)) setState(() => _tags.add(t));
-    _newTagCtrl.clear();
-  }
-
   Widget _field(TextEditingController c, String label, {int maxLines = 1, bool autofocus = false}) => EnterField(
         controller: c,
         autofocus: autofocus,
@@ -1774,7 +1758,6 @@ class _CardDialogState extends State<_CardDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final all = {...widget.state.cardTags, ..._tags}.toList();
     final paper = _paperCtrl.text.trim();
     final fromPaper = widget.state.cardsFromPaper(paper, exceptId: widget.card?.id ?? widget.toWrite?.id);
     final question = _canBeQuestion && _backCtrl.text.trim().isEmpty;
@@ -1809,28 +1792,6 @@ class _CardDialogState extends State<_CardDialog> {
                 onChanged: (v) => setState(() => _deck = v ?? ''),
               ),
             ],
-            const SizedBox(height: 14),
-            Text('FIELD', style: Txt.label),
-            const SizedBox(height: 6),
-            Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              for (final t in all)
-                FilterChip(
-                  label: Text(t, style: const TextStyle(fontSize: 12)),
-                  selected: _tags.contains(t),
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (on) => setState(() => on ? _tags.add(t) : _tags.remove(t)),
-                ),
-              SizedBox(
-                width: 130,
-                child: TextField(
-                  controller: _newTagCtrl,
-                  cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
-                  style: const TextStyle(fontSize: 12),
-                  decoration: const InputDecoration(labelText: 'New field', isDense: true),
-                  onSubmitted: (_) => _addTag(),
-                ),
-              ),
-            ]),
             const SizedBox(height: 14),
             Autocomplete<String>(
               initialValue: TextEditingValue(text: _paperCtrl.text),

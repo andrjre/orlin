@@ -521,6 +521,15 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
   transform: rotate(45deg) translate(-1px, -2px);
 }
 .task-title { font-size: 14px; flex: 1; }
+.task-pn { font-size: 12px; color: var(--muted); white-space: nowrap; padding: 6px 0 6px 8px; }
+.task-pn .chev { display: inline-block; transition: transform 0.2s; margin-left: 2px; }
+.task-pn.open .chev { transform: rotate(180deg); }
+.task-parts { margin-top: 8px; }
+.task-part { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 13px; }
+.task-part .box { width: 16px; height: 16px; flex-shrink: 0; border: 1.5px solid var(--muted); border-radius: 4px;
+  display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--bg); }
+.task-part.on .box { background: var(--accent); border-color: var(--accent); }
+.task-part.on .lbl { text-decoration: line-through; color: var(--muted); }
 .task-row.done .task-title { text-decoration: line-through; color: var(--muted); }
 /* ── context menu ── */
 #ctx-menu {
@@ -1398,7 +1407,7 @@ window.fetch = async (...a) => {
 const OFF = (() => {
   // Writes whose change the page already made on screen, so nothing waits on the answer.
   const QUEUE = new Set(['/api/tick', '/api/habit/step', '/api/habit/set', '/api/habit/part', '/api/task',
-    '/api/task/add', '/api/task/delete', '/api/flashcards/review', '/api/flashcards/bury', '/api/water/set',
+    '/api/task/part', '/api/task/add', '/api/task/delete', '/api/flashcards/review', '/api/flashcards/bury', '/api/water/set',
     '/api/weight/set', '/api/calories/add', '/api/calories/delete', '/api/gym/add', '/api/study/session',
     '/api/note/save']);
   const NO_CACHE = new Set(['/api/sync', '/api/pending', '/api/ping', '/api/login']);
@@ -2058,12 +2067,10 @@ function drawBrowseList() {
 // Card editor. Opened from the browser, the "+ New" buttons or during study;
 // `back` says where to return afterwards.
 let cardEdit = null; // { id, back: 'browse'|'study'|'cards' }
-// Concept cards (like the Mac's card dialog): field tags, the paper it came from
+// Concept cards (like the Mac's card dialog): the paper it came from
 // (about 5 cards a paper), an example. A new card with no answer is saved as a
 // question to write (cards_to_write.json), never studied until answered.
 const CARDS_PER_PAPER = 5;
-const cardTags = () => { const n = {}; for (const c of [...(X.flashcards || []), ...(X.cards_to_write || [])]) for (const t of c.tags || []) if (!t.includes(':')) n[t] = (n[t] || 0) + 1;
-  return Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b)); };
 const cardPapers = () => [...new Set([...(X.flashcards || []), ...(X.cards_to_write || [])].filter(c => c.paper).sort((a, b) => (b.created || '').localeCompare(a.created || '')).map(c => c.paper))];
 const fromPaper = (p, except) => { const k = (p || '').trim().toLowerCase(); return k ? [...(X.flashcards || []), ...(X.cards_to_write || [])].filter(c => c.id !== except && (c.paper || '').trim().toLowerCase() === k).length : 0; };
 function _cePaperLine() {
@@ -2072,13 +2079,6 @@ function _cePaperLine() {
   const n = fromPaper(p, cardEdit && (cardEdit.id || cardEdit.toWriteId)) + 1;
   el.textContent = p ? `${n} of ${CARDS_PER_PAPER} from this paper` : '';
   el.style.color = n > CARDS_PER_PAPER ? 'var(--warn)' : '';
-}
-function _ceTag(t) { const b = [...document.querySelectorAll('#ce-tags .chip')].find(x => x.dataset.t === t); if (b) b.classList.toggle('on'); }
-function _ceNewTag() {
-  const t = (prompt('New field') || '').trim().toLowerCase().replace(/\s+/g, '-');
-  if (!t) return;
-  if (![...document.querySelectorAll('#ce-tags .chip')].some(x => x.dataset.t === t))
-    document.getElementById('ce-tags').insertAdjacentHTML('afterbegin', `<button class="chip on" data-t="${esc(t)}" onclick="_ceTag(this.dataset.t)">${esc(t)}</button>`);
 }
 function _ceInput() {
   const btn = document.getElementById('ce-save');
@@ -2091,7 +2091,6 @@ function openCardEditor(id, deck = '', back, toWriteId) {
   cardEdit = { id, toWriteId: q ? q.id : null, back: back || (document.getElementById('sheet').classList.contains('open') ? (study ? 'study' : 'browse') : 'cards') };
   const decks = allDecks();
   const cur = c ? (c.deck || '') : q ? (q.deck || '') : deck;
-  const tags = (c || q || {}).tags || [];
   const html = `
     <label class="small muted">Question</label>
     <textarea id="ce-front" class="inp" style="width:100%;min-height:80px;margin:4px 0 12px">${esc(c ? c.front : q ? q.front : '')}</textarea>
@@ -2102,10 +2101,6 @@ function openCardEditor(id, deck = '', back, toWriteId) {
     <label class="small muted">Deck</label>
     <input id="ce-deck" class="inp" style="width:100%;margin:4px 0 14px" list="ce-decks" placeholder="No deck" value="${esc(cur)}">
     <datalist id="ce-decks">${decks.map(d => `<option value="${esc(d)}">`).join('')}</datalist>
-    <label class="small muted">Field</label>
-    <div class="chips" id="ce-tags" style="margin:6px 0 14px;flex-wrap:wrap">${[...new Set([...tags, ...cardTags()])].map(t =>
-      `<button class="chip${tags.includes(t) ? ' on' : ''}" data-t="${esc(t)}" onclick="_ceTag(this.dataset.t)">${esc(t)}</button>`).join('')}
-      <button class="chip" onclick="_ceNewTag()">+</button></div>
     <label class="small muted">Paper</label>
     <input id="ce-paper" class="inp" style="width:100%;margin:4px 0 4px" list="ce-papers" oninput="_cePaperLine()" value="${esc((c || q || {}).paper || '')}">
     <datalist id="ce-papers">${cardPapers().map(p => `<option value="${esc(p)}">`).join('')}</datalist>
@@ -2149,7 +2144,8 @@ async function saveCard() {
   const deck = document.getElementById('ce-deck').value.trim();
   const example = document.getElementById('ce-ex').value.trim();
   const paper = document.getElementById('ce-paper').value.trim();
-  const tags = [...document.querySelectorAll('#ce-tags .chip.on')].map(x => x.dataset.t);
+  // Tags are kept as they were (no field picker any more).
+  const tags = ((cardEdit && ((cardEdit.id && (X.flashcards || []).find(x => x.id === cardEdit.id)) || (cardEdit.toWriteId && (X.cards_to_write || []).find(x => x.id === cardEdit.toWriteId)))) || {}).tags || [];
   const editing = !!(cardEdit && cardEdit.id);
   if (!front || (editing && !backTxt)) { alert(editing ? 'Both sides need text.' : 'The card needs a question.'); return; }
   const btn = document.getElementById('ce-save');
@@ -2185,7 +2181,7 @@ function openToWrite(deck) {
   if (deck !== undefined) toWriteDeck = deck;
   const l = [...(X.cards_to_write || [])].filter(q => !toWriteDeck || q.deck === toWriteDeck).sort((a, b) => (a.created || '').localeCompare(b.created || ''));
   const html = `<div class="card" style="padding-top:4px;padding-bottom:4px">${l.map(q => `<div class="plan-row" onclick="openCardEditor(null, '', 'cards', ${esc(JSON.stringify(q.id))})">
-    <div class="grow"><div style="font-size:15px">${esc(q.front)}</div><div class="small muted">${esc([q.paper, (q.tags || []).join(', ')].filter(Boolean).join(' · '))}</div></div>
+    <div class="grow"><div style="font-size:15px">${esc(q.front)}</div><div class="small muted">${esc(q.paper || '')}</div></div>
     <button class="nf-more" onclick="event.stopPropagation();deleteToWrite(${esc(JSON.stringify(q.id))})" aria-label="Delete">×</button></div>`).join('')}</div>`;
   if (!l.length) { closeSheet(); renderCards(); return; }
   if (document.getElementById('sheet').classList.contains('open')) { document.getElementById('sh-title').textContent = 'To write'; document.getElementById('sh-right').innerHTML = ''; setSheet(html); }
@@ -4121,10 +4117,43 @@ function renderTasks() {
          ontouchstart="ctxTouchStart(event,${esc(JSON.stringify(t.id))})"
          ontouchend="ctxTouchEnd()" ontouchmove="ctxTouchEnd()"
          role="button" aria-label="${esc(t.title)}">
-      <div class="task-check"><div class="task-check-mark"></div></div>
-      <div style="flex:1;min-width:0"><div class="task-title">${esc(t.title)}${(t.tags || []).map(g => ` <span class="task-tag">${esc(g)}</span>`).join('')}</div>${taskEventLine(t)}</div>
+      <div class="task-check" style="align-self:flex-start;margin-top:1px"><div class="task-check-mark"></div></div>
+      <div style="flex:1;min-width:0"><div style="display:flex;align-items:center"><div class="task-title">${esc(t.title)}${(t.tags || []).map(g => ` <span class="task-tag">${esc(g)}</span>`).join('')}</div>${taskPartsCount(t)}</div>${taskEventLine(t)}${taskPartsList(t)}</div>
     </div>`).join('');
 }
+// Task parts (like the Mac): "1 of 3" with a chevron that opens the checklist.
+// The last part ticked finishes the task.
+const taskPartsOpen = new Set();
+function taskPartsCount(t) {
+  const ps = t.parts || [];
+  if (!ps.length) return '';
+  const n = t.doneOn ? ps.length : ps.filter(p => p.d).length;
+  return `<div class="task-pn${taskPartsOpen.has(t.id) ? ' open' : ''}" onclick="event.stopPropagation();toggleTaskPartsOpen(${esc(JSON.stringify(t.id))})">${n} of ${ps.length}<span class="chev">⌄</span></div>`;
+}
+function taskPartsList(t) {
+  const ps = t.parts || [];
+  if (!ps.length || !taskPartsOpen.has(t.id)) return '';
+  const id = esc(JSON.stringify(t.id));
+  return `<div class="task-parts">${ps.map((p, i) => `<div class="task-part${t.doneOn || p.d ? ' on' : ''}" onclick="event.stopPropagation();tickTaskPart(${id}, ${i})">
+    <div class="box">${t.doneOn || p.d ? '✓' : ''}</div><div class="lbl">${esc(p.t)}</div></div>`).join('')}</div>`;
+}
+function toggleTaskPartsOpen(id) {
+  if (!taskPartsOpen.delete(id)) taskPartsOpen.add(id);
+  renderTasks();
+}
+async function tickTaskPart(id, i) {
+  const today = todayUTC();
+  const t = tasks.find(x => x.id === id);
+  const p = t && (t.parts || [])[i];
+  if (!p) return;
+  if (t.doneOn && !p.d) (t.parts || []).forEach(x => { x.d = true; }); // shown ticked while done
+  if (p.d) { delete p.d; delete t.doneOn; }
+  else { p.d = true; if (t.parts.every(x => x.d)) t.doneOn = today; }
+  renderTasks();
+  try { await postJSON('/api/task/part', { id, i, today }); }
+  catch (e) { alert('Could not save: ' + e.message); await loadData(); }
+}
+
 // The calendar event a task is for (linked in the Mac app), with a countdown.
 function taskEventLine(t) {
   if ((!t.event || !t.eventStart) && t.deadline && !t.doneOn) {
@@ -5230,6 +5259,8 @@ function openTaskSheet(id) {
   openSheet('Edit task', `
     <label class="small muted">Task</label>
     <input class="inp" id="tk-title" value="${esc(t.title)}" style="width:100%;margin:4px 0 12px">
+    <label class="small muted">Parts</label>
+    <textarea class="inp" id="tk-parts" rows="3" style="width:100%;margin:4px 0 12px">${esc((t.parts || []).map(p => p.t).join('\n'))}</textarea>
     ${taskTagsField(t)}
     <div style="display:flex;gap:8px">
       <div style="flex:1.4;min-width:0"><label class="small muted">Deadline</label>
@@ -5256,6 +5287,8 @@ async function saveTaskSheet(id, removeDeadline) {
     const dl = _isoLocal(date, time);
     if (dl !== (t.deadline || '').slice(0, 23)) body.deadline = dl;
   }
+  const parts = document.getElementById('tk-parts').value.split('\n').map(x => x.trim()).filter(Boolean);
+  if (JSON.stringify(parts) !== JSON.stringify((t.parts || []).map(p => p.t))) body.parts = parts;
   const tags = readTaskTags();
   try {
     if (Object.keys(body).length > 1) await postJSON('/api/task/edit', body);
@@ -5839,16 +5872,10 @@ function openDeck(d) {
     <button class="btn" style="width:100%;color:var(--warn)" onclick="deleteDeckWeb(${esc(JSON.stringify(d))}, ${n})">Delete deck</button>
 `);
 }
-// Concepts-style decks: study one field, and the questions still to write.
+// The questions still to write in a deck.
 function _deckFields(d) {
-  const used = new Set([...(X.flashcards || []), ...(X.cards_to_write || [])].filter(c => c.deck === d).flatMap(c => c.tags || []));
-  const fields = cardTags().filter(t => used.has(t));
   const tw = (X.cards_to_write || []).filter(q => q.deck === d).length;
-  const dj = esc(JSON.stringify(d));
-  return (fields.length ? `<div class="chips" style="flex-wrap:wrap;margin-bottom:${tw ? 12 : 22}px">${fields.map(t => {
-      const due = (X.flashcards || []).filter(c => c.deck === d && (c.tags || []).includes(t) && cIsDue(c) && !c.suspended).length;
-      return `<button class="chip" data-t="${esc(t)}" onclick="closeSheet();startStudy(${dj}, ${due ? 'false' : 'true'}, this.dataset.t)">${esc(t)}${due ? ' · ' + due : ''}</button>`; }).join('')}</div>` : '')
-    + (tw ? `<button class="btn" style="width:100%;margin-bottom:22px;min-height:48px" onclick="openToWrite(${dj})">To write · ${tw}</button>` : '');
+  return tw ? `<button class="btn" style="width:100%;margin-bottom:22px;min-height:48px" onclick="openToWrite(${esc(JSON.stringify(d))})">To write · ${tw}</button>` : '';
 }
 async function newDeckWeb() {
   const name = (prompt('New deck name') || '').trim();
@@ -6037,7 +6064,7 @@ async function tickTask(id) {
   const today = todayUTC();
   const t = tasks.find(x => x.id === id);
   if (!t) return;
-  if (t.doneOn) { delete t.doneOn; } else { t.doneOn = today; }
+  if (t.doneOn) { delete t.doneOn; } else { t.doneOn = today; (t.parts || []).forEach(p => { p.d = true; }); }
   renderTasks();
   try {
     const r = await fetch('/api/task', {

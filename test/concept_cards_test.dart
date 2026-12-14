@@ -96,7 +96,7 @@ void main() {
     await t.tap(find.byWidgetPredicate((w) => w is WordText && w.data == 'Concepts'));
     await settle();
     await shot('deck');
-    expect(find.text('stats'), findsOneWidget);
+    expect(find.text('stats'), findsNothing); // no field tabs
     await t.tap(find.text('To write  1'));
     await settle();
     expect(find.text('What is a 50% time horizon?'), findsOneWidget);
@@ -105,6 +105,7 @@ void main() {
     await settle();
     expect(find.text('Write the answer'), findsOneWidget);
     expect(find.text('2 of 5 from this paper'), findsOneWidget);
+    expect(find.text('FIELD'), findsNothing);
     await t.enterText(find.widgetWithText(TextField, 'Answer'), 'How long a task a model finishes half the time.');
     await t.pump();
     await shot('dialog');
@@ -115,6 +116,8 @@ void main() {
     await settle();
     expect(s.cardsToWrite, isEmpty);
     expect(s.ankiCards.map((c) => c.front), contains('What is a 50% time horizon?'));
+    // No field picker, but tags the question had are kept.
+    expect(s.ankiCards.firstWhere((c) => c.front == 'What is a 50% time horizon?').tags, ['ai-safety']);
 
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 1));

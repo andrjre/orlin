@@ -39,7 +39,7 @@ const cards = [...Array(14)].map((_, i) => ({
   due: day(i % 3 ? 0 : 2), interval: 1, ease: 2.5, reps: i % 4,
 }));
 const data = {
-  habits, tasks: [{ id: 't1', title: 'Post an item', done: false }, { id: 't2', title: 'Email tutor', done: false }],
+  habits, tasks: [{ id: 't1', title: 'Post an item', done: false }, { id: 't2', title: 'Essay', parts: [{ t: 'Outline', d: true }, { t: 'Draft' }, { t: 'Edit' }] }],
   settings: { archived: [], pinned: [], calendars: [], taskTags: [] }, events: [],
   gym: [...Array(10)].map((_, i) => ({ id: 'g' + i, date: day(-i * 3), title: i % 2 ? 'Upper A' : 'Lower A', exercises: [] })),
   weight: [{ date: day(-30), kg: 82 }, { date: day(-10), kg: 80.6 }, { date: day(-1), kg: 79.8 }],

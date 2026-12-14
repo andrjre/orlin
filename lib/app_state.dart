@@ -1471,6 +1471,32 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Sets a task's parts from their titles, in order. A part whose title is
+  /// kept keeps its tick.
+  Future<void> setTaskParts(Task t, List<String> titles) async {
+    final clean = [for (final x in titles) if (x.trim().isNotEmpty) x.trim()];
+    final old = {for (final p in t.parts) p.title: p.done};
+    if (clean.length == t.parts.length && [for (var i = 0; i < clean.length; i++) clean[i] == t.parts[i].title].every((b) => b)) return;
+    _checkpoint('Edit task', {UndoPart.tasks});
+    t.parts = [for (final x in clean) TaskPart(x, done: old[x] ?? false)];
+    await store.saveTasks(tasks);
+    notifyListeners();
+  }
+
+  /// Ticks or unticks part [i]. Returns true when every part is now done and
+  /// the task isn't yet (the caller then ticks the task, with its animation).
+  /// Unticking a part of a done task reopens the task.
+  Future<bool> toggleTaskPart(Task t, int i) async {
+    if (i < 0 || i >= t.parts.length) return false;
+    _checkpoint('Tick part', {UndoPart.tasks});
+    final p = t.parts[i];
+    p.done = !p.done;
+    if (!p.done && t.done) t.doneOn = null;
+    await store.saveTasks(tasks);
+    notifyListeners();
+    return !t.done && t.parts.every((p) => p.done);
+  }
+
   /// Adds a task; with [deadline] it also goes on the calendar.
   Future<void> addTask(String title, {DateTime? deadline}) async {
     _checkpoint('Add task', {UndoPart.tasks, UndoPart.events});
@@ -1569,6 +1595,10 @@ class AppState extends ChangeNotifier {
     _checkpoint(t.done ? 'Untick task' : 'Tick task', {UndoPart.tasks, UndoPart.events});
     t.doneOn = t.done ? null : todayKey;
     if (t.done) {
+      // Done means every part is done; unticking leaves the parts as they were.
+      for (final p in t.parts) {
+        p.done = true;
+      }
       // A finished task no longer has a deadline: drop it and its calendar/Focus event.
       if (t.deadlineEventId != null) await deleteLocalEvent(t.deadlineEventId!);
       t.deadlineEventId = null;

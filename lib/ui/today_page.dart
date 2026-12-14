@@ -890,6 +890,15 @@ void _toggleParts(String name) {
   _openParts.value = s;
 }
 
+/// Tasks whose parts checklist is open (by id), kept while the app runs.
+final _openTaskParts = ValueNotifier<Set<String>>({});
+
+void _toggleTaskParts(String id) {
+  final s = {..._openTaskParts.value};
+  if (!s.remove(id)) s.add(id);
+  _openTaskParts.value = s;
+}
+
 class _HabitTile extends StatelessWidget {
   const _HabitTile(
       {super.key,
@@ -1160,8 +1169,10 @@ class _HabitTile extends StatelessWidget {
 
 /// One part in an open checklist: tap to tick it on its own; done parts are crossed out.
 class _PartRow extends StatelessWidget {
-  const _PartRow({required this.label, required this.done, required this.color, required this.onTap});
+  const _PartRow({required this.label, required this.done, required this.color, required this.onTap,
+      this.indent = 44});
   final String label;
+  final double indent;
   final bool done;
   final Color color;
   final VoidCallback onTap;
@@ -1174,8 +1185,8 @@ class _PartRow extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Padding(
-          // Lined up with the habit's name (34 icon + 10 gap).
-          padding: const EdgeInsets.fromLTRB(44, 5, 8, 5),
+          // Lined up with the name: a habit's (34 icon + 10 gap) or a task's.
+          padding: EdgeInsets.fromLTRB(indent, 5, 8, 5),
           child: Row(children: [
             AnimatedContainer(
               duration: const Duration(milliseconds: 160),
@@ -1433,39 +1444,68 @@ class _TaskTile extends StatelessWidget {
 
   Future<void> _showEditDialog(BuildContext context) async {
     final ctrl = TextEditingController(text: task.title);
+    final parts = [for (final p in task.parts) TextEditingController(text: p.title)];
+    Future<void> save(BuildContext ctx) async {
+      await state.editTask(task, ctrl.text);
+      await state.setTaskParts(task, [for (final c in parts) c.text]);
+      if (ctx.mounted) Navigator.pop(ctx);
+    }
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) => AlertDialog(
         title: const Text('Edit task'),
         content: SizedBox(
-          width: 320,
-          child: TextField(
-            cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
-            controller: ctrl,
-            autofocus: true,
-            decoration: const InputDecoration(
-                isDense: true, border: OutlineInputBorder()),
-            style: const TextStyle(fontSize: 13),
-            onSubmitted: (_) async {
-              await state.editTask(task, ctrl.text);
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
+          width: 360,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              TextField(
+                cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+                controller: ctrl,
+                autofocus: true,
+                decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+                style: const TextStyle(fontSize: 13),
+                onSubmitted: (_) => save(ctx),
+              ),
+              const SizedBox(height: 18),
+              const Text('PARTS', style: Txt.label),
+              const SizedBox(height: 8),
+              for (final c in parts)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(children: [
+                    Expanded(
+                      child: TextField(
+                        cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
+                        controller: c,
+                        autofocus: c.text.isEmpty,
+                        style: const TextStyle(fontSize: 13),
+                        decoration: const InputDecoration(hintText: 'Part', isDense: true),
+                        onSubmitted: (_) => setS(() => parts.add(TextEditingController())),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Remove part',
+                      icon: const Icon(Icons.close, size: 16),
+                      color: Palette.muted,
+                      onPressed: () => setS(() => parts.remove(c)),
+                    ),
+                  ]),
+                ),
+              TextButton.icon(
+                onPressed: () => setS(() => parts.add(TextEditingController())),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add part'),
+              ),
+            ]),
           ),
         ),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () async {
-              await state.editTask(task, ctrl.text);
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => save(ctx), child: const Text('Save')),
         ],
-      ),
+      )),
     );
-    disposeAfterClose([ctrl]);
+    disposeAfterClose([ctrl, ...parts]);
   }
 
   Future<void> _showTagsDialog(BuildContext context) async {
@@ -1570,7 +1610,7 @@ class _TaskTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: state,
+      listenable: Listenable.merge([state, _openTaskParts]),
       builder: (context, _) => _build(context),
     );
   }
@@ -1586,6 +1626,8 @@ class _TaskTile extends StatelessWidget {
     final carried = !t.done;
     final overdue = t.isOverdue;
     final dlColor = overdue ? Palette.warn : Palette.muted;
+    final hasParts = t.parts.isNotEmpty;
+    final open = hasParts && _openTaskParts.value.contains(t.id);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 240),
       padding: const EdgeInsets.fromLTRB(6, 2, 4, 2),
@@ -1645,6 +1687,20 @@ class _TaskTile extends StatelessWidget {
                       : _StrikeSweep(text: t.title, progress: sweep),
                 ),
               ),
+              if (hasParts) ...[
+                Text(showDone ? '${t.parts.length} of ${t.parts.length}' : '${t.partsDone} of ${t.parts.length}',
+                    style: const TextStyle(fontSize: 12, color: Palette.muted)),
+                IconButton(
+                  tooltip: open ? 'Hide parts' : 'Show parts',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _toggleTaskParts(t.id),
+                  icon: AnimatedRotation(
+                    turns: open ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: const Icon(Icons.expand_more, size: 18, color: Palette.muted),
+                  ),
+                ),
+              ],
               if (carried)
                 Container(
                   margin: const EdgeInsets.only(right: 6),
@@ -1744,6 +1800,31 @@ class _TaskTile extends StatelessWidget {
                 onPressed: () => state.deleteTask(t),
               ),
             ],
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: !open
+                ? const SizedBox(width: double.infinity)
+                : TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: 1),
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOut,
+                    builder: (_, a, child) => Opacity(opacity: a, child: child),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      for (var i = 0; i < t.parts.length; i++)
+                        _PartRow(
+                          label: t.parts[i].title,
+                          done: showDone || t.parts[i].done,
+                          color: Palette.accent,
+                          indent: dragIndex != null ? 77 : 53,
+                          onTap: () async {
+                            if (await state.toggleTaskPart(t, i)) onTick();
+                          },
+                        ),
+                      const SizedBox(height: 4),
+                    ])),
           ),
           // Tags row
           if (t.tags.isNotEmpty && !t.done)

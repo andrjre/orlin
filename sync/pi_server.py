@@ -443,7 +443,34 @@ def _toggle_task(task_id: str, today: str) -> None:
                 t.pop('doneOn', None)
             else:
                 t['doneOn'] = today
+                # Done means every part is done (like the Mac's toggleTask).
+                for p in t.get('parts') or []:
+                    p['d'] = True
             break
+    _save_tasks(tasks)
+    _sync_file_to_mac('tasks.json')
+
+
+def _toggle_task_part(task_id: str, i: int, today: str) -> None:
+    """Ticks or unticks part i. The last part ticked finishes the task;
+    unticking a part of a done task reopens it (Mac toggleTaskPart)."""
+    tasks = _load_tasks()
+    for t in tasks:
+        if t.get('id') == task_id:
+            parts = t.get('parts') or []
+            if not 0 <= i < len(parts):
+                raise ValueError('no such part')
+            p = parts[i]
+            if p.get('d'):
+                p.pop('d', None)
+                t.pop('doneOn', None)
+            else:
+                p['d'] = True
+                if all(x.get('d') for x in parts):
+                    t['doneOn'] = today
+            break
+    else:
+        raise ValueError('task not found')
     _save_tasks(tasks)
     _sync_file_to_mac('tasks.json')
 
@@ -1114,6 +1141,24 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._err(500, str(e))
 
+        elif path == '/api/task/part':
+            task_id = str(body.get('id') or '').strip()
+            today = str(body.get('today') or '').strip()
+            try:
+                i = int(body.get('i'))
+            except (TypeError, ValueError):
+                i = -1
+            if not task_id or not today or i < 0:
+                self._err(400, 'id, i and today required')
+                return
+            try:
+                _toggle_task_part(task_id, i, today)
+                self._json({'ok': True})
+            except ValueError as e:
+                self._err(404, str(e))
+            except Exception as e:
+                self._err(500, str(e))
+
         elif path == '/api/task/delete':
             task_id = body.get('id', '').strip()
             if not task_id:
@@ -1572,6 +1617,12 @@ class Handler(BaseHTTPRequestHandler):
                     for t in tasks:
                         if t.get('id') == tid:
                             if title: t['title'] = title
+                            if isinstance(body.get('parts'), list):
+                                # Titles in order; a kept title keeps its tick.
+                                was = {p.get('t'): p.get('d') for p in t.get('parts') or []}
+                                ps = [str(x).strip() for x in body['parts'] if str(x).strip()]
+                                t['parts'] = [dict({'t': x}, **({'d': True} if was.get(x) else {})) for x in ps]
+                                if not t['parts']: t.pop('parts')
                             if has_dl:
                                 if dl:
                                     t['deadline'] = dl

@@ -581,5 +581,14 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   Days a week, then "Goal on those days" + Unit (New habit: Days a week + Goal a day / Minutes a day). Phone mirrors it
   (`hDayStatus`, `hCountsOn` in period-core; the test compares both). Parts checklist rows: no IntrinsicHeight (it made
   opening jerky); AnimatedSize easeOutCubic 240 ms plus a fade.
+- Fields removed (14 Dec, Andre: "i dont like field"): no Field picker in the card dialog (Mac, phone), no field tabs in a
+  deck (only All · To write N when there are questions to write), no FIELD column in To write, no field chips in the
+  phone deck sheet. Card tags still exist and are kept on save (note:… tags etc.); `cardTags`/`cardTagsIn` are unused by the UI.
+- Task parts (14 Dec): `Task.parts` (`TaskPart` {t, d}, JSON `parts`) like habit parts. Edit task has a PARTS list
+  (`setTaskParts`: a kept title keeps its tick). Today tile: "1 of 3" + chevron opens a checklist (`_PartRow`,
+  `_openTaskParts`); ticking the last part ticks the task with its animation (`toggleTaskPart` returns true);
+  unticking a part of a done task reopens it; ticking the task ticks every part. Pi `/api/task/part` {id, i, today},
+  `/api/task/edit` takes `parts` (titles), `_toggle_task` ticks parts. Phone: same count + checklist on task rows,
+  Parts textarea (one per line) in the task sheet. test/task_parts_test.dart.
 - Fractions are spaced everywhere: "0 / 10", "1 / 3 this week" (Andre, 13 Dec: unspaced "0/10" looked out of place).
   Only the Today ring's big number stays "1/5".

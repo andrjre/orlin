@@ -3,8 +3,9 @@
 class Task {
   Task({required this.id, required this.title, required this.created,
         this.doneOn, this.deadline, this.deadlineEventId, List<String>? tags,
-        this.eventUid, this.eventTitle, this.eventStart})
-      : tags = tags ?? [];
+        this.eventUid, this.eventTitle, this.eventStart, List<TaskPart>? parts})
+      : tags = tags ?? [],
+        parts = parts ?? [];
 
   final String id;
   String title;
@@ -30,6 +31,12 @@ class Task {
   String? eventUid;
   String? eventTitle;
   DateTime? eventStart;
+
+  /// Steps of the task, ticked one by one (JSON `parts`). Ticking the last
+  /// one finishes the task.
+  List<TaskPart> parts;
+
+  int get partsDone => parts.where((p) => p.done).length;
 
   bool get done => doneOn != null;
 
@@ -57,6 +64,7 @@ class Task {
         if (eventUid != null) 'event': eventUid,
         if (eventTitle != null) 'eventTitle': eventTitle,
         if (eventStart != null) 'eventStart': eventStart!.toIso8601String(),
+        if (parts.isNotEmpty) 'parts': [for (final p in parts) p.toJson()],
       };
 
   factory Task.fromJson(Map<String, dynamic> j) => Task(
@@ -70,7 +78,20 @@ class Task {
         eventUid: j['event'] as String?,
         eventTitle: j['eventTitle'] as String?,
         eventStart: j['eventStart'] != null ? DateTime.tryParse(j['eventStart'] as String) : null,
+        parts: [for (final p in (j['parts'] as List?) ?? const []) TaskPart.fromJson(p as Map<String, dynamic>)],
       );
+}
+
+/// One step of a task: its text and whether it is done (JSON {t, d}).
+class TaskPart {
+  TaskPart(this.title, {this.done = false});
+  String title;
+  bool done;
+
+  Map<String, dynamic> toJson() => {'t': title, if (done) 'd': true};
+
+  factory TaskPart.fromJson(Map<String, dynamic> j) =>
+      TaskPart((j['t'] ?? '') as String, done: j['d'] == true);
 }
 
 /// One iCal feed (name shown in the Calendar tab, url is the private iCal link).
