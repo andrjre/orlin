@@ -590,5 +590,10 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   unticking a part of a done task reopens it; ticking the task ticks every part. Pi `/api/task/part` {id, i, today},
   `/api/task/edit` takes `parts` (titles), `_toggle_task` ticks parts. Phone: same count + checklist on task rows,
   Parts textarea (one per line) in the task sheet. test/task_parts_test.dart.
+- Card study time (14 Dec): a card session's minutes go to Study when it ends in any way (end screen, End session,
+  Study more, leaving the page: `_saveSession` from dispose), not only at the end screen. Time = gaps between actions
+  (flip, rate), each capped at 3 min, rounded to the minute (`studyClock` swappable for tests;
+  test/card_study_time_test.dart). Phone card study now saves time the same way when the study sheet closes
+  (`_studyTouch`, `_saveStudyTime`; it saved nothing before).
 - Fractions are spaced everywhere: "0 / 10", "1 / 3 this week" (Andre, 13 Dec: unspaced "0/10" looked out of place).
   Only the Today ring's big number stays "1/5".

@@ -3616,8 +3616,9 @@ function startStudy(deck, extra, field) {
     queue = [...reviews, ...learning, ...fresh];
   }
   if (!queue.length) { alert('Nothing to study in this deck right now.'); return; }
-  study = { deck, queue, idx: 0, flipped: false, counts: [0, 0, 0, 0], undo: null };
+  study = { deck, queue, idx: 0, flipped: false, counts: [0, 0, 0, 0], undo: null, start: new Date(), last: Date.now(), active: 0 };
   openSheet(field || (deck ? deck.split('::').pop() : 'All decks'), '', studyRight(), () => {
+    _saveStudyTime(study);
     study = null; cardEdit = null; document.getElementById('sheet').classList.remove('studying'); renderCards(); renderTodayTop(); });
   drawStudy();
 }
@@ -3653,7 +3654,22 @@ function drawStudy() {
   </div>`);
   _fcGestures(document.getElementById('fc-card'));
 }
-function flipStudy() { if (study && !study.flipped) { study.flipped = true; drawStudy(); } }
+// Card study time goes to Study like the Mac: gaps between taps, each at most
+// 3 minutes (time away doesn't count), saved when the session closes, early or not.
+function _studyTouch() {
+  if (!study || study.start == null) return;
+  const now = Date.now();
+  study.active += Math.min(now - study.last, 180000);
+  study.last = now;
+}
+function _saveStudyTime(st) {
+  if (!st || st.start == null || st.saved) return;
+  st.saved = true;
+  const prev = study; study = st; _studyTouch(); study = prev;
+  const minutes = Math.round(st.active / 60000);
+  if (minutes > 0) postJSON('/api/study/session', { start: st.start.toISOString(), minutes, habit: 'Study' }).catch(() => {});
+}
+function flipStudy() { if (study && !study.flipped) { _studyTouch(); study.flipped = true; drawStudy(); } }
 // Tap the card to show the answer; once shown, swipe right for Good, left for Again.
 function _fcGestures(el) {
   if (!el) return;
@@ -3707,6 +3723,7 @@ async function undoReview() {
   catch (err) { alert('Could not undo that review: ' + err.message); }
 }
 async function rateCard(r) {
+  _studyTouch();
   if (!study) return;
   const c = study.queue[study.idx];
   const before = JSON.stringify(c);

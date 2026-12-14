@@ -868,6 +868,10 @@ class _StudyView extends StatefulWidget {
   State<_StudyView> createState() => _StudyViewState();
 }
 
+/// The clock card study times itself with (tests swap it).
+@visibleForTesting
+DateTime Function() studyClock = DateTime.now;
+
 class _StudyViewState extends State<_StudyView> {
   int _idx = 0;
   bool _flipped = false;
@@ -876,6 +880,29 @@ class _StudyViewState extends State<_StudyView> {
   late final FocusNode _focus;
   late final DateTime _sessionStart;
   bool _sessionSaved = false;
+  // Time spent studying: gaps between actions, each capped, so a session left
+  // open while away doesn't count the time away.
+  static const _maxGap = Duration(minutes: 3);
+  Duration _active = Duration.zero;
+  late DateTime _lastAct;
+
+  void _touch() {
+    final now = studyClock();
+    final gap = now.difference(_lastAct);
+    _active += gap > _maxGap ? _maxGap : gap;
+    _lastAct = now;
+  }
+
+  /// Saves the time to Study once, whether the session ran out of cards or was
+  /// ended early (End session, another page, closing the app's view).
+  void _saveSession() {
+    if (_sessionSaved) return;
+    _sessionSaved = true;
+    _touch();
+    final mins = (_active.inSeconds + 30) ~/ 60;
+    if (mins <= 0) return;
+    widget.state.addStudySession(_sessionStart, mins);
+  }
   // undo stack: snapshot of card state + session state before each rating
   final _undo = <({int idx, List<int> counts, String cardId, Map<String, dynamic> snap, bool reinserted})>[];
 
@@ -884,7 +911,8 @@ class _StudyViewState extends State<_StudyView> {
     super.initState();
     digitKeysClaimed.value++; // 1-4 rate the card here, not switch pages
     _focus = FocusNode();
-    _sessionStart = DateTime.now();
+    _sessionStart = studyClock();
+    _lastAct = _sessionStart;
     _buildQueue();
   }
 
@@ -925,6 +953,7 @@ class _StudyViewState extends State<_StudyView> {
 
   @override
   void dispose() {
+    _saveSession();
     digitKeysClaimed.value--;
     _focus.dispose();
     super.dispose();
@@ -935,7 +964,7 @@ class _StudyViewState extends State<_StudyView> {
     final key = e.logicalKey;
     if (key == LogicalKeyboardKey.space) {
       // Space turns the card over, and back again.
-      if (_idx < _queue.length) setState(() => _flipped = !_flipped);
+      if (_idx < _queue.length) { _touch(); setState(() => _flipped = !_flipped); }
       return KeyEventResult.handled;
     }
     if (_flipped && _idx < _queue.length) {
@@ -998,16 +1027,11 @@ class _StudyViewState extends State<_StudyView> {
   Widget build(BuildContext context) {
     if (_idx >= _queue.length) {
       final total = _counts.fold(0, (a, b) => a + b);
-      final elapsed = DateTime.now().difference(_sessionStart);
+      if (!_sessionSaved) WidgetsBinding.instance.addPostFrameCallback((_) => _saveSession());
+      final elapsed = _active;
       final mins = elapsed.inMinutes;
       final secs = elapsed.inSeconds % 60;
       final timeLabel = mins > 0 ? '${mins}m ${secs}s' : '${secs}s';
-      if (!_sessionSaved && mins > 0) {
-        _sessionSaved = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          widget.state.addStudySession(_sessionStart, mins);
-        });
-      }
       return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.auto_awesome, color: Palette.accent, size: 40),
@@ -1104,7 +1128,7 @@ class _StudyViewState extends State<_StudyView> {
       Expanded(
         child: Center(
           child: GestureDetector(
-            onTap: () => setState(() => _flipped = true),
+            onTap: () { _touch(); setState(() => _flipped = true); },
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
               child: _flipped
@@ -1138,6 +1162,7 @@ class _StudyViewState extends State<_StudyView> {
   }
 
   Future<void> _rate(int rating) async {
+    _touch();
     final card = _queue[_idx];
     final snap = card.toJson();
     final countsBefore = List.of(_counts);
