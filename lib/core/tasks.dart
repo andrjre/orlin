@@ -317,24 +317,28 @@ enum CaretStyle { line, thick, block }
 
 /// The text caret and the font of text you type (every text field).
 class TypingPrefs {
-  TypingPrefs({this.caret = CaretStyle.line, this.font = 'system', this.spell = true});
+  TypingPrefs({this.caret = CaretStyle.line, this.font = 'system', this.spell = true, this.tabSize = 2});
 
   CaretStyle caret;
   /// system, sfmono, menlo or monaco.
   String font;
   /// Red underline under misspelled words in notes.
   bool spell;
+  /// Spaces Tab puts in (and takes out) in notes: 2 or 4.
+  int tabSize;
 
   static const fonts = ['system', 'sfmono', 'menlo', 'monaco'];
 
-  TypingPrefs copyWith({CaretStyle? caret, String? font, bool? spell}) =>
-      TypingPrefs(caret: caret ?? this.caret, font: font ?? this.font, spell: spell ?? this.spell);
+  TypingPrefs copyWith({CaretStyle? caret, String? font, bool? spell, int? tabSize}) => TypingPrefs(
+      caret: caret ?? this.caret, font: font ?? this.font, spell: spell ?? this.spell, tabSize: tabSize ?? this.tabSize);
 
-  Map<String, dynamic> toJson() => {'caret': caret.name, 'font': font, if (!spell) 'spell': false};
+  Map<String, dynamic> toJson() =>
+      {'caret': caret.name, 'font': font, if (!spell) 'spell': false, if (tabSize != 2) 'tab': tabSize};
 
   factory TypingPrefs.fromJson(Map<String, dynamic> j) => TypingPrefs(
         caret: CaretStyle.values.where((v) => v.name == j['caret']).firstOrNull ?? CaretStyle.line,
         font: fonts.contains(j['font']) ? j['font'] as String : 'system',
         spell: j['spell'] != false,
+        tabSize: j['tab'] == 4 ? 4 : 2,
       );
 }

@@ -28,7 +28,7 @@ void main() {
   state.addListener(() {
     final t = state.settings.typing;
     final now = Typing.prefs.value;
-    if (t.caret != now.caret || t.font != now.font) Typing.prefs.value = t;
+    if (t.caret != now.caret || t.font != now.font || t.tabSize != now.tabSize) Typing.prefs.value = t;
   });
   runApp(OrlinApp(state: state));
 }

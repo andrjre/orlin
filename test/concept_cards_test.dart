@@ -104,8 +104,11 @@ void main() {
     await t.tap(find.text('What is a 50% time horizon?'));
     await settle();
     expect(find.text('Write the answer'), findsOneWidget);
-    expect(find.text('2 of 5 from this paper'), findsOneWidget);
     expect(find.text('FIELD'), findsNothing);
+    expect(find.text('Paper'), findsNothing);
+    // Tags are one plain box: "ai-safety" shown, a typed one added.
+    expect(find.widgetWithText(TextField, 'ai-safety'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'ai-safety'), 'ai-safety, Time Horizons');
     await t.enterText(find.widgetWithText(TextField, 'Answer'), 'How long a task a model finishes half the time.');
     await t.pump();
     await shot('dialog');
@@ -116,8 +119,9 @@ void main() {
     await settle();
     expect(s.cardsToWrite, isEmpty);
     expect(s.ankiCards.map((c) => c.front), contains('What is a 50% time horizon?'));
-    // No field picker, but tags the question had are kept.
-    expect(s.ankiCards.firstWhere((c) => c.front == 'What is a 50% time horizon?').tags, ['ai-safety']);
+    final made = s.ankiCards.firstWhere((c) => c.front == 'What is a 50% time horizon?');
+    expect(made.tags, ['ai-safety', 'time-horizons']);
+    expect(made.paper, 'Horizons'); // no paper box, but the old paper is kept
 
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 1));

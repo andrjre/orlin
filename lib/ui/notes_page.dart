@@ -23,14 +23,15 @@ import 'spell.dart';
 import 'enter_field.dart';
 import 'theme.dart';
 
-String _fmtNoteDate(DateTime d) {
+/// The date beside a note in the list: a time today, else "12 Dec" (with the
+/// year when it isn't this year).
+String _shortNoteDate(DateTime d) {
   final now = DateTime.now();
   if (d.year == now.year && d.month == now.month && d.day == now.day) {
-    final h = d.hour.toString().padLeft(2, '0');
-    final m = d.minute.toString().padLeft(2, '0');
-    return 'Today $h:$m';
+    return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
-  return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+  const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return '${d.day} ${m[d.month - 1]}${d.year == now.year ? '' : ' ${d.year % 100}'}';
 }
 
 class _TabEntry {
@@ -564,14 +565,16 @@ end try''']);
     if (bulletM != null) {
       if (shift) {
         final ind = bulletM.group(1)!;
-        if (ind.length < 2) return;
-        final newLine = line.substring(2);
+        if (ind.isEmpty) return;
+        // Takes out one tab's worth (or what's left of it).
+        final cut = ind.length < Typing.tabSize ? ind.length : Typing.tabSize;
+        final newLine = line.substring(cut);
         ac.value = TextEditingValue(
           text: text.substring(0, lineStart) + newLine + text.substring(lineEnd),
-          selection: TextSelection.collapsed(offset: (sel.start - 2).clamp(lineStart, lineStart + newLine.length)),
+          selection: TextSelection.collapsed(offset: (sel.start - cut).clamp(lineStart, lineStart + newLine.length)),
         );
       } else {
-        const sp = '  ';
+        final sp = Typing.tab;
         ac.value = TextEditingValue(
           text: text.substring(0, lineStart) + sp + line + text.substring(lineEnd),
           selection: TextSelection.collapsed(offset: sel.start + sp.length),
@@ -579,7 +582,7 @@ end try''']);
       }
     } else {
       if (!shift) {
-        const sp = '  ';
+        final sp = Typing.tab;
         ac.value = TextEditingValue(
           text: text.substring(0, sel.start) + sp + text.substring(sel.end),
           selection: TextSelection.collapsed(offset: sel.start + sp.length),
@@ -670,7 +673,8 @@ end try''']);
     final box = _boxOnLine(text, lineStart);
     if (box != null && pos == box.$2) {
       final indent = box.$1 - 3 - lineStart;
-      final cut = indent >= 2 ? (lineStart, lineStart + 2) : (lineStart, box.$2);
+      final step = indent < Typing.tabSize ? indent : Typing.tabSize;
+      final cut = indent > 0 ? (lineStart, lineStart + step) : (lineStart, box.$2);
       ac.value = TextEditingValue(
         text: text.replaceRange(cut.$1, cut.$2, ''),
         selection: TextSelection.collapsed(offset: pos - (cut.$2 - cut.$1)),
@@ -2138,7 +2142,9 @@ end try''';
           ));
         }
       }
-      out.add(const Divider(height: 1, color: Palette.line));
+      // No lines between folders (Andre: the list felt heavy); a little air
+      // after each top-level folder instead.
+      if (depth == 0) out.add(const SizedBox(height: 4));
     }
   }
 
@@ -2352,7 +2358,6 @@ end try''';
     _buildFolderWidgets(items, allFolders, allNotes, '', 0);
     for (final n in rootNotes) {
       items.add(_draggableNote(n, indent: 0));
-      items.add(const Divider(height: 1, color: Palette.line));
     }
 
     return _buildShell(
@@ -3094,7 +3099,7 @@ class _FolderRowState extends State<_FolderRow> {
           bottom: placing && _zone > 0 ? edge : BorderSide.none,
         ),
       ),
-      padding: EdgeInsets.fromLTRB(indent, placing && _zone < 0 ? 6 : 8, 8, placing && _zone > 0 ? 6 : 8),
+      padding: EdgeInsets.fromLTRB(indent, placing && _zone < 0 ? 3 : 5, 8, placing && _zone > 0 ? 3 : 5),
       child: Row(
         children: [
           Icon(
@@ -3318,7 +3323,8 @@ class _NoteRow extends StatelessWidget {
               : openInTab
                   ? Palette.accent.withValues(alpha: 0.03)
                   : Colors.transparent,
-          padding: EdgeInsets.fromLTRB(14.0 + indent * 14.0, 10, 8, 10),
+          // One quiet line: title, and the date at the right (search hits add their snippet).
+          padding: EdgeInsets.fromLTRB(14.0 + indent * 14.0, 5, 8, 5),
           child: Row(
             children: [
               Expanded(
@@ -3330,37 +3336,26 @@ class _NoteRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 12.5,
                         fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                         fontStyle: note.title.isEmpty ? FontStyle.italic : FontStyle.normal,
                         color: note.title.isEmpty ? Palette.muted : (selected ? Palette.accent : Palette.text),
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _fmtNoteDate(note.created.toLocal()),
-                      style: const TextStyle(fontSize: 10, color: Palette.muted),
-                    ),
                     if (snippet != null) ...[
                       const SizedBox(height: 1),
                       WordText(snippet!, maxLines: 2, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 11, color: Palette.muted, fontStyle: FontStyle.italic)),
-                    ] else if (note.body.trim().isNotEmpty) ...[
-                      const SizedBox(height: 1),
-                      WordText(
-                        note.body.trim().split('\n').first
-                            .replaceAll(RegExp(r'</?(center|right)>'), '')
-                            .replaceAll(RegExp(r'^#+\s*'), '')
-                            .replaceAll(RegExp(r'\*\*|~~|</?u>|</?kw>|`'), '')
-                            .replaceAll('*', ''),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11, color: Palette.muted),
-                      ),
                     ],
                   ],
                 ),
               ),
+              if (!hover)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: Text(_shortNoteDate(note.created.toLocal()),
+                      style: const TextStyle(fontSize: 10, color: Palette.muted)),
+                ),
               // Actions show on hover; a pinned note keeps its pin visible.
               if (hover || pinned)
                 IconButton(

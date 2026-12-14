@@ -595,5 +595,11 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   (flip, rate), each capped at 3 min, rounded to the minute (`studyClock` swappable for tests;
   test/card_study_time_test.dart). Phone card study now saves time the same way when the study sheet closes
   (`_studyTouch`, `_saveStudyTime`; it saved nothing before).
+- 14 Dec batch: Settings › Text › Tab width 2 / 4 spaces (`TypingPrefs.tabSize`, JSON `tab`; `Typing.tab`): Tab,
+  Shift+Tab and checkbox Backspace in notes use it (existing notes aren't re-indented). Notes list is lighter: one line
+  per note (title + short date, "14:02" / "12 Dec"), no first-line preview (search hits keep their snippet), 5 px row
+  padding, no divider lines between folders or notes. Cards: Paper removed from the dialog, To write and the phone
+  (a card's old `paper` is kept, `cardsFromPaper`/`cardPapers` unused by the UI); Tags is one plain box ("stats, ml",
+  lower-case, spaces -> '-'); tags with a colon (note:…) are hidden and kept.
 - Fractions are spaced everywhere: "0 / 10", "1 / 3 this week" (Andre, 13 Dec: unspaced "0/10" looked out of place).
   Only the Today ring's big number stays "1/5".

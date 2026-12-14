@@ -402,6 +402,16 @@ class _TypingSettings extends StatelessWidget {
           selected: {t.font},
           onSelectionChanged: (v) => set(t.copyWith(font: v.first)),
         )),
+        _CursorSettings._row('Tab width', SegmentedButton<int>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          segments: const [
+            ButtonSegment(value: 2, label: Text('2 spaces')),
+            ButtonSegment(value: 4, label: Text('4 spaces')),
+          ],
+          selected: {t.tabSize},
+          onSelectionChanged: (v) => set(t.copyWith(tabSize: v.first)),
+        )),
         _CursorSettings._row('Spell check in notes', Switch(
           value: t.spell,
           onChanged: (v) => set(t.copyWith(spell: v)),

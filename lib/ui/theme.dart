@@ -68,6 +68,10 @@ class Typing {
         _ => null,
       };
 
+  /// Spaces one Tab is worth in notes.
+  static int get tabSize => prefs.value.tabSize;
+  static String get tab => ' ' * prefs.value.tabSize;
+
   static const fontNames = {'system': 'System', 'sfmono': 'SF Mono', 'menlo': 'Menlo', 'monaco': 'Monaco'};
 
   /// SF Mono ships inside macOS but isn't reachable by name; load it from its file.

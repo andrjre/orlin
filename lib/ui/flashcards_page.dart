@@ -1365,8 +1365,6 @@ class _ToWriteView extends StatelessWidget {
   final List<String> decks;
   final VoidCallback onChanged;
 
-  static const _dim = TextStyle(fontSize: 12, color: Palette.muted);
-
   @override
   Widget build(BuildContext context) {
     final list = [...state.cardsToWrite.where((q) => deck == null || q.deck == deck)]
@@ -1379,7 +1377,6 @@ class _ToWriteView extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(18, 12, 12, 8),
             child: Row(children: [
               Expanded(flex: 5, child: Text('QUESTION', style: Txt.label)),
-              Expanded(flex: 3, child: Text('PAPER', style: Txt.label)),
               SizedBox(width: 40),
             ]),
           ),
@@ -1394,7 +1391,6 @@ class _ToWriteView extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(18, 10, 12, 10),
                 child: Row(children: [
                   Expanded(flex: 5, child: Text(c.front, style: const TextStyle(fontSize: 13))),
-                  Expanded(flex: 3, child: Text(c.paper, style: _dim, overflow: TextOverflow.ellipsis)),
                   SizedBox(
                     width: 40,
                     child: hover
@@ -1733,7 +1729,10 @@ class _CardDialogState extends State<_CardDialog> {
   late final TextEditingController _frontCtrl;
   late final TextEditingController _backCtrl;
   late final TextEditingController _exampleCtrl;
-  late final TextEditingController _paperCtrl;
+  // Paper has no field any more; a card's old paper is kept as it was.
+  late final String _paper;
+  // Tags typed as "stats, ml". Tags with a colon (note:…) aren't shown and are kept.
+  late final TextEditingController _tagsCtrl;
   late String _deck;
   late List<String> _tags;
 
@@ -1744,20 +1743,20 @@ class _CardDialogState extends State<_CardDialog> {
     _frontCtrl = TextEditingController(text: c?.front ?? widget.initialFront);
     _backCtrl = TextEditingController(text: c?.back ?? widget.initialBack);
     _exampleCtrl = TextEditingController(text: c?.example ?? '');
-    _paperCtrl = TextEditingController(text: c?.paper ?? widget.toWrite?.paper ?? '');
+    _paper = c?.paper ?? widget.toWrite?.paper ?? '';
     _tags = [...(c?.tags ?? widget.toWrite?.tags ?? const <String>[])];
+    _tagsCtrl = TextEditingController(text: _tags.where((t) => !t.contains(':')).join(', '));
     final at = widget.frontCursor;
     if (at != null && c == null) {
       _frontCtrl.selection = TextSelection.collapsed(offset: at.clamp(0, _frontCtrl.text.length));
     }
     _deck = widget.defaultDeck;
     _backCtrl.addListener(() => setState(() {}));
-    _paperCtrl.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
-    for (final c in [_frontCtrl, _backCtrl, _exampleCtrl, _paperCtrl]) {
+    for (final c in [_frontCtrl, _backCtrl, _exampleCtrl, _tagsCtrl]) {
       c.dispose();
     }
     super.dispose();
@@ -1769,8 +1768,14 @@ class _CardDialogState extends State<_CardDialog> {
     final front = _frontCtrl.text.trim();
     final back = _backCtrl.text.trim();
     if (front.isEmpty || (back.isEmpty && !_canBeQuestion)) return;
-    Navigator.pop<CardForm>(context, (front: front, back: back, example: _exampleCtrl.text.trim(), tags: _tags,
-        deck: _deck, paper: _paperCtrl.text.trim()));
+    final typed = <String>[];
+    for (final t in _tagsCtrl.text.split(',')) {
+      final k = t.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '-');
+      if (k.isNotEmpty && !typed.contains(k)) typed.add(k);
+    }
+    final tags = [..._tags.where((t) => t.contains(':')), ...typed];
+    Navigator.pop<CardForm>(context, (front: front, back: back, example: _exampleCtrl.text.trim(), tags: tags,
+        deck: _deck, paper: _paper));
   }
 
   Widget _field(TextEditingController c, String label, {int maxLines = 1, bool autofocus = false}) => EnterField(
@@ -1783,8 +1788,6 @@ class _CardDialogState extends State<_CardDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final paper = _paperCtrl.text.trim();
-    final fromPaper = widget.state.cardsFromPaper(paper, exceptId: widget.card?.id ?? widget.toWrite?.id);
     final question = _canBeQuestion && _backCtrl.text.trim().isEmpty;
     return AlertDialog(
       title: Text(widget.card != null ? 'Edit card' : widget.toWrite != null ? 'Write the answer' : 'New card'),
@@ -1817,29 +1820,8 @@ class _CardDialogState extends State<_CardDialog> {
                 onChanged: (v) => setState(() => _deck = v ?? ''),
               ),
             ],
-            const SizedBox(height: 14),
-            Autocomplete<String>(
-              initialValue: TextEditingValue(text: _paperCtrl.text),
-              optionsBuilder: (v) => widget.state.cardPapers
-                  .where((p) => v.text.isNotEmpty && p.toLowerCase().contains(v.text.toLowerCase()) && p != v.text),
-              onSelected: (p) => _paperCtrl.text = p,
-              fieldViewBuilder: (context, ctrl, focus, onSubmit) {
-                ctrl.addListener(() { if (_paperCtrl.text != ctrl.text) _paperCtrl.text = ctrl.text; });
-                return TextField(
-                  controller: ctrl,
-                  focusNode: focus,
-                  cursorWidth: Typing.caretWidth, cursorRadius: Typing.caretRadius, cursorColor: Typing.caretColor,
-                  decoration: const InputDecoration(labelText: 'Paper'),
-                  onSubmitted: (_) => onSubmit(),
-                );
-              },
-            ),
-            if (paper.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              // Counting this one: the 6th from a paper shows in the warning colour.
-              Text('${fromPaper + 1} of $cardsPerPaper from this paper',
-                  style: TextStyle(fontSize: 12, color: fromPaper + 1 > cardsPerPaper ? Palette.warn : Palette.muted)),
-            ],
+            const SizedBox(height: 12),
+            _field(_tagsCtrl, 'Tags'),
           ]),
         ),
       ),

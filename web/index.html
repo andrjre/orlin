@@ -2067,19 +2067,8 @@ function drawBrowseList() {
 // Card editor. Opened from the browser, the "+ New" buttons or during study;
 // `back` says where to return afterwards.
 let cardEdit = null; // { id, back: 'browse'|'study'|'cards' }
-// Concept cards (like the Mac's card dialog): the paper it came from
-// (about 5 cards a paper), an example. A new card with no answer is saved as a
+// Cards (like the Mac's card dialog): an example and tags. A new card with no answer is saved as a
 // question to write (cards_to_write.json), never studied until answered.
-const CARDS_PER_PAPER = 5;
-const cardPapers = () => [...new Set([...(X.flashcards || []), ...(X.cards_to_write || [])].filter(c => c.paper).sort((a, b) => (b.created || '').localeCompare(a.created || '')).map(c => c.paper))];
-const fromPaper = (p, except) => { const k = (p || '').trim().toLowerCase(); return k ? [...(X.flashcards || []), ...(X.cards_to_write || [])].filter(c => c.id !== except && (c.paper || '').trim().toLowerCase() === k).length : 0; };
-function _cePaperLine() {
-  const el = document.getElementById('ce-paper-n'); if (!el) return;
-  const p = document.getElementById('ce-paper').value.trim();
-  const n = fromPaper(p, cardEdit && (cardEdit.id || cardEdit.toWriteId)) + 1;
-  el.textContent = p ? `${n} of ${CARDS_PER_PAPER} from this paper` : '';
-  el.style.color = n > CARDS_PER_PAPER ? 'var(--warn)' : '';
-}
 function _ceInput() {
   const btn = document.getElementById('ce-save');
   if (btn && !(cardEdit && cardEdit.id)) btn.textContent = document.getElementById('ce-back').value.trim() ? 'Save' : 'Save question';
@@ -2101,10 +2090,8 @@ function openCardEditor(id, deck = '', back, toWriteId) {
     <label class="small muted">Deck</label>
     <input id="ce-deck" class="inp" style="width:100%;margin:4px 0 14px" list="ce-decks" placeholder="No deck" value="${esc(cur)}">
     <datalist id="ce-decks">${decks.map(d => `<option value="${esc(d)}">`).join('')}</datalist>
-    <label class="small muted">Paper</label>
-    <input id="ce-paper" class="inp" style="width:100%;margin:4px 0 4px" list="ce-papers" oninput="_cePaperLine()" value="${esc((c || q || {}).paper || '')}">
-    <datalist id="ce-papers">${cardPapers().map(p => `<option value="${esc(p)}">`).join('')}</datalist>
-    <div class="small muted" id="ce-paper-n" style="margin-bottom:14px"></div>
+    <label class="small muted">Tags</label>
+    <input id="ce-tags" class="inp" style="width:100%;margin:4px 0 14px" autocapitalize="none" value="${esc(((c || q || {}).tags || []).filter(t => !t.includes(':')).join(', '))}">
     ${c ? `<div class="small muted" style="margin-bottom:12px">${cardDueText(c)} · ${c.reviews || 0} reviews · ${c.lapses || 0} lapses</div>
       <div class="row" style="flex-wrap:wrap">
         <button class="btn" onclick="suspendCard(${esc(JSON.stringify(c.id))}, ${c.suspended ? 'false' : 'true'})">${c.suspended ? 'Unsuspend' : 'Suspend'}</button>
@@ -2120,7 +2107,6 @@ function openCardEditor(id, deck = '', back, toWriteId) {
   } else {
     openSheet(title, html, right, () => { cardEdit = null; });
   }
-  _cePaperLine();
   if (q) document.getElementById('ce-save').textContent = 'Save';
   if (!c) setTimeout(() => document.getElementById(q ? 'ce-back' : 'ce-front')?.focus(), 50);
 }
@@ -2143,9 +2129,12 @@ async function saveCard() {
   const backTxt = document.getElementById('ce-back').value.trim();
   const deck = document.getElementById('ce-deck').value.trim();
   const example = document.getElementById('ce-ex').value.trim();
-  const paper = document.getElementById('ce-paper').value.trim();
-  // Tags are kept as they were (no field picker any more).
-  const tags = ((cardEdit && ((cardEdit.id && (X.flashcards || []).find(x => x.id === cardEdit.id)) || (cardEdit.toWriteId && (X.cards_to_write || []).find(x => x.id === cardEdit.toWriteId)))) || {}).tags || [];
+  // No paper field any more: a card's old paper is kept. Tags typed "stats, ml";
+  // tags with a colon (note:…) aren't shown and are kept.
+  const was = (cardEdit && ((cardEdit.id && (X.flashcards || []).find(x => x.id === cardEdit.id)) || (cardEdit.toWriteId && (X.cards_to_write || []).find(x => x.id === cardEdit.toWriteId)))) || {};
+  const paper = was.paper || '';
+  const typed = [...new Set(document.getElementById('ce-tags').value.split(',').map(t => t.trim().toLowerCase().replace(/\s+/g, '-')).filter(Boolean))];
+  const tags = [...(was.tags || []).filter(t => t.includes(':')), ...typed];
   const editing = !!(cardEdit && cardEdit.id);
   if (!front || (editing && !backTxt)) { alert(editing ? 'Both sides need text.' : 'The card needs a question.'); return; }
   const btn = document.getElementById('ce-save');
@@ -2181,7 +2170,7 @@ function openToWrite(deck) {
   if (deck !== undefined) toWriteDeck = deck;
   const l = [...(X.cards_to_write || [])].filter(q => !toWriteDeck || q.deck === toWriteDeck).sort((a, b) => (a.created || '').localeCompare(b.created || ''));
   const html = `<div class="card" style="padding-top:4px;padding-bottom:4px">${l.map(q => `<div class="plan-row" onclick="openCardEditor(null, '', 'cards', ${esc(JSON.stringify(q.id))})">
-    <div class="grow"><div style="font-size:15px">${esc(q.front)}</div><div class="small muted">${esc(q.paper || '')}</div></div>
+    <div class="grow"><div style="font-size:15px">${esc(q.front)}</div></div>
     <button class="nf-more" onclick="event.stopPropagation();deleteToWrite(${esc(JSON.stringify(q.id))})" aria-label="Delete">×</button></div>`).join('')}</div>`;
   if (!l.length) { closeSheet(); renderCards(); return; }
   if (document.getElementById('sheet').classList.contains('open')) { document.getElementById('sh-title').textContent = 'To write'; document.getElementById('sh-right').innerHTML = ''; setSheet(html); }
