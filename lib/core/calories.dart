@@ -1744,8 +1744,15 @@ Future<({OffProduct? product, String? problem})> lookupBarcode(String barcode) a
 
 /// Words of a food name for matching: lower case, apostrophes dropped
 /// ("McDonald's" -> "mcdonalds").
-List<String> foodTokens(String name) => name.toLowerCase().replaceAll(RegExp(r"['’]"), '')
-    .split(RegExp(r'[^a-z0-9]+')).where((t) => t.isNotEmpty).toList();
+/// Domino's and Papa John's pizzas don't say "pizza" ("Domino's Pepperoni Passion (large, 1 slice)"),
+/// so a chain name sold by the slice also matches "pizza" ("dominos pizza", "papa johns pepperoni pizza").
+List<String> foodTokens(String name) {
+  final t = name.toLowerCase().replaceAll(RegExp(r"['’]"), '')
+      .split(RegExp(r'[^a-z0-9]+')).where((t) => t.isNotEmpty).toList();
+  final chain = t.isNotEmpty && (t[0] == 'dominos' || (t[0] == 'papa' && t.length > 1 && t[1] == 'johns'));
+  if (chain && (t.contains('slice') || t.contains('slices')) && !t.contains('pizza')) t.add('pizza');
+  return t;
+}
 
 /// Whether typed word [w] matches name word [t]: [t] starts with it, or (5+ letters)
 /// it is one letter off [t] or the start of [t] ("cheeseburgher", "mascapone").

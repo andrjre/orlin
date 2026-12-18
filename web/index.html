@@ -6783,9 +6783,17 @@ const _FOOD_ALIASES = { maccies: 'mcdonalds', maccys: 'mcdonalds', mcds: 'mcdona
 const _foodAliases = q => q.split(/\s+/).map(w => _FOOD_ALIASES[w] || w).join(' ');
 // 1000+ when every word matches; a name missing one word scores below that and is
 // only shown when nothing has every word (_bestOnly).
+// Same as foodTokens in lib/core/calories.dart: Domino's / Papa John's pizzas (sold by the
+// slice) also match "pizza", since their names don't say it.
+function _foodTokens(n) {
+  const t = n.split(/[^a-z0-9]+/).filter(Boolean);
+  const chain = t[0] === 'dominos' || (t[0] === 'papa' && t[1] === 'johns');
+  if (chain && (t.includes('slice') || t.includes('slices')) && !t.includes('pizza')) t.push('pizza');
+  return t;
+}
 function _foodScore(name, words, q) {
   const n = name.toLowerCase().replace(/['’]/g, '');
-  const tokens = n.split(/[^a-z0-9]+/).filter(Boolean);
+  const tokens = _foodTokens(n);
   const hits = words.filter(w => tokens.some(t => _wordMatch(w, t))).length;
   if (!hits || hits < words.length - 1) return 0;
   let s = hits === words.length ? 1010 : 10 + hits;

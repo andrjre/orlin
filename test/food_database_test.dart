@@ -53,6 +53,15 @@ void main() {
     expect(dominosMenu.where((f) => f.name.contains('stuffed crust (large')).length, greaterThan(20));
   });
 
+  test('Domino\'s and Papa John\'s pizzas match "pizza", sides don\'t', () {
+    expect(foodTokens("Domino's Pepperoni Passion / Pepperoni (large, 1 slice)"), contains('pizza'));
+    expect(foodTokens("Domino's Meateor (large, whole, 10 slices)"), contains('pizza'));
+    expect(foodTokens("Papa John's Pepperoni (1 slice, med)"), contains('pizza'));
+    expect(foodTokens("Domino's Chicken Kickers x7"), isNot(contains('pizza')));
+    expect(foodTokens('White bread, 1 slice (40g)'), isNot(contains('pizza')));
+    expect(foodTokens("Domino's Garlic Pizza Bread (per 100g)").where((t) => t == 'pizza').length, 1);
+  });
+
   test('old food names still give old log entries their macros', () {
     expect(commonFoodsMap["domino's meateor (1 slice m)"], isNull); // the old guess is gone…
     expect(commonFoodsMap["papa john's garden fresh (1 slice l)"]?.name, "Papa John's Garden Fresh (large, 1 slice)");
