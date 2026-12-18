@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_state.dart';
+import '../core/decks.dart';
 import '../core/flashcard.dart';
+import '../core/reverse_cards.dart';
 import 'enter_field.dart';
 import 'theme.dart';
 
@@ -37,7 +39,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
 
   List<Flashcard> get _cards {
     var cards = widget.state.ankiCards.toList();
-    if (_filterDeck != null) cards = cards.where((c) => c.deck == _filterDeck).toList();
+    if (_filterDeck != null) cards = cards.where((c) => inDeck(c.deck, _filterDeck!)).toList();
     if (_filterLeeches) cards = cards.where((c) => c.lapses >= _preLeechThreshold).toList();
     if (_search.isNotEmpty) {
       final q = _search.toLowerCase();
@@ -49,12 +51,12 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
 
   List<Flashcard> get _dueCards {
     var cards = widget.state.ankiCards.where((c) => c.isDue).toList();
-    if (_filterDeck != null) cards = cards.where((c) => c.deck == _filterDeck).toList();
+    if (_filterDeck != null) cards = cards.where((c) => inDeck(c.deck, _filterDeck!)).toList();
     return cards;
   }
 
   List<CardToWrite> get _toWriteHere =>
-      widget.state.cardsToWrite.where((q) => _filterDeck == null || q.deck == _filterDeck).toList();
+      widget.state.cardsToWrite.where((q) => _filterDeck == null || inDeck(q.deck, _filterDeck!)).toList();
 
   /// Inside a deck with questions still to write: All and To write, as one
   /// quiet tab row over the list. Other decks show nothing here.
@@ -132,9 +134,27 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
               ],
               if (preLeechCount > 0) ...[
                 const SizedBox(height: 6),
-                _StatRow('Struggling', preLeechCount, Colors.orange),
+                _StatRow('Struggling', preLeechCount, Palette.caution),
               ],
               const SizedBox(height: 16),
+              if (due == 0 && newCardsToday == 0 && _cards.any((c) => !c.suspended) && !_filterLeeches)
+                // Nothing left today: green, like a done habit, and it still studies more.
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _startStudy(extra: true),
+                    icon: const Icon(Icons.check, size: 16),
+                    label: const Text('Done · Study more', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Palette.done,
+                      backgroundColor: Palette.done.withValues(alpha: 0.10),
+                      side: const BorderSide(color: Palette.done),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                  ),
+                )
+              else
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
@@ -184,6 +204,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                 _DeckTile(
                   label: 'All',
                   count: s.ankiCards.length,
+                  done: s.deckDoneToday(''),
                   selected: _filterDeck == null && !_filterLeeches,
                   onTap: () => setState(() { _filterDeck = null; _filterLeeches = false; _view = _View.browse; }),
                 ),
@@ -192,20 +213,32 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                     label: 'Struggling',
                     count: preLeechCount,
                     selected: _filterLeeches,
-                    color: Colors.orange,
+                    color: Palette.caution,
                     onTap: () => setState(() { _filterDeck = null; _filterLeeches = true; _view = _View.browse; }),
                   ),
                 for (final deck in _allDecks)
-                  _DeckTile(
-                    label: deck,
-                    count: s.ankiCards.where((c) => c.deck == deck).length,
-                    selected: _filterDeck == deck,
-                    onTap: () => setState(() { _filterDeck = deck; _filterLeeches = false; _view = _View.browse; }),
-                    onDelete: () => _confirmDeleteDeck(deck),
-                    onRename: () => _renameDeck(deck),
-                    onPlace: (from, after) => s.placeDeck(from, deck, after: after),
-                    onMove: (d) => s.moveDeckBy(deck, d),
-                  ),
+                  // A folded deck hides every subdeck under it.
+                  if (!deckLineage(deck).reversed.skip(1).any(s.settings.collapsedDecks.contains))
+                    _DeckTile(
+                      label: deckLeaf(deck),
+                      name: deck,
+                      depth: deckDepth(deck),
+                      hasChildren: hasSubdecks(deck, _allDecks),
+                      collapsed: s.settings.collapsedDecks.contains(deck),
+                      onToggle: () => s.toggleDeckCollapsed(deck),
+                      count: s.ankiCards.where((c) => inDeck(c.deck, deck)).length,
+                      done: s.deckDoneToday(deck),
+                      selected: _filterDeck == deck,
+                      onTap: () => setState(() { _filterDeck = deck; _filterLeeches = false; _view = _View.browse; }),
+                      onDelete: () => _confirmDeleteDeck(deck),
+                      onRename: () => _renameDeck(deck),
+                      onPlace: (from, after) => s.placeDeck(from, deck, after: after),
+                      onNest: (from) => _nest(from, deck),
+                      onMove: (d) => s.moveDeckBy(deck, d),
+                      onNewSubdeck: () => _newDeck(parent: deck),
+                      onMoveInto: () => _moveInto(deck),
+                      onSettings: () => showDeckSettings(context, s, deck),
+                    ),
               ],
             ),
           ),
@@ -271,36 +304,108 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _newDeck() async {
+  Future<void> _newDeck({String parent = ''}) async {
     final name = await showDialog<String>(
       context: context,
-      builder: (_) => const _NameDialog(title: 'New deck', hint: 'Deck name'),
+      builder: (_) => _NameDialog(
+          title: parent.isEmpty ? 'New deck' : 'New subdeck in ${deckLeaf(parent)}', hint: 'Deck name'),
     );
-    if (name == null || name.trim().isEmpty) return;
-    await widget.state.createDeck(name.trim());
-    setState(() => _filterDeck = name.trim());
+    if (name == null || cleanDeckName(name).isEmpty) return;
+    final full = parent.isEmpty ? cleanDeckName(name) : '$parent$deckSep${cleanDeckName(name)}';
+    await widget.state.createDeck(full);
+    if (parent.isNotEmpty && widget.state.settings.collapsedDecks.contains(parent)) {
+      await widget.state.toggleDeckCollapsed(parent); // show the new subdeck
+    }
+    setState(() => _filterDeck = full);
   }
 
+  /// Rename changes the deck's own name; where it sits stays the same.
   Future<void> _renameDeck(String oldName) async {
-    final newName = await showDialog<String>(
+    final newLeaf = await showDialog<String>(
       context: context,
-      builder: (_) => _NameDialog(title: 'Rename deck', hint: 'New name', initial: oldName),
+      builder: (_) => _NameDialog(title: 'Rename deck', hint: 'New name', initial: deckLeaf(oldName)),
     );
-    if (newName == null || newName.trim().isEmpty || newName.trim() == oldName) return;
-    await widget.state.renameDeck(oldName, newName.trim());
-    if (_filterDeck == oldName) setState(() => _filterDeck = newName.trim());
-    else setState(() {});
+    if (newLeaf == null || cleanDeckName(newLeaf).isEmpty) return;
+    final parent = deckParent(oldName);
+    final newName = parent.isEmpty ? cleanDeckName(newLeaf) : '$parent$deckSep${cleanDeckName(newLeaf)}';
+    if (newName == oldName) return;
+    if (widget.state.allDecks.contains(newName) && !await _confirmMerge(newName)) return;
+    await widget.state.renameDeck(oldName, newName);
+    setState(() { if (_filterDeck != null) _filterDeck = renameInBranch(_filterDeck!, oldName, newName); });
+  }
+
+  Future<bool> _confirmMerge(String into) async => await showDialog<bool>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: Text('"${deckLeaf(into)}" already exists'),
+          content: const Text('Merge the two decks? Their cards and subdecks end up together.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Merge')),
+          ],
+        ),
+      ) ==
+      true;
+
+  /// [deck] dropped onto the middle of [parent]: it becomes a subdeck.
+  Future<void> _nest(String deck, String parent) async {
+    final moved = await widget.state.nestDeck(deck, parent);
+    if (!mounted) return;
+    if (moved == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(inDeck(parent, deck)
+          ? "A deck can't go inside itself"
+          : '${deckLeaf(parent)} already has a deck called ${deckLeaf(deck)}')));
+      return;
+    }
+    if (widget.state.settings.collapsedDecks.contains(parent)) await widget.state.toggleDeckCollapsed(parent);
+    setState(() { if (_filterDeck != null) _filterDeck = renameInBranch(_filterDeck!, deck, moved); });
+  }
+
+  /// Right-click > Move into…: pick a new parent from a list.
+  Future<void> _moveInto(String deck) async {
+    final targets = moveTargets(deck, widget.state.allDecks);
+    final to = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text('Move ${deckLeaf(deck)} into'),
+        children: [
+          SizedBox(
+            width: 340,
+            height: math.min(420, targets.length * 36.0 + 8),
+            child: ListView(children: [
+              for (final t in targets)
+                InkWell(
+                  onTap: () => Navigator.pop(ctx, t),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(24 + (t.isEmpty ? 0 : deckDepth(t) * 16.0), 9, 24, 9),
+                    child: Text(t.isEmpty ? 'Top level' : deckLeaf(t),
+                        style: TextStyle(fontSize: 13, color: t.isEmpty ? Palette.muted : Palette.text)),
+                  ),
+                ),
+            ]),
+          ),
+        ],
+      ),
+    );
+    if (to == null) return;
+    await _nest(deck, to);
   }
 
   Future<void> _confirmDeleteDeck(String name) async {
-    final count = widget.state.ankiCards.where((c) => c.deck == name).length;
+    final s = widget.state;
+    final own = s.ankiCards.where((c) => c.deck == name).length;
+    final subs = s.allDecks.where((d) => deckParent(d) == name).length;
+    final parent = deckParent(name);
+    final where = parent.isEmpty ? 'All (no deck)' : deckLeaf(parent);
+    final lines = [
+      if (own > 0) '$own ${own == 1 ? 'card moves' : 'cards move'} to $where (not deleted).',
+      if (subs > 0) '$subs ${subs == 1 ? 'subdeck moves' : 'subdecks move'} up a level, with their cards.',
+    ];
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text('Delete "$name"?'),
-        content: Text(count > 0
-            ? '$count ${count == 1 ? 'card' : 'cards'} will move to All (not deleted).'
-            : 'This deck is empty.'),
+        title: Text('Delete "${deckLeaf(name)}"?'),
+        content: Text(lines.isEmpty ? 'This deck is empty.' : lines.join('\n')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
@@ -308,9 +413,8 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
       ),
     );
     if (confirmed != true) return;
-    await widget.state.deleteDeck(name);
-    if (_filterDeck == name) setState(() => _filterDeck = null);
-    else setState(() {});
+    await s.deleteDeck(name);
+    setState(() { if (_filterDeck != null && inDeck(_filterDeck!, name)) _filterDeck = null; });
   }
 
   Future<void> _importAnki() async {
@@ -407,9 +511,33 @@ class _DeckTile extends StatefulWidget {
     this.color,
     this.onPlace,
     this.onMove,
+    this.name,
+    this.depth = 0,
+    this.hasChildren = false,
+    this.collapsed = false,
+    this.onToggle,
+    this.onNest,
+    this.onNewSubdeck,
+    this.onMoveInto,
+    this.done = false,
+    this.onSettings,
   });
-  /// A deck dragged onto this one: put it above (or below, when after).
+  final VoidCallback? onSettings;
+  /// Nothing left to study today: a green tick by the count.
+  final bool done;
+  /// A deck dragged onto this one's top or bottom edge: put it above (or
+  /// below, when after), as a sibling.
   final void Function(String deck, bool after)? onPlace;
+  /// A deck dropped on the middle: it becomes a subdeck of this one.
+  final void Function(String deck)? onNest;
+  /// Full deck name ("Bio::Cells"); [label] is the part shown.
+  final String? name;
+  final int depth;
+  final bool hasChildren;
+  final bool collapsed;
+  final VoidCallback? onToggle;
+  final VoidCallback? onNewSubdeck;
+  final VoidCallback? onMoveInto;
   /// Move up (-1) / down (1), from the right-click menu.
   final void Function(int delta)? onMove;
   final String label;
@@ -426,13 +554,18 @@ class _DeckTile extends StatefulWidget {
 
 class _DeckTileState extends State<_DeckTile> {
   bool _hovered = false;
-  /// While a deck is dragged over: -1 drop above, 1 below, 0 none.
+  /// While a deck is dragged over: -1 drop above, 1 below, 2 inside, 0 none.
   int _drop = 0;
 
+  String get _name => widget.name ?? widget.label;
+
+  /// Top quarter: above. Bottom quarter: below. The middle: inside.
   int _zone(Offset global) {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return 1;
-    return box.globalToLocal(global).dy < box.size.height / 2 ? -1 : 1;
+    final y = box.globalToLocal(global).dy / box.size.height;
+    if (widget.onNest != null && y > 0.25 && y < 0.75) return 2;
+    return y < 0.5 ? -1 : 1;
   }
 
   Future<void> _menu(Offset at) async {
@@ -446,6 +579,9 @@ class _DeckTileState extends State<_DeckTile> {
       color: Palette.panelHi,
       position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
       items: [
+        item('settings', Icons.tune, 'Settings…'),
+        item('sub', Icons.create_new_folder_outlined, 'New subdeck…'),
+        item('into', Icons.drive_file_move_outline, 'Move into…'),
         item('up', Icons.arrow_upward, 'Move up'),
         item('down', Icons.arrow_downward, 'Move down'),
         item('rename', Icons.drive_file_rename_outline, 'Rename…'),
@@ -453,6 +589,9 @@ class _DeckTileState extends State<_DeckTile> {
       ],
     );
     switch (v) {
+      case 'settings': widget.onSettings?.call();
+      case 'sub': widget.onNewSubdeck?.call();
+      case 'into': widget.onMoveInto?.call();
       case 'up': widget.onMove?.call(-1);
       case 'down': widget.onMove?.call(1);
       case 'rename': widget.onRename?.call();
@@ -466,18 +605,23 @@ class _DeckTileState extends State<_DeckTile> {
     if (widget.onPlace == null) return tile;
     const edge = BorderSide(color: Palette.accent, width: 2);
     return DragTarget<_DeckDrag>(
-      onWillAcceptWithDetails: (d) => d.data.name != widget.label,
+      // Not onto itself or one of its own subdecks.
+      onWillAcceptWithDetails: (d) => !inDeck(_name, d.data.name),
       onMove: (d) { final z = _zone(d.offset); if (z != _drop) setState(() => _drop = z); },
       onLeave: (_) => setState(() => _drop = 0),
       onAcceptWithDetails: (d) {
         final z = _zone(d.offset);
         setState(() => _drop = 0);
-        widget.onPlace!(d.data.name, z > 0);
+        if (z == 2) {
+          widget.onNest!(d.data.name);
+        } else {
+          widget.onPlace!(d.data.name, z > 0);
+        }
       },
       builder: (_, __, ___) => GestureDetector(
         onSecondaryTapDown: (d) => _menu(d.globalPosition),
         child: Draggable<_DeckDrag>(
-          data: _DeckDrag(widget.label),
+          data: _DeckDrag(_name),
           dragAnchorStrategy: pointerDragAnchorStrategy,
           feedback: Material(
             color: Colors.transparent,
@@ -493,10 +637,13 @@ class _DeckTileState extends State<_DeckTile> {
           ),
           childWhenDragging: Opacity(opacity: 0.4, child: tile),
           child: Container(
-            decoration: BoxDecoration(border: Border(
-              top: _drop < 0 ? edge : BorderSide.none,
-              bottom: _drop > 0 ? edge : BorderSide.none,
-            )),
+            decoration: BoxDecoration(
+              color: _drop == 2 ? Palette.accent.withValues(alpha: 0.14) : null,
+              border: Border(
+                top: _drop == -1 ? edge : BorderSide.none,
+                bottom: _drop == 1 ? edge : BorderSide.none,
+              ),
+            ),
             child: tile,
           ),
         ),
@@ -513,8 +660,24 @@ class _DeckTileState extends State<_DeckTile> {
         onTap: widget.onTap,
         child: Container(
           color: widget.selected ? Palette.accent.withValues(alpha: 0.08) : Colors.transparent,
-          padding: const EdgeInsets.fromLTRB(16, 7, 8, 7),
+          padding: EdgeInsets.fromLTRB(4 + widget.depth * 14.0, 7, 8, 7),
           child: Row(children: [
+            // Fold arrow for decks with subdecks; the same gap for others so names line up.
+            SizedBox(
+              width: 12,
+              child: widget.hasChildren
+                  ? MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: widget.onToggle,
+                        child: Icon(widget.collapsed ? Icons.chevron_right : Icons.expand_more,
+                            size: 13, color: Palette.muted),
+                      ),
+                    )
+                  : null,
+            ),
+            const SizedBox(width: 2),
             Expanded(
               child: WordText(widget.label,
                   style: TextStyle(fontSize: 12,
@@ -525,6 +688,19 @@ class _DeckTileState extends State<_DeckTile> {
                   maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
             if (_hovered && widget.onRename != null) ...[
+              if (widget.onSettings != null) ...[
+                Tooltip(
+                  message: 'Deck settings',
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      onTap: widget.onSettings,
+                      child: const Icon(Icons.tune, size: 13, color: Palette.muted),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ],
               MouseRegion(
                 cursor: SystemMouseCursors.click,
                 child: GestureDetector(
@@ -542,6 +718,10 @@ class _DeckTileState extends State<_DeckTile> {
               ),
               const SizedBox(width: 4),
             ] else ...[
+              if (widget.done) ...[
+                const Icon(Icons.check, size: 12, color: Palette.done),
+                const SizedBox(width: 4),
+              ],
               Text('${widget.count}',
                   style: const TextStyle(fontSize: 11, color: Palette.muted)),
             ],
@@ -649,7 +829,7 @@ class _StatsView extends StatelessWidget {
             if (reviewsDue > 0) '$reviewsDue review${reviewsDue == 1 ? '' : 's'}',
             if (newLeft > 0) '$newLeft new',
           ];
-          final c = done ? const Color(0xFF66BB6A) : Palette.accent;
+          final c = done ? Palette.good : Palette.accent;
           return Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -701,7 +881,7 @@ class _StatsView extends StatelessWidget {
               suffix: suspendedCount == 0 ? '—' : null),
           const SizedBox(width: 10),
           _StatTile('Struggling', strugglingCount > 0 ? strugglingCount : null,
-              strugglingCount > 0 ? Colors.orange : null,
+              strugglingCount > 0 ? Palette.caution : null,
               suffix: strugglingCount == 0 ? '—' : null,
               suffixLabel: strugglingCount > 0 ? (strugglingCount == 1 ? 'card' : 'cards') : null),
         ]),
@@ -1134,7 +1314,8 @@ class _StudyViewState extends State<_StudyView> {
               child: _flipped
                   ? _CardFace(key: const ValueKey('back'), text: card.back, label: 'Answer',
                       example: card.example, color: Palette.accent.withValues(alpha: 0.08))
-                  : _CardFace(key: const ValueKey('front'), text: card.front, label: 'Space / tap to reveal'),
+                  : _CardFace(key: const ValueKey('front'), text: card.front,
+                      label: card.isReverse ? 'Reverse  ·  space / tap to reveal' : 'Space / tap to reveal'),
             ),
           ),
         ),
@@ -1147,13 +1328,13 @@ class _StudyViewState extends State<_StudyView> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
             child: Row(children: [
-              _RatingBtn('Again', '1d',                               Colors.redAccent,          () => _rate(0), keyHint: '1'),
+              _RatingBtn('Again', '1d',                               Palette.bad,          () => _rate(0), keyHint: '1'),
               const SizedBox(width: 10),
-              _RatingBtn('Hard',  _intervalLabel(card, 1),            Colors.orange,             () => _rate(1), keyHint: '2'),
+              _RatingBtn('Hard',  _intervalLabel(card, 1),            Palette.caution,             () => _rate(1), keyHint: '2'),
               const SizedBox(width: 10),
               _RatingBtn('Good',  _intervalLabel(card, 2),            Palette.accent,            () => _rate(2), keyHint: '3'),
               const SizedBox(width: 10),
-              _RatingBtn('Easy',  _intervalLabel(card, 3),            const Color(0xFF72B584),   () => _rate(3), keyHint: '4'),
+              _RatingBtn('Easy',  _intervalLabel(card, 3),            Palette.good,   () => _rate(3), keyHint: '4'),
             ]),
           ),
         ),
@@ -1169,6 +1350,13 @@ class _StudyViewState extends State<_StudyView> {
     final wasSuspended = card.suspended;
     _counts[rating]++;
     await widget.state.reviewCard(card, rating);
+    // Its other direction was put off until tomorrow: take it out of this session.
+    final twin = widget.state.twinOf(card);
+    if (twin != null && !twin.isDue && !widget.cramMode) {
+      for (var i = _queue.length - 1; i > _idx; i--) {
+        if (_queue[i].id == twin.id) _queue.removeAt(i);
+      }
+    }
 
     // Leech detection
     final becameLeech = !wasSuspended && card.suspended;
@@ -1177,7 +1365,7 @@ class _StudyViewState extends State<_StudyView> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('Leech: "$front" suspended (${card.lapses} lapses)'),
-          backgroundColor: Colors.orange.shade800,
+          backgroundColor: Palette.caution,
           duration: const Duration(seconds: 4),
         ));
       }
@@ -1205,7 +1393,7 @@ class _StudyViewState extends State<_StudyView> {
   Future<void> _editCurrentCard() async {
     if (_idx >= _queue.length) return;
     final card = _queue[_idx];
-    await openCardDialog(context, widget.state, decks: widget.state.flashcardDecks, card: card);
+    await openCardDialog(context, widget.state, decks: widget.state.allDecks, card: card);
     if (mounted) setState(() {});
   }
 
@@ -1235,7 +1423,7 @@ class _SessionStatsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final labels = ['Again', 'Hard', 'Good', 'Easy'];
-    final colors = [Colors.redAccent, Colors.orange, Palette.accent, const Color(0xFF72B584)];
+    final colors = [Palette.bad, Palette.caution, Palette.accent, Palette.good];
     return Row(mainAxisSize: MainAxisSize.min, children: [
       for (var i = 0; i < 4; i++) ...[
         if (i > 0) const SizedBox(width: 24),
@@ -1255,7 +1443,7 @@ class _MiniStats extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = [Colors.redAccent, Colors.orange, Palette.accent, const Color(0xFF72B584)];
+    final colors = [Palette.bad, Palette.caution, Palette.accent, Palette.good];
     return Row(mainAxisSize: MainAxisSize.min, children: [
       for (var i = 0; i < 4; i++)
         if (counts[i] > 0) ...[
@@ -1367,7 +1555,7 @@ class _ToWriteView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final list = [...state.cardsToWrite.where((q) => deck == null || q.deck == deck)]
+    final list = [...state.cardsToWrite.where((q) => deck == null || inDeck(q.deck, deck!))]
       ..sort((a, b) => a.created.compareTo(b.created));
     return ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 40), children: [
       GlowPanel(
@@ -1500,7 +1688,7 @@ class _BrowseRowState extends State<_BrowseRow> {
     Color dueColor;
     if (card.suspended) {
       dueLabel = 'Suspended';
-      dueColor = Colors.redAccent;
+      dueColor = Palette.bad;
     } else if (card.isNew) {
       dueLabel = 'New';
       dueColor = Palette.muted;
@@ -1531,10 +1719,16 @@ class _BrowseRowState extends State<_BrowseRow> {
             ]),
           ),
           const SizedBox(width: 12),
+          if (card.isReverse)
+            const Padding(
+              padding: EdgeInsets.only(right: 8),
+              child: Tooltip(message: 'Reverse card: the answer is shown, the question is recalled',
+                  child: Icon(Icons.swap_horiz, size: 14, color: Palette.muted)),
+            ),
           if (card.deck.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(right: 10),
-              child: Text(card.deck, style: const TextStyle(fontSize: 10, color: Palette.muted)),
+              child: Text(card.deck.split(deckSep).join(' › '), style: const TextStyle(fontSize: 10, color: Palette.muted)),
             ),
           if (!card.suspended && card.lapses >= _FlashcardsPageState._preLeechThreshold)
             Padding(
@@ -1542,11 +1736,11 @@ class _BrowseRowState extends State<_BrowseRow> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: Colors.orange.withValues(alpha: 0.15),
+                  color: Palette.caution.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text('${card.lapses} lapses',
-                    style: const TextStyle(fontSize: 10, color: Colors.orange, fontWeight: FontWeight.w600)),
+                    style: const TextStyle(fontSize: 10, color: Palette.caution, fontWeight: FontWeight.w600)),
               ),
             ),
           Container(
@@ -1561,7 +1755,7 @@ class _BrowseRowState extends State<_BrowseRow> {
           SizedBox(width: 108, child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
           if (hover || card.suspended) IconButton(
             icon: Icon(card.suspended ? Icons.visibility_off : Icons.visibility_outlined, size: 15),
-            color: card.suspended ? Colors.redAccent : Palette.muted,
+            color: card.suspended ? Palette.bad : Palette.muted,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             tooltip: card.suspended ? 'Unsuspend' : 'Suspend',
@@ -1686,13 +1880,26 @@ typedef CardForm = ({String front, String back, String example, List<String> tag
 Future<CardForm?> openCardDialog(BuildContext context, AppState state,
     {required List<String> decks, Flashcard? card, CardToWrite? toWrite, String deck = '', String front = '',
     String back = '', int? frontCursor, Widget? source}) async {
-  final r = await showDialog<CardForm>(
-    context: context,
-    builder: (_) => _CardDialog(state: state, card: card, toWrite: toWrite, decks: decks,
-        defaultDeck: card?.deck ?? toWrite?.deck ?? deck, initialFront: toWrite?.front ?? front,
-        initialBack: back, frontCursor: frontCursor, source: source),
-  );
-  if (r == null) return null;
+  var again = true;
+  CardForm? last;
+  while (again) {
+    final got = await showDialog<({CardForm form, bool again})>(
+      context: context,
+      builder: (_) => _CardDialog(state: state, card: card, toWrite: toWrite, decks: decks,
+          defaultDeck: card?.deck ?? toWrite?.deck ?? deck, initialFront: toWrite?.front ?? front,
+          initialBack: back, frontCursor: frontCursor, source: source),
+    );
+    if (got == null) return last;
+    last = await _saveCardForm(state, got.form, card: card, toWrite: toWrite);
+    // "Add & next": a fresh dialog in the same deck, nothing carried over from a note.
+    again = got.again && context.mounted;
+    deck = got.form.deck;
+    front = ''; back = ''; frontCursor = null; source = null;
+  }
+  return last;
+}
+
+Future<CardForm> _saveCardForm(AppState state, CardForm r, {Flashcard? card, CardToWrite? toWrite}) async {
   if (card != null) {
     await state.updateFlashcard(card, r.front, r.back, r.tags, deck: r.deck, paper: r.paper, example: r.example);
   } else if (r.back.isEmpty) {
@@ -1763,7 +1970,7 @@ class _CardDialogState extends State<_CardDialog> {
 
   bool get _canBeQuestion => widget.card == null;
 
-  void _submit() {
+  void _submit({bool again = false}) {
     final front = _frontCtrl.text.trim();
     final back = _backCtrl.text.trim();
     if (front.isEmpty || (back.isEmpty && !_canBeQuestion)) return;
@@ -1773,62 +1980,139 @@ class _CardDialogState extends State<_CardDialog> {
       if (k.isNotEmpty && !typed.contains(k)) typed.add(k);
     }
     final tags = [..._tags.where((t) => t.contains(':')), ...typed];
-    Navigator.pop<CardForm>(context, (front: front, back: back, example: _exampleCtrl.text.trim(), tags: tags,
-        deck: _deck, paper: _paper));
+    Navigator.pop<({CardForm form, bool again})>(context, (
+      form: (front: front, back: back, example: _exampleCtrl.text.trim(), tags: tags, deck: _deck, paper: _paper),
+      again: again,
+    ));
   }
 
-  Widget _field(TextEditingController c, String label, {int maxLines = 1, bool autofocus = false}) => EnterField(
-        controller: c,
-        autofocus: autofocus,
-        maxLines: maxLines,
-        decoration: InputDecoration(labelText: label),
-        onEnter: () => FocusScope.of(context).nextFocus(),
-      );
+  /// "Add & next" only makes sense for a brand-new card.
+  bool get _canAddNext => widget.card == null && widget.toWrite == null;
+
+  static const _bigText = TextStyle(fontSize: 16, height: 1.45, color: Palette.text);
+
+  /// A labelled box that fills its space: QUESTION / ANSWER.
+  Widget _bigBox(String label, TextEditingController c, {bool autofocus = false, String? hint}) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: Txt.label),
+        const SizedBox(height: 8),
+        Expanded(
+          child: EnterField(
+            controller: c,
+            autofocus: autofocus,
+            expands: true,
+            style: _bigText,
+            decoration: InputDecoration(
+              hintText: hint,
+              alignLabelWithHint: true,
+              contentPadding: const EdgeInsets.all(16),
+            ),
+            onEnter: () => FocusScope.of(context).nextFocus(),
+          ),
+        ),
+      ]);
 
   @override
   Widget build(BuildContext context) {
     final question = _canBeQuestion && _backCtrl.text.trim().isEmpty;
-    return AlertDialog(
-      title: Text(widget.card != null ? 'Edit card' : widget.toWrite != null ? 'Write the answer' : 'New card'),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (widget.source != null) ...[widget.source!, const SizedBox(height: 14)],
-            _field(_frontCtrl, 'Question', autofocus: widget.toWrite == null),
-            const SizedBox(height: 12),
-            EnterField(
-              controller: _backCtrl,
-              autofocus: widget.toWrite != null,
-              maxLines: 6,
-              decoration: const InputDecoration(labelText: 'Answer'),
-              onEnter: () => FocusScope.of(context).nextFocus(),
-            ),
-            const SizedBox(height: 12),
-            _field(_exampleCtrl, 'Example', maxLines: 2),
-            if (widget.decks.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: widget.decks.contains(_deck) ? _deck : '',
-                decoration: const InputDecoration(labelText: 'Deck', isDense: true),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('— No deck —')),
-                  for (final d in widget.decks)
-                    DropdownMenuItem(value: d, child: Text(d)),
-                ],
-                onChanged: (v) => setState(() => _deck = v ?? ''),
+    final size = MediaQuery.sizeOf(context);
+    final title = widget.card != null ? 'Edit card' : widget.toWrite != null ? 'Write the answer' : 'New card';
+    final saveLabel = question ? 'Save question' : widget.card == null ? 'Add' : 'Save';
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter, meta: true): () => _submit(),
+        const SingleActivator(LogicalKeyboardKey.enter, meta: true, shift: true): () => _submit(again: _canAddNext),
+        const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.pop(context),
+      },
+      child: Dialog(
+        insetPadding: EdgeInsets.zero,
+        child: SizedBox(
+          width: math.min(1080, size.width - 120),
+          height: math.min(780, size.height - 100),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(28, 24, 28, 20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: Palette.text)),
+              if (widget.source != null) ...[const SizedBox(height: 14), widget.source!],
+              const SizedBox(height: 20),
+              // Question and answer side by side, each as tall as the window allows.
+              Expanded(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Expanded(child: _bigBox('QUESTION', _frontCtrl, autofocus: widget.toWrite == null)),
+                  const SizedBox(width: 20),
+                  Expanded(child: _bigBox('ANSWER', _backCtrl, autofocus: widget.toWrite != null,
+                      hint: _canBeQuestion ? 'Leave empty to save it as a question to write later' : null)),
+                ]),
               ),
-            ],
-            const SizedBox(height: 12),
-            _field(_tagsCtrl, 'Tags'),
-          ]),
+              const SizedBox(height: 16),
+              EnterField(
+                controller: _exampleCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: 'Example'),
+                onEnter: () => FocusScope.of(context).nextFocus(),
+              ),
+              const SizedBox(height: 14),
+              Row(children: [
+                if (widget.decks.isNotEmpty) ...[
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: widget.decks.contains(_deck) ? _deck : '',
+                      decoration: const InputDecoration(labelText: 'Deck', isDense: true),
+                      items: [
+                        const DropdownMenuItem(value: '', child: Text('— No deck —')),
+                        for (final d in widget.decks)
+                          DropdownMenuItem(
+                            value: d,
+                            child: Padding(
+                              padding: EdgeInsets.only(left: deckDepth(d) * 14.0),
+                              child: Text(deckLeaf(d)),
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) => setState(() => _deck = v ?? ''),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                ],
+                Expanded(
+                  child: EnterField(
+                    controller: _tagsCtrl,
+                    maxLines: 1,
+                    decoration: const InputDecoration(labelText: 'Tags', hintText: 'comma separated'),
+                    onEnter: () => _submit(),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 18),
+              Row(children: [
+                Expanded(
+                  child: Text(
+                    'Enter next field · Shift+Enter new line · ⌘Enter save'
+                    '${_canAddNext ? ' · ⌘⇧Enter add & next' : ''}',
+                    style: const TextStyle(fontSize: 12, color: Palette.muted),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+                if (_canAddNext && !question) ...[
+                  const SizedBox(width: 6),
+                  TextButton(onPressed: () => _submit(again: true), child: const Text('Add & next')),
+                ],
+                const SizedBox(width: 6),
+                FilledButton(
+                  onPressed: _submit,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Palette.accent,
+                    foregroundColor: Palette.bg,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  child: Text(saveLabel, style: const TextStyle(fontWeight: FontWeight.w600)),
+                ),
+              ]),
+            ]),
+          ),
         ),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        TextButton(onPressed: _submit,
-            child: Text(question ? 'Save question' : widget.card == null ? 'Add' : 'Save')),
-      ],
     );
   }
 }
@@ -1984,7 +2268,7 @@ class _RatingDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const colors = [Colors.redAccent, Colors.orange, Palette.accent, const Color(0xFF72B584)];
+    const colors = [Palette.bad, Palette.caution, Palette.accent, Palette.good];
     return Container(
       width: 8, height: 8,
       decoration: BoxDecoration(
@@ -2063,6 +2347,166 @@ class _RichCardText extends StatelessWidget {
     return RichText(
       text: TextSpan(style: base.copyWith(color: Palette.text, fontFamily: Typing.fontFamily), children: spans),
       textAlign: TextAlign.center,
+    );
+  }
+}
+
+// ── deck settings ───────────────────────────────────────────────────────────
+
+/// Settings for [deck] (right-click a deck › Settings…, or its tune icon).
+Future<void> showDeckSettings(BuildContext context, AppState state, String deck) =>
+    showDialog<void>(context: context, builder: (_) => _DeckSettingsDialog(state: state, deck: deck));
+
+class _DeckSettingsDialog extends StatefulWidget {
+  const _DeckSettingsDialog({required this.state, required this.deck});
+  final AppState state;
+  final String deck;
+
+  @override
+  State<_DeckSettingsDialog> createState() => _DeckSettingsDialogState();
+}
+
+class _DeckSettingsDialogState extends State<_DeckSettingsDialog> {
+  late DeckSettings _s;
+  /// The deck whose settings these are now ('' = defaults); a change makes them this deck's own.
+  late String _from;
+  bool _touched = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final all = widget.state.settings.deckSettings;
+    _from = deckSettingsSource(widget.deck, all);
+    _s = deckSettingsFor(widget.deck, all);
+  }
+
+  bool get _own => _from == widget.deck;
+
+  void _set(DeckSettings s) => setState(() { _s = s; _touched = true; });
+
+  Widget _option(String title, String detail, bool value, ValueChanged<bool>? on) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500,
+                color: on == null ? Palette.muted : Palette.text)),
+            const SizedBox(height: 4),
+            Text(detail, style: const TextStyle(fontSize: 12, height: 1.45, color: Palette.muted)),
+          ])),
+          const SizedBox(width: 16),
+          Switch(value: value, onChanged: on),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final st = widget.state;
+    final deck = widget.deck;
+    final name = deckLeaf(deck);
+    final parentSource = deckSettingsSource(deckParent(deck), st.settings.deckSettings);
+    final counts = st.reverseCountsIn(deck);
+    final String scope;
+    if (_touched) {
+      scope = 'Saving gives $name its own settings. Its subdecks use them too, unless they have their own.';
+    } else if (_own) {
+      scope = 'Its own settings. Subdecks use them too, unless they have their own.';
+    } else if (_from.isNotEmpty) {
+      scope = 'Uses the settings of ${deckLeaf(_from)}. A change here applies to $name and its subdecks.';
+    } else {
+      scope = 'Subdecks use these settings too, unless they have their own.';
+    }
+    return Dialog(
+      child: SizedBox(
+        width: 560,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(28, 24, 28, 18),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('$name settings', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: Palette.text)),
+            if (deckParent(deck).isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(deck.split(deckSep).join(' › '), style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            ],
+            const SizedBox(height: 10),
+            Text(scope, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            const SizedBox(height: 22),
+            const Text('REVERSE CARDS', style: Txt.label),
+            const SizedBox(height: 6),
+            _option(
+              'Study both directions',
+              'Each card also gets a reverse card that shows the answer and asks for the question, with its own '
+                  'schedule. Recognising a word and recalling it are separate memories, so this trains both: '
+                  'see "yes", say "tak".',
+              _s.reverse,
+              (v) => _set(_s.copyWith(reverse: v)),
+            ),
+            _option(
+              'Wait until a card is learned',
+              'Recommended. A new card is learned one way first; its reverse card is added once it has left the '
+                  'learning steps, usually the next day. Spreads the work and makes the reverse easier to build on.',
+              _s.reverseAfterLearned,
+              _s.reverse ? (v) => _set(_s.copyWith(reverseAfterLearned: v)) : null,
+            ),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Palette.panelHi,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Palette.line),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (counts.active > 0 || counts.waiting > 0 || counts.oneWay > 0) ...[
+                  Text(
+                    [
+                      '${counts.active} reverse ${counts.active == 1 ? 'card' : 'cards'}',
+                      if (counts.waiting > 0) '${counts.waiting} waiting until learned',
+                      if (counts.oneWay > 0) '${counts.oneWay} one-way',
+                    ].join('  ·  '),
+                    style: const TextStyle(fontSize: 12, color: Palette.text),
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                const Text(
+                  'The two directions of a card are never shown on the same day. Cards with long answers '
+                  '(over $reverseMaxAnswer characters, or code) stay one-way. Editing either side changes both. '
+                  'Turning this off sets reverse cards aside with their progress; turning it on again brings them back.',
+                  style: TextStyle(fontSize: 12, height: 1.45, color: Palette.muted),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 18),
+            Row(children: [
+              if (_own && !_touched)
+                TextButton(
+                  onPressed: () async {
+                    await st.setDeckSettings(deck, null);
+                    if (context.mounted) Navigator.pop(context);
+                  },
+                  child: Text(parentSource.isEmpty ? 'Reset to default' : 'Use ${deckLeaf(parentSource)}\'s settings',
+                      style: const TextStyle(color: Palette.muted)),
+                ),
+              const Spacer(),
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+              const SizedBox(width: 6),
+              FilledButton(
+                onPressed: _touched
+                    ? () async {
+                        await st.setDeckSettings(deck, _s);
+                        if (context.mounted) Navigator.pop(context);
+                      }
+                    : null,
+                style: FilledButton.styleFrom(
+                  backgroundColor: Palette.accent,
+                  foregroundColor: Palette.bg,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: const Text('Save', style: TextStyle(fontWeight: FontWeight.w600)),
+              ),
+            ]),
+          ]),
+        ),
+      ),
     );
   }
 }

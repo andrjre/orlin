@@ -3,8 +3,8 @@
 // deploy shows straight away) and falls back to the saved copy.
 // Data (/api, /data) is not handled here: the page keeps it in IndexedDB and
 // queues changes made offline (OFF in index.html).
-const CACHE = 'orlin-shell-1';
-const SHELL = ['/', '/manifest.json', '/icon.svg', '/zxing.min.js', '/portions.json', '/foods_uk.json'];
+const CACHE = 'orlin-shell-2';
+const SHELL = ['/', '/manifest.json', '/icon.svg', '/zxing.min.js', '/portions.json', '/foods_uk.json', '/foods_chains.json'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));

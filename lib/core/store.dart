@@ -64,6 +64,8 @@ class DataStore {
   File get _flashcards => File('$root/data/flashcards.json');
   File get _flashcardDecks => File('$root/data/flashcard_decks.json');
   File get _cardsToWrite => File('$root/data/cards_to_write.json');
+  /// Reverse twins set aside when their deck turned reverse off (progress kept).
+  File get _reverseParked => File('$root/data/cards_reverse_parked.json');
   File get _habitOrder => File('$root/data/habit_order.json');
   File get _taskOrder  => File('$root/data/task_order.json');
   File get _weight => File('$root/data/weight.json');
@@ -258,6 +260,15 @@ class DataStore {
 
   Future<void> saveFlashcardDecks(List<String> decks) =>
       _write(_flashcardDecks, decks);
+
+  Future<List<Flashcard>> loadReverseParked() async {
+    if (!await _reverseParked.exists()) return [];
+    final list = jsonDecode(await _reverseParked.readAsString()) as List;
+    return [for (final j in list) Flashcard.fromJson(j as Map<String, dynamic>)];
+  }
+
+  Future<void> saveReverseParked(List<Flashcard> cards) =>
+      _write(_reverseParked, [for (final c in cards) c.toJson()]);
 
   Future<List<CardToWrite>> loadCardsToWrite() async {
     if (!await _cardsToWrite.exists()) return [];

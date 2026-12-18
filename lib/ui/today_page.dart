@@ -2096,7 +2096,7 @@ class _GymCard extends StatelessWidget {
     // No nagging on a rest day: the reminder waits for the next training day.
     final inactive =
         session != null && plan.lastDate != null && (plan.daysSince ?? 0) >= 5;
-    const warningOrange = Color(0xFFFF8C00);
+    const warningOrange = Palette.caution;
     final items =
         session == null ? const <RotaItem>[] : rotaItems(session, state.gym);
     return GlowPanel(
@@ -3297,7 +3297,7 @@ class _CalorieBudgetCard extends StatelessWidget {
     final remaining = goal - total;
     final over = remaining < 0;
     final pct = (total / goal).clamp(0.0, 1.0);
-    const red = Colors.redAccent;
+    const red = Palette.bad;
 
     return GlowPanel(
       glow: over ? red : Palette.muted,
@@ -3397,10 +3397,10 @@ class _EventsCard extends StatelessWidget {
 
     // deadline color lookup
     Color _dlColor(CalendarEvent e) {
-      if (e.calendarId != 'local') return const Color(0xFFE25C5C);
+      if (e.calendarId != 'local') return Palette.bad;
       final l =
           state.localEvents.where((x) => x.id == localIdOf(e.uid)).firstOrNull;
-      return l?.color != null ? Color(l!.color!) : const Color(0xFFE25C5C);
+      return l?.color != null ? eventTone(l!.color!) : Palette.bad;
     }
 
     Widget _eventRow(CalendarEvent e, {bool dim = false}) {
@@ -3836,19 +3836,15 @@ class _FocusData {
   final bool overdue;
   final int priority;
 
-  /// 4 = red, 3 = orange, 2 = yellow, 1 = green
+  /// 4 = overdue, 3 = today, 2 = soon, 1 = later. Only the top two are
+  /// coloured, so the row that matters stands out from the rest.
   final int tier;
 
-  static const _red = Color(0xFFE25C5C);
-  static const _orange = Color(0xFFFF8C00);
-  static const _yellow = Color(0xFFFFD54F);
-  static const _green = Color(0xFF66BB6A);
-
   Color get resolvedColor => switch (tier) {
-        4 => _red,
-        3 => _orange,
-        2 => _yellow,
-        _ => _green,
+        4 => Palette.bad,
+        3 => Palette.caution,
+        2 => Palette.accent,
+        _ => Palette.muted,
       };
 
   /// The day it belongs to (today when it has none).

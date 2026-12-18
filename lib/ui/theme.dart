@@ -19,6 +19,17 @@ class Palette {
   static const line = Color(0xFF20242A);
   static const empty = Color(0xFF171A1E);
   static const warn = Color(0xFFC9B48F);
+  // Status colours. Every red, amber and green in the app is one of these
+  // (soft, from the same family as calendarPalette), never a stock Material
+  // colour, so a meaning looks the same on every page and on the phone.
+  /// Good / done / up (the phone's --done).
+  static const good = Color(0xFF72B584);
+  /// Done for today (a deck with nothing left to study).
+  static const done = good;
+  /// Bad / overdue / over a limit / delete (the phone's --warn).
+  static const bad = Color(0xFFE87070);
+  /// Needs attention soon: struggling cards, "Hard", due today.
+  static const caution = Color(0xFFE5A84A);
   // Food: macro and water colours (bright on purpose; Andre wants Food lively).
   static const protein = Color(0xFF4FC3F7);
   static const carbs = Color(0xFFFFB74D);
@@ -36,6 +47,17 @@ const calendarPalette = [
   Color(0xFFE87A50), // orange
   Color(0xFF90A4AE), // grey-blue
 ];
+
+/// Older event colours that were too bright next to the rest, mapped to their
+/// soft versions when shown. Stored colours are left as they are.
+const _softer = {
+  0xFF2563EB: 0xFF6B8DF5, // Cobalt
+  0xFF00D4FF: 0xFF4ECACE, // Teal
+  0xFFE25C5C: 0xFFE87070, // Red
+};
+
+/// The colour to show for a stored event colour.
+Color eventTone(int argb) => Color(_softer[argb] ?? argb);
 
 /// Color for the 'Orlin' local-event calendar.
 const calendarLocalColor = Color(0xFFD0D4D8);

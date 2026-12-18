@@ -109,7 +109,10 @@ void main() {
     // Tags are one plain box: "ai-safety" shown, a typed one added.
     expect(find.widgetWithText(TextField, 'ai-safety'), findsOneWidget);
     await t.enterText(find.widgetWithText(TextField, 'ai-safety'), 'ai-safety, Time Horizons');
-    await t.enterText(find.widgetWithText(TextField, 'Answer'), 'How long a task a model finishes half the time.');
+    // Question and Answer are the two big boxes, side by side.
+    final big = find.byWidgetPredicate((w) => w is TextField && w.expands);
+    expect(big, findsNWidgets(2));
+    await t.enterText(big.at(1), 'How long a task a model finishes half the time.');
     await t.pump();
     await shot('dialog');
     await t.runAsync(() async {

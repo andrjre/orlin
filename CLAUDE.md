@@ -607,3 +607,45 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   order, then title; `placeNote`, `moveNoteBy`). Phone list sorts the same way. Search results can't be reordered.
 - Fractions are spaced everywhere: "0 / 10", "1 / 3 this week" (Andre, 13 Dec: unspaced "0/10" looked out of place).
   Only the Today ring's big number stays "1/5".
+- Subdecks (15 Dec, Andre: "i cant put decks inside decks"): a subdeck is named like Anki, "Parent::Child", so cards
+  keep one `deck` string and Anki imports nest as they are. Tree logic in `core/decks.dart` (`deckTreeOrder`,
+  `renameInBranch`, `afterDelete`, `moveTargets`); `allDecks` is in tree order and adds missing parents. Rename,
+  move and delete go through `AppState._remapDecks` (cards, cards to write, keywords, exams, folder links, deckOrder,
+  collapsedDecks). Delete: the deck's cards go to its parent, its subdecks move up a level. Sidebar: indented leaf
+  names, fold arrow (settings.collapsedDecks), counts and filters include subdecks; drag onto a deck's middle nests
+  it, its top/bottom edge places it as a sibling there; right-click New subdeck / Move into. Phone: `<deck-tree>`
+  block in index.html (folds kept in localStorage), New subdeck / Move into in the deck sheet; Pi `/api/decks`
+  rename/delete carry the branch. Tests: test/subdecks_test.dart.
+- Done decks (15 Dec): a deck with cards but nothing left today (no reviews/learning due, no new left under the daily
+  limit; `AppState.deckDoneToday`, phone `deckDue().active && !due`) shows in the done green (`Palette.done`, phone
+  `--done`, same as done habits): Mac study button "✓ Done · Study more" (outlined, 10% tint; still studies more) and a
+  small tick by the sidebar count; phone deck rows "✓ More" and the deck sheet "✓ Done · Study more" (`.btn.done`).
+- Card editor (15 Dec, Andre: "i want a bigger space to make cards"): `_CardDialog` is a large dialog sized to the
+  window (up to 1080x780): QUESTION and ANSWER as two tall boxes side by side (`EnterField(expands: true)`), Example,
+  then Deck + Tags in a row, key hints at the bottom. ⌘Enter saves, Esc cancels; new cards also have "Add & next"
+  (⌘⇧Enter): `openCardDialog` saves and reopens empty in the same deck. Used by Cards and the Notes ribbon alike.
+- Colours (15 Dec, Andre: "something feels off about the colour scheme"): status colours are tokens in `Palette`:
+  `good` #72B584 (= `done`, phone --done), `bad` #E87070 (phone --warn), `caution` #E5A84A. No stock Material
+  colours (Colors.redAccent / orange etc.) and no one-off hex reds/greens in lib/ui: use the tokens. Cards ratings:
+  Again bad, Hard caution, Good accent, Easy good. Today Focus: only overdue (bad) and today (caution) are coloured,
+  later rows accent/muted. Flag colours (core/flags.dart, phone the same) are from the calendarPalette family.
+  Calendar: Cobalt #6B8DF5, Teal #4ECACE; older stored event colours are shown softened by `eventTone` (theme.dart),
+  stored values unchanged. Food's macro colours stay bright on purpose. Notes Flags list fades at the bottom.
+- Deck settings and reverse cards (15 Dec, Andre: reversed cards "especially for language learning and polish"):
+  `DeckSettings` (core/decks.dart) in settings.deckSettings; a deck without its own uses its nearest parent's
+  (`deckSettingsFor`/`deckSettingsSource`). Mac: right-click a deck › Settings…, or its tune icon (`_DeckSettingsDialog`).
+  Reverse: `core/reverse_cards.dart` `syncReverseCards` makes a twin per card (id `<id>~r`, `reverseOf`, text swapped,
+  own schedule), by default only once the card is learned (`reverseAfterLearned`); answers > 120 chars or with code stay
+  one-way; deleting only a twin tags the card `reverse:off`. Turning reverse off parks twins in
+  data/cards_reverse_parked.json (progress kept) and turning it on restores them. `AppState._syncReverse` runs after load,
+  reloads (flashcards.json, settings.json), reviews, edits, adds, deletes and deck remaps. After a review the other
+  direction is buried till tomorrow (`buryTwinOf`, not mid-learning; Pi `_review_card` and phone `rateCard` the same) and
+  removed from the session. Editing a twin edits its card (Mac `updateFlashcard`, phone `openCardEditor`). Phone: deck
+  sheet "Study both directions" (`/api/settings/set` key deckSettings); only the Mac makes twins. Tests: reverse_cards_test.
+- Food database (16 Dec): built-in foods are `_commonFoods` in core/calories.dart plus `dominosMenu` (core/dominos_menu.dart:
+  every Domino's UK pizza small/medium/large as a slice and whole, stuffed and thin crust; CalorieKing figures, pizzas
+  marked `est` estimated). Sizes are spelled out ("(large, 1 slice)"); renamed foods keep their old names in
+  `_oldFoodNames` so old log entries still get macros. Every food has protein/carbs/fat that add up to its kcal
+  (test/food_database_test.dart). Search (`_score` in ui/food_add.dart, `_foodScore` on the phone): one-letter typos,
+  nicknames (`_aliases`: maccies, dominoes, lg…), and when nothing has every word it shows names missing one word.
+  The phone gets the same list from web/foods_chains.json: rerun `dart run tool/export_foods.dart` after editing foods.

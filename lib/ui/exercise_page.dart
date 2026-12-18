@@ -223,7 +223,7 @@ class _FoodWeek extends StatelessWidget {
                       Container(
                         width: w,
                         decoration: BoxDecoration(
-                          color: over ? const Color(0xFFE25C5C) : Palette.accent,
+                          color: over ? Palette.bad : Palette.accent,
                           borderRadius: BorderRadius.circular(4),
                         ),
                       ),
@@ -1669,7 +1669,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
               minHeight: 5,
               backgroundColor: Palette.line,
               valueColor: AlwaysStoppedAnimation(
-                total > goal ? Colors.redAccent : Palette.accent,
+                total > goal ? Palette.bad : Palette.accent,
               ),
             ),
           ),
@@ -1681,7 +1681,7 @@ class _CaloriesPanelState extends State<_CaloriesPanel> {
                   style: const TextStyle(fontSize: 11, color: Palette.muted));
             } else {
               return Text('${(-remaining)} kcal over target',
-                  style: const TextStyle(fontSize: 11, color: Colors.redAccent));
+                  style: const TextStyle(fontSize: 11, color: Palette.bad));
             }
           }(),
         ],
@@ -2347,13 +2347,13 @@ class _MacroBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final pct = target > 0 ? (current / target).clamp(0.0, 1.0) : 0.0;
     final over = current > target && target > 0;
-    final barColor = over ? Colors.redAccent : color;
+    final barColor = over ? Palette.bad : color;
     return Row(children: [
       SizedBox(width: 12, child: Text(label,
         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color))),
       const SizedBox(width: 6),
       SizedBox(width: 36, child: Text('${current.round()}g',
-        style: TextStyle(fontSize: 11, color: over ? Colors.redAccent : Palette.text),
+        style: TextStyle(fontSize: 11, color: over ? Palette.bad : Palette.text),
         textAlign: TextAlign.right)),
       const SizedBox(width: 4),
       Text('/ ${target.round()}g',

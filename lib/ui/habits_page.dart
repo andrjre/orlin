@@ -317,7 +317,7 @@ Future<void> showEditHabitDialog(BuildContext context, AppState state, Habit h) 
               ],
               if (error != null) ...[
                 const SizedBox(height: 10),
-                Text(error!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+                Text(error!, style: const TextStyle(color: Palette.bad, fontSize: 12)),
               ],
             ])),
           ),

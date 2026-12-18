@@ -1632,7 +1632,16 @@ end try''';
       if (_flagsExpanded)
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 220),
-          child: ListView(shrinkWrap: true, children: [
+          // The last rows fade out, so a long list reads as "scroll for more"
+          // instead of an entry cut in half.
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (r) => const LinearGradient(
+              begin: Alignment.topCenter, end: Alignment.bottomCenter,
+              colors: [Colors.black, Colors.black, Colors.transparent],
+              stops: [0, 0.82, 1],
+            ).createShader(r),
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 18), children: [
             for (final i in items)
               InkWell(
                 onTap: () => _openFlagItem(i),
@@ -1666,6 +1675,7 @@ end try''';
                 ),
               ),
           ]),
+          ),
         ),
       const Divider(height: 1, color: Palette.line),
     ]);
@@ -1851,7 +1861,7 @@ end try''';
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
+            child: const Text('Delete', style: TextStyle(color: Palette.bad)),
           ),
         ],
       ),
@@ -1870,7 +1880,7 @@ end try''';
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
+            child: const Text('Delete', style: TextStyle(color: Palette.bad)),
           ),
         ],
       ),
@@ -3277,7 +3287,7 @@ class _FolderRowState extends State<_FolderRow> {
                 TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
                 TextButton(
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
+                  child: const Text('Delete', style: TextStyle(color: Palette.bad)),
                 ),
               ],
             ),

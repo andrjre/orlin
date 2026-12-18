@@ -1,3 +1,5 @@
+import 'decks.dart';
+
 /// One-off to-dos. Unfinished tasks roll over to the next day; finished ones
 /// stay visible on the day they were ticked, then drop out of Today.
 class Task {
@@ -131,6 +133,8 @@ class Settings {
     List<String>? folderOrder,
     List<String>? noteOrder,
     List<String>? deckOrder,
+    Set<String>? collapsedDecks,
+    Map<String, DeckSettings>? deckSettings,
     Map<String, String>? folderDecks,
     this.rotaStart,
     this.homeInstead,
@@ -151,7 +155,9 @@ class Settings {
         extraFolders = extraFolders ?? [],
         folderOrder = folderOrder ?? [],
         noteOrder = noteOrder ?? [],
-        deckOrder = deckOrder ?? [];
+        deckOrder = deckOrder ?? [],
+        collapsedDecks = collapsedDecks ?? {},
+        deckSettings = deckSettings ?? {};
 
   final Set<String> archived;
   final Set<String> pinned;
@@ -181,6 +187,10 @@ class Settings {
   List<String> noteOrder;
   /// Flashcard decks in the order arranged in Cards; decks not listed come after.
   List<String> deckOrder;
+  /// Decks whose subdecks are folded away in the Cards sidebar.
+  final Set<String> collapsedDecks;
+  /// Deck -> its own settings (core/decks.dart). Subdecks without an entry use their parent's.
+  final Map<String, DeckSettings> deckSettings;
   /// Note folder path -> flashcard deck. Subfolders inherit the link.
   final Map<String, String> folderDecks;
   /// yyyy-mm-dd that counts as Day 1 of the workout rota (core/rota.dart).
@@ -210,6 +220,8 @@ class Settings {
         if (folderOrder.isNotEmpty) 'folderOrder': folderOrder,
         if (noteOrder.isNotEmpty) 'noteOrder': noteOrder,
         if (deckOrder.isNotEmpty) 'deckOrder': deckOrder,
+        if (collapsedDecks.isNotEmpty) 'collapsedDecks': collapsedDecks.toList()..sort(),
+        if (deckSettings.isNotEmpty) 'deckSettings': {for (final e in deckSettings.entries) e.key: e.value.toJson()},
         if (folderDecks.isNotEmpty) 'folderDecks': folderDecks,
         if (rotaStart != null) 'rotaStart': rotaStart,
         if (rotaRoutine != null) 'rotaRoutine': rotaRoutine,
@@ -251,6 +263,11 @@ class Settings {
       folderOrder: [for (final s in (j['folderOrder'] as List? ?? const [])) s as String],
       noteOrder: [for (final s in (j['noteOrder'] as List? ?? const [])) s as String],
       deckOrder: [for (final s in (j['deckOrder'] as List? ?? const [])) s as String],
+      collapsedDecks: {for (final s in (j['collapsedDecks'] as List? ?? const [])) s as String},
+      deckSettings: {
+        for (final e in (j['deckSettings'] as Map<String, dynamic>? ?? const {}).entries)
+          e.key: DeckSettings.fromJson(e.value as Map<String, dynamic>),
+      },
       folderDecks: {
         for (final e in (j['folderDecks'] as Map<String, dynamic>? ?? const {}).entries)
           e.key: e.value as String,

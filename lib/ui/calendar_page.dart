@@ -9,21 +9,21 @@ import 'theme.dart';
 // Named presets — Wisteria/Cobalt/Sage/Pumpkin match the user's Google Calendar
 const _namedColors = [
   ('Wisteria', Color(0xFF9681CE)), // work
-  ('Cobalt',   Color(0xFF2563EB)), // university
-  ('Sage',     Color(0xFF72B584)), // health
+  ('Cobalt',   Color(0xFF6B8DF5)), // university
+  ('Sage',     Palette.good), // health
   ('Pumpkin',  Color(0xFFE8862A)), // Nicole
-  ('Teal',     Color(0xFF00D4FF)), // default accent
-  ('Red',      Color(0xFFE25C5C)),
+  ('Teal',     Color(0xFF4ECACE)), // default accent
+  ('Red',      Palette.bad),
   ('Yellow',   Color(0xFFE2C85C)),
   ('Grey',     Color(0xFFBDBDBD)),
 ];
 const _eventColors = [
   Color(0xFF9681CE),
-  Color(0xFF2563EB),
-  Color(0xFF72B584),
+  Color(0xFF6B8DF5),
+  Palette.good,
   Color(0xFFE8862A),
-  Color(0xFF00D4FF),
-  Color(0xFFE25C5C),
+  Color(0xFF4ECACE),
+  Palette.bad,
   Color(0xFFE2C85C),
   Color(0xFFBDBDBD),
 ];
@@ -283,7 +283,7 @@ class _CalendarPageState extends State<CalendarPage> {
             if (!exam)
               TextButton(
                 onPressed: () { widget.state.deleteLocalEvent(local.id); Navigator.pop(ctx); },
-                child: const Text('Remove deadline', style: TextStyle(color: Colors.redAccent)),
+                child: const Text('Remove deadline', style: TextStyle(color: Palette.bad)),
               )
             else
               const SizedBox.shrink(),
@@ -309,7 +309,7 @@ class _CalendarPageState extends State<CalendarPage> {
     var startTime = TimeOfDay.fromDateTime(s0);
     var endTime = TimeOfDay.fromDateTime(e0);
     var pickedColor = local.color != null
-        ? Color(local.color!)
+        ? eventTone(local.color!)
         : _eventColors.first;
     var repeat = local.rule;
 
@@ -367,7 +367,7 @@ class _CalendarPageState extends State<CalendarPage> {
             TextButton(
               onPressed: () { widget.state.deleteLocalEvent(local.id); Navigator.pop(ctx); },
               child: Text(local.repeats ? 'Delete all' : 'Delete',
-                  style: const TextStyle(color: Colors.redAccent)),
+                  style: const TextStyle(color: Palette.bad)),
             ),
             Row(mainAxisSize: MainAxisSize.min, children: [
               TextButton(onPressed: () => Navigator.pop(ctx),
@@ -406,7 +406,7 @@ class _CalendarPageState extends State<CalendarPage> {
             final l = widget.state.localEvents.firstWhere(
               (x) => x.id == localIdOf(event.uid),
               orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
-            return l.color != null ? Color(l.color!) : calendarLocalColor;
+            return l.color != null ? eventTone(l.color!) : calendarLocalColor;
           }()
         : colorMap[event.calendarId] ?? Palette.accent;
     final isLocal = event.calendarId == 'local';
@@ -468,10 +468,10 @@ class _CalendarPageState extends State<CalendarPage> {
                     const SizedBox(height: 14),
                     Row(children: [
                       TextButton.icon(
-                        icon: const Icon(Icons.delete_outline, size: 15, color: Colors.redAccent),
+                        icon: const Icon(Icons.delete_outline, size: 15, color: Palette.bad),
                         label: Text(localEv?.isDeadline == true ? 'Remove deadline'
                             : repeatOf != Repeat.none ? 'Delete all' : 'Delete',
-                            style: const TextStyle(color: Colors.redAccent)),
+                            style: const TextStyle(color: Palette.bad)),
                         onPressed: () {
                           final l = widget.state.localEvents.firstWhere(
                             (x) => x.id == localIdOf(event.uid),
@@ -552,7 +552,7 @@ class _CalendarPageState extends State<CalendarPage> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                          fontSize: 11, color: Colors.redAccent)),
+                          fontSize: 11, color: Palette.bad)),
                 )
               else if (widget.state.settings.calendars.isEmpty)
                 const Text('Add calendars in Settings.',
@@ -656,7 +656,7 @@ class _CalendarPageState extends State<CalendarPage> {
                               localEventColor: (uid) {
                                 final l = widget.state.localEvents.firstWhere(
                                   (x) => x.id == localIdOf(uid), orElse: () => LocalEvent(id: '', title: '', start: DateTime.now()));
-                                return l.color != null ? Color(l.color!) : null;
+                                return l.color != null ? eventTone(l.color!) : null;
                               },
                             ),
                           ),
@@ -977,7 +977,7 @@ class _DayColumnState extends State<_DayColumn> {
             Positioned(
               top: (widget.now.hour + widget.now.minute / 60.0) * widget.hourH - 1,
               left: 0, right: 0,
-              child: Container(height: 2, color: Colors.redAccent),
+              child: Container(height: 2, color: Palette.bad),
             ),
           for (final le in laid)
             Positioned(

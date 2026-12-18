@@ -50,7 +50,7 @@ class Spell {
   static const style = TextStyle(
       decoration: TextDecoration.underline,
       decorationStyle: TextDecorationStyle.wavy,
-      decorationColor: Color(0xFFE5484D),
+      decorationColor: Palette.bad,
       decorationThickness: 1.4);
 
   /// Right-click items for the misspelled word under the selection (right-click

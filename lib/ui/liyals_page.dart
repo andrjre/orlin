@@ -158,7 +158,7 @@ Future<void> _showEditEntryDialog(BuildContext context, AppState state, TrackerR
               state.deleteResellingEntry(row.id);
               Navigator.pop(ctx);
             },
-            child: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
+            child: const Text('Delete', style: TextStyle(color: Palette.bad)),
           ),
           Row(mainAxisSize: MainAxisSize.min, children: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel', style: TextStyle(color: Palette.muted))),

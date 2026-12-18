@@ -30,7 +30,7 @@ const notes = [
   { id: 'm2', title: 'Derivatives', folder: 'Mathematics', modified: new Date(Date.now() - 9 * 864e5).toISOString(), body: 'd/dx x² = 2x' },
 ];
 const cards = [...Array(14)].map((_, i) => ({
-  id: 'c' + i, deck: i < 9 ? 'Operating Systems' : 'Mathematics',
+  id: 'c' + i, deck: i < 4 ? 'Operating Systems' : i < 9 ? 'Operating Systems::Memory' : 'Mathematics',
   front: ['What is a process?', 'What does a thread share with its process?', 'Name the five process states.',
     'What is a context switch?', 'What is a PCB?', 'What is a race condition?', 'What is a semaphore?',
     'What is deadlock?', 'What is paging?', 'What is a limit?', 'What is a derivative?', 'sin(x)/x as x→0',

@@ -255,7 +255,7 @@ class _ShellState extends State<Shell> {
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Text('Could not load data:\n${s.error}',
-              style: const TextStyle(color: Colors.redAccent)),
+              style: const TextStyle(color: Palette.bad)),
         ),
       );
     }

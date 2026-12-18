@@ -8,11 +8,13 @@ import 'package:flutter/painting.dart' show Color;
 
 import 'core/calendar.dart';
 import 'core/calories.dart';
+import 'core/decks.dart';
 import 'core/finance.dart';
 import 'core/exams.dart';
 import 'core/patch.dart';
 import 'core/flags.dart';
 import 'core/flashcard.dart';
+import 'core/reverse_cards.dart';
 import 'core/goals.dart';
 import 'core/gym.dart';
 import 'core/local_event.dart';
@@ -35,7 +37,7 @@ import 'core/tracker.dart';
 import 'core/weight.dart';
 
 /// The colour a new deadline gets on the calendar (it can be changed there).
-const deadlineRed = Color(0xFFE25C5C);
+const deadlineRed = Color(0xFFE87070); // Palette.bad
 
 class AppState extends ChangeNotifier {
   AppState(this.store, this.liyals);
@@ -820,6 +822,8 @@ class AppState extends ChangeNotifier {
 
   // Flashcards (Anki imports + keyword-sourced)
   List<Flashcard> ankiCards = [];
+  /// Reverse twins set aside while their deck has reverse off (core/reverse_cards.dart).
+  List<Flashcard> reverseParked = [];
   List<String> flashcardDecks = [];
   List<WeightEntry> weightEntries = [];
   List<Paycheck> paychecks = [];
@@ -880,6 +884,8 @@ class AppState extends ChangeNotifier {
       await _syncKeywordNames(notes); // after cards are loaded: it may save them
       flashcardDecks = await store.loadFlashcardDecks();
       cardsToWrite = await store.loadCardsToWrite();
+      reverseParked = await store.loadReverseParked();
+      await _syncReverse();
       weightEntries = await store.loadWeight();
       studySessions = await store.loadStudySessions();
       await _restoreStudyTimer();
@@ -1053,6 +1059,7 @@ class AppState extends ChangeNotifier {
       case UndoPart.cards:
         ankiCards = [for (final r in rows()) Flashcard.fromJson(r)];
         await store.saveFlashcards(ankiCards);
+        await _syncReverse();
       case UndoPart.goals:
         goals = [for (final r in rows()) Goal.fromJson(r)];
         await store.saveGoals(goals);
@@ -1107,6 +1114,8 @@ class AppState extends ChangeNotifier {
       await _syncKeywordNames(notes); // after cards are loaded: it may save them
       flashcardDecks = await store.loadFlashcardDecks();
       cardsToWrite = await store.loadCardsToWrite();
+      reverseParked = await store.loadReverseParked();
+      await _syncReverse();
       weightEntries = await store.loadWeight();
       studySessions = await store.loadStudySessions();
       paychecks = await store.loadPaychecks();
@@ -2110,7 +2119,10 @@ class AppState extends ChangeNotifier {
       await _fileUnassignedFoods();
         await _syncCaloriesHabit();
       },
-      'settings.json': () async => settings = await store.loadSettings(),
+      'settings.json': () async {
+        settings = await store.loadSettings();
+        await _syncReverse(); // the phone may have turned reverse on or off for a deck
+      },
       'favourite_foods.json': () async => favouriteFoods = await store.loadFavouriteFoods(),
       'health_settings.json': () async => healthSettings = await store.loadHealthSettings(),
       'study_sessions.json': () async {
@@ -2139,6 +2151,7 @@ class AppState extends ChangeNotifier {
           for (final c in fresh)
             if (byId[c.id] != null) (byId[c.id]!..updateFrom(c)) else c,
         ];
+        await _syncReverse(); // cards edited, learned or deleted on the phone
       },
     };
     var changed = false;
@@ -2425,8 +2438,18 @@ class AppState extends ChangeNotifier {
   int dueInDeck(String deck) {
     if (deck.isEmpty) return 0;
     return ankiCards
-        .where((c) => !c.suspended && !c.isNew && c.isDue && (c.deck == deck || c.deck.startsWith('$deck::')))
+        .where((c) => !c.suspended && !c.isNew && c.isDue && inDeck(c.deck, deck))
         .length;
+  }
+
+  /// True when [deck] ('' = all cards) has cards but nothing left for today:
+  /// no reviews or learning cards due and no new cards left under the daily limit.
+  bool deckDoneToday(String deck) {
+    final cards = ankiCards.where((c) => !c.suspended && (deck.isEmpty || inDeck(c.deck, deck)));
+    if (cards.isEmpty) return false;
+    final reviewsDue = cards.any((c) => !c.isNew && c.isDue);
+    final newLeft = newCardsStartedToday < newCardDailyLimit && cards.any((c) => c.isNew && c.isDue);
+    return !reviewsDue && !newLeft;
   }
 
   /// The deck a notes folder stands for: its own link, else a deck with the
@@ -2439,20 +2462,24 @@ class AppState extends ChangeNotifier {
     return allDecks.where((d) => norm(d.split('::').last) == name).firstOrNull ?? '';
   }
 
-  /// Every deck name in use: created decks plus decks cards point at.
-  /// Every deck, in the order arranged in Cards (new decks at the end).
-  List<String> get allDecks {
-    final all = {...flashcardDecks, ...ankiCards.map((c) => c.deck).where((d) => d.isNotEmpty)};
-    final o = settings.deckOrder;
-    return [
-      for (final d in o.toSet()) if (all.contains(d)) d,
-      ...(all.where((d) => !o.contains(d)).toList()..sort()),
-    ];
-  }
+  /// Every deck in use (created decks, decks cards point at, and the parents
+  /// of subdecks), in tree order: each deck straight before its subdecks,
+  /// siblings in the order arranged in Cards (new ones at the end).
+  List<String> get allDecks => deckTreeOrder(
+      {...flashcardDecks, ...ankiCards.map((c) => c.deck), ...cardsToWrite.map((c) => c.deck)},
+      settings.deckOrder);
 
-  /// Puts [deck] just above (or below, when [after]) [target].
+  /// Puts [deck] just above (or below, when [after]) [target], as its sibling:
+  /// a deck dropped next to a subdeck becomes a subdeck of the same parent.
   Future<void> placeDeck(String deck, String target, {required bool after}) async {
-    if (deck == target) return;
+    if (deck == target || inDeck(target, deck)) return;
+    final parent = deckParent(target);
+    if (deckParent(deck) != parent) {
+      final moved = parent.isEmpty ? deckLeaf(deck) : '$parent$deckSep${deckLeaf(deck)}';
+      if (allDecks.contains(moved)) return; // a sibling already has that name
+      await renameDeck(deck, moved);
+      deck = moved;
+    }
     final list = allDecks..remove(deck);
     final at = list.indexOf(target);
     if (at < 0) return;
@@ -2462,12 +2489,34 @@ class AppState extends ChangeNotifier {
     await store.saveSettings(settings);
   }
 
-  /// Moves [deck] one place up (-1) or down (1).
+  /// Moves [deck] one place up (-1) or down (1) among its siblings.
   Future<void> moveDeckBy(String deck, int delta) async {
-    final list = allDecks;
-    final i = list.indexOf(deck), j = i + delta;
-    if (i < 0 || j < 0 || j >= list.length) return;
-    await placeDeck(deck, list[j], after: delta > 0);
+    final siblings = allDecks.where((d) => deckParent(d) == deckParent(deck)).toList();
+    final i = siblings.indexOf(deck), j = i + delta;
+    if (i < 0 || j < 0 || j >= siblings.length) return;
+    await placeDeck(deck, siblings[j], after: delta > 0);
+  }
+
+  /// Makes [deck] (and its subdecks) a subdeck of [parent]; '' moves it to the
+  /// top level. Returns the new name, or null when it can't move there.
+  Future<String?> nestDeck(String deck, String parent) async {
+    if (parent.isNotEmpty && inDeck(parent, deck)) return null; // not into itself
+    final moved = parent.isEmpty ? deckLeaf(deck) : '$parent$deckSep${deckLeaf(deck)}';
+    if (moved == deck) return deck;
+    if (allDecks.contains(moved)) return null; // that parent already has one by this name
+    await renameDeck(deck, moved);
+    // Put it last among its new siblings.
+    settings.deckOrder = [...settings.deckOrder.where((d) => d != moved), moved];
+    await store.saveSettings(settings);
+    notifyListeners();
+    return moved;
+  }
+
+  /// Folds a deck's subdecks away in the Cards sidebar (or opens them again).
+  Future<void> toggleDeckCollapsed(String deck) async {
+    if (!settings.collapsedDecks.remove(deck)) settings.collapsedDecks.add(deck);
+    notifyListeners();
+    await store.saveSettings(settings);
   }
 
   /// Deck a new card from a note in [folder] should start in: the folder's
@@ -2989,6 +3038,8 @@ class AppState extends ChangeNotifier {
   Future<void> reviewCard(Flashcard card, int rating) async {
     card.review(rating);
     _logReview(rating >= 2);
+    buryTwinOf(card);
+    await _syncReverse();
     await store.saveFlashcards(ankiCards);
     await store.saveReviewLog(reviewLog);
     notifyListeners();
@@ -3091,6 +3142,15 @@ class AppState extends ChangeNotifier {
 
   Future<void> updateFlashcard(Flashcard card, String front, String back, List<String> tags,
       {String? deck, String? paper, String? example}) async {
+    // A reverse twin is edited through its card (the twin's question is the
+    // card's answer), so both directions always say the same thing.
+    if (card.isReverse) {
+      final src = twinOf(card);
+      if (src != null) {
+        await updateFlashcard(src, back, front, tags, deck: deck, paper: paper, example: example);
+        return;
+      }
+    }
     card.front = front;
     card.back = back;
     card.tags = tags;
@@ -3109,6 +3169,7 @@ class AppState extends ChangeNotifier {
       }
     }
     await store.saveFlashcards(ankiCards);
+    await _syncReverse();
     notifyListeners();
   }
 
@@ -3156,6 +3217,7 @@ class AppState extends ChangeNotifier {
     ankiCards.add(Flashcard(id: _newCardId(), front: front, back: back, tags: tags, source: 'manual', deck: deck,
         paper: paper, example: example));
     await store.saveFlashcards(ankiCards);
+    await _syncReverse();
     notifyListeners();
   }
 
@@ -3237,15 +3299,80 @@ class AppState extends ChangeNotifier {
     await deleteCardToWrite(id);
   }
 
+  /// Deleting a card deletes its reverse twin too. Deleting only a twin keeps
+  /// the card and marks it one-way, so the twin isn't made again.
   Future<void> deleteFlashcard(Flashcard card) async {
     _checkpoint('Delete card', {UndoPart.cards});
+    if (card.isReverse) {
+      final src = twinOf(card);
+      if (src != null && !src.tags.contains(noReverseTag)) src.tags = [...src.tags, noReverseTag];
+    }
     ankiCards.removeWhere((c) => c.id == card.id);
+    await _syncReverse();
     await store.saveFlashcards(ankiCards);
     notifyListeners();
   }
 
+  // ── deck settings and reverse cards ──
+
+  /// The settings that apply to [deck] (its own, else its nearest parent's).
+  DeckSettings deckSettingsOf(String deck) => deckSettingsFor(deck, settings.deckSettings);
+
+  /// Gives [deck] its own settings, or (null) makes it use its parent's again.
+  /// Reverse twins are added, set aside or brought back to match.
+  Future<void> setDeckSettings(String deck, DeckSettings? s) async {
+    if (s == null) {
+      settings.deckSettings.remove(deck);
+    } else {
+      settings.deckSettings[deck] = s;
+    }
+    await store.saveSettings(settings);
+    await _syncReverse();
+    notifyListeners();
+  }
+
+  /// Reverse twins in [deck] and its subdecks: active now, and cards that will
+  /// get one once they are learned.
+  ({int active, int waiting, int oneWay}) reverseCountsIn(String deck) {
+    final inIt = ankiCards.where((c) => inDeck(c.deck, deck));
+    final twins = {for (final c in inIt) if (c.isReverse) c.reverseOf};
+    var waiting = 0, oneWay = 0;
+    for (final c in inIt.where((c) => !c.isReverse)) {
+      if (twins.contains(c.id)) continue;
+      if (!canReverse(c)) {
+        oneWay++;
+      } else if (deckSettingsOf(c.deck).reverse) {
+        waiting++;
+      }
+    }
+    return (active: twins.length, waiting: waiting, oneWay: oneWay);
+  }
+
+  /// The other direction of [card]: its twin, or the card a twin reverses.
+  Flashcard? twinOf(Flashcard card) {
+    final id = card.isReverse ? card.reverseOf : reverseIdOf(card.id);
+    return ankiCards.where((c) => c.id == id && (card.isReverse ? true : c.reverseOf == card.id)).firstOrNull;
+  }
+
+  /// After [card] is answered, its other direction waits until tomorrow, so
+  /// the second side isn't answered from what was just seen. Cards in the
+  /// middle of learning are left alone (their steps are minutes apart).
+  void buryTwinOf(Flashcard card) {
+    final t = twinOf(card);
+    if (t == null || t.learningStep > 0) return;
+    t.buriedUntil = Flashcard.todayUtc();
+  }
+
+  /// Adds, sets aside, brings back or updates reverse twins to match the deck
+  /// settings; saves what changed.
+  Future<void> _syncReverse() async {
+    if (!syncReverseCards(ankiCards, reverseParked, deckSettingsOf)) return;
+    await store.saveFlashcards(ankiCards);
+    await store.saveReverseParked(reverseParked);
+  }
+
   Future<void> createDeck(String name) async {
-    final trimmed = name.trim();
+    final trimmed = cleanDeckName(name);
     if (trimmed.isEmpty || flashcardDecks.contains(trimmed)) return;
     // A new deck goes at the end. A card may already use the name (saved before
     // the deck), so it is left out first: listed twice broke the deck menus.
@@ -3256,42 +3383,61 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Deletes [name]. Its cards go to the parent deck (no deck at the top
+  /// level) and its subdecks move up a level, so nothing is lost.
   Future<void> deleteDeck(String name) async {
-    for (final c in ankiCards.where((c) => c.deck == name)) {
-      c.deck = '';
-    }
-    for (final k in keywords.where((k) => k.deck == name)) {
-      k.deck = '';
-    }
-    settings.folderDecks.removeWhere((_, d) => d == name);
-    settings.deckOrder.remove(name);
-    await store.saveKeywords(keywords);
-    await store.saveSettings(settings);
-    flashcardDecks.remove(name);
-    await store.saveFlashcardDecks(flashcardDecks);
-    await store.saveFlashcards(ankiCards);
-    notifyListeners();
+    await _remapDecks((d) => afterDelete(d, name), dropFromOrder: name);
   }
 
+  /// Renames [oldName]; its subdecks, cards, questions to write, keywords,
+  /// exams and folder links follow. Renaming onto an existing deck merges them.
   Future<void> renameDeck(String oldName, String newName) async {
-    final trimmed = newName.trim();
-    if (trimmed.isEmpty || trimmed == oldName) return;
-    for (final c in ankiCards.where((c) => c.deck == oldName)) {
-      c.deck = trimmed;
+    final trimmed = cleanDeckName(newName);
+    if (trimmed.isEmpty || trimmed == oldName || inDeck(trimmed, oldName)) return;
+    await _remapDecks((d) => renameInBranch(d, oldName, trimmed));
+  }
+
+  /// Applies [map] to every deck name stored anywhere, then saves.
+  Future<void> _remapDecks(String Function(String) map, {String? dropFromOrder}) async {
+    for (final c in ankiCards) {
+      if (c.deck.isNotEmpty) c.deck = map(c.deck);
     }
-    // Keywords and folder links follow the new name.
-    for (final k in keywords.where((k) => k.deck == oldName)) {
-      k.deck = trimmed;
+    for (final c in cardsToWrite) {
+      if (c.deck.isNotEmpty) c.deck = map(c.deck);
     }
-    settings.folderDecks.updateAll((_, d) => d == oldName ? trimmed : d);
-    settings.deckOrder = [for (final d in settings.deckOrder) d == oldName ? trimmed : d];
+    for (final k in keywords) {
+      if (k.deck.isNotEmpty) k.deck = map(k.deck);
+    }
+    var examsChanged = false;
+    for (final e in exams) {
+      if (e.deck.isEmpty) continue;
+      final d = map(e.deck);
+      if (d != e.deck) { e.deck = d; examsChanged = true; }
+    }
+    settings.folderDecks.updateAll((_, d) => map(d));
+    settings.folderDecks.removeWhere((_, d) => d.isEmpty);
+    settings.deckOrder = [
+      for (final d in {for (final d in settings.deckOrder) if (d != dropFromOrder) map(d)}) if (d.isNotEmpty) d,
+    ];
+    // A deck's own settings follow it; a deleted deck's go (its subdecks then
+    // use their new parent's). On a merge, the deck that was there keeps its own.
+    final ownSettings = Map.of(settings.deckSettings);
+    settings.deckSettings.clear();
+    for (final e in ownSettings.entries) {
+      if (e.key == dropFromOrder) continue;
+      final to = map(e.key);
+      if (to.isNotEmpty) settings.deckSettings.putIfAbsent(to, () => e.value);
+    }
+    final collapsed = {for (final d in settings.collapsedDecks) if (d != dropFromOrder) map(d)}..remove('');
+    settings.collapsedDecks..clear()..addAll(collapsed);
+    flashcardDecks = ({for (final d in flashcardDecks) map(d)}..remove('')).toList()..sort();
     await store.saveKeywords(keywords);
     await store.saveSettings(settings);
-    final idx = flashcardDecks.indexOf(oldName);
-    if (idx >= 0) flashcardDecks[idx] = trimmed;
-    flashcardDecks.sort();
     await store.saveFlashcardDecks(flashcardDecks);
     await store.saveFlashcards(ankiCards);
+    await store.saveCardsToWrite(cardsToWrite);
+    if (examsChanged) await store.saveExams(exams);
+    await _syncReverse();
     notifyListeners();
   }
 

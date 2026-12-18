@@ -28,6 +28,8 @@
 * { scrollbar-width: none; }
 *::-webkit-scrollbar { display: none; width: 0; height: 0; }
 html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); }
+/* Checkboxes, radios and sliders in the app's accent, not the browser's blue. */
+input { accent-color: var(--accent); }
 body { padding: 0 0 env(safe-area-inset-bottom, 0px); }
 
 /* ── layout ── */
@@ -224,6 +226,8 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
 #off-pill.bad { color: var(--warn); border-color: var(--warn); }
 .deck-row.tap { cursor: pointer; }
 .deck-study { min-height: 44px; min-width: 96px; }
+/* Deck done for today: green like a done habit; it still studies more. */
+.btn.done { border-color: var(--done); color: var(--done); background: color-mix(in srgb, var(--done) 10%, var(--panel)); font-weight: 600; }
 .deck-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
 .deck-row:first-of-type { border-top: none; }
 .fc-wrap { display: flex; flex-direction: column; min-height: 100%; }
@@ -2023,12 +2027,58 @@ function growNoteBody() {
 
 // ══ Flashcards: browse, add, edit, suspend, delete ════════════════════════════
 let browseDeck = '', browseQuery = '';
-// Decks in the order arranged in the Mac's Cards page (settings.deckOrder), new ones after.
+// <deck-tree> Subdecks are "Parent::Child", like the Mac (core/decks.dart).
+// Every deck in tree order (each parent straight before its subdecks); parents
+// of subdecks are added if missing; siblings in the Mac's arranged order
+// (settings.deckOrder), new ones after, A-Z.
+const deckLeaf = d => d.split('::').pop();
+const deckParent = d => { const i = d.lastIndexOf('::'); return i < 0 ? '' : d.slice(0, i); };
+const deckDepth = d => d.split('::').length - 1;
+const deckPath = d => d.split('::').join(' › ');
 function allDecks() {
-  const all = [...new Set([...(X.flashcard_decks || []), ...(X.flashcards || []).map(c => c.deck).filter(Boolean)])];
-  const o = ((X.settings && X.settings.deckOrder) || settings.deckOrder || []).filter(d => all.includes(d));
-  return [...o, ...all.filter(d => !o.includes(d)).sort()];
+  const names = [...(X.flashcard_decks || []), ...(X.flashcards || []).map(c => c.deck), ...(X.cards_to_write || []).map(c => c.deck)];
+  const all = new Set();
+  for (const n of names) if (n) { const p = n.split('::'); for (let i = 1; i <= p.length; i++) all.add(p.slice(0, i).join('::')); }
+  const rank = new Map();
+  for (const d of ((X.settings && X.settings.deckOrder) || settings.deckOrder || [])) if (!rank.has(d)) rank.set(d, rank.size);
+  const kids = new Map();
+  for (const d of all) { const p = deckParent(d); if (!kids.has(p)) kids.set(p, []); kids.get(p).push(d); }
+  const cmp = (a, b) => {
+    const ra = rank.get(a), rb = rank.get(b);
+    if (ra != null && rb != null) return ra - rb;
+    if (ra != null) return -1;
+    if (rb != null) return 1;
+    return a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0;
+  };
+  const out = [];
+  const walk = p => { for (const d of (kids.get(p) || []).sort(cmp)) { out.push(d); walk(d); } };
+  walk('');
+  return out;
 }
+// Deck settings, like the Mac's (core/decks.dart): a deck without its own uses its nearest parent's.
+const _deckSettings = () => (X.settings && X.settings.deckSettings) || settings.deckSettings || {};
+function deckSettingsSource(d) {
+  const all = _deckSettings(), p = d.split('::');
+  for (let i = p.length; i > 0; i--) { const k = p.slice(0, i).join('::'); if (all[k]) return k; }
+  return '';
+}
+function deckSettingsFor(d) {
+  const s = _deckSettings()[deckSettingsSource(d)] || {};
+  return { reverse: !!s.reverse, reverseAfterLearned: s.reverseAfterLearned !== false };
+}
+async function setDeckReverseWeb(d, on) {
+  const all = { ..._deckSettings(), [d]: { ...deckSettingsFor(d), reverse: on } };
+  const r = await _post('/api/settings/set', { key: 'deckSettings', value: all });
+  if (r) { X.settings = r.settings || { ...(X.settings || {}), deckSettings: all }; settings.deckSettings = all; }
+}
+// Folded decks on this phone (the Mac keeps its own).
+const _foldedDecks = new Set(JSON.parse(localStorage.getItem('orlinFoldedDecks') || '[]'));
+function toggleDeckFold(d) {
+  if (!_foldedDecks.delete(d)) _foldedDecks.add(d);
+  localStorage.setItem('orlinFoldedDecks', JSON.stringify([..._foldedDecks]));
+  renderCards();
+}
+// </deck-tree>
 function cardDueText(c) {
   if (c.suspended) return 'suspended';
   if (cIsNew(c)) return 'new';
@@ -2074,6 +2124,9 @@ function _ceInput() {
   if (btn && !(cardEdit && cardEdit.id)) btn.textContent = document.getElementById('ce-back').value.trim() ? 'Save' : 'Save question';
 }
 function openCardEditor(id, deck = '', back, toWriteId) {
+  // A reverse card is edited through its card, so both directions stay the same.
+  const rev = id ? (X.flashcards || []).find(x => x.id === id && x.reverseOf) : null;
+  if (rev) id = rev.reverseOf;
   const c = id ? (X.flashcards || []).find(x => x.id === id) : null;
   if (id && !c) return;
   const q = toWriteId ? (X.cards_to_write || []).find(x => x.id === toWriteId) : null;
@@ -2168,7 +2221,7 @@ async function saveCard() {
 let toWriteDeck = null;
 function openToWrite(deck) {
   if (deck !== undefined) toWriteDeck = deck;
-  const l = [...(X.cards_to_write || [])].filter(q => !toWriteDeck || q.deck === toWriteDeck).sort((a, b) => (a.created || '').localeCompare(b.created || ''));
+  const l = [...(X.cards_to_write || [])].filter(q => !toWriteDeck || inDeck(q, toWriteDeck)).sort((a, b) => (a.created || '').localeCompare(b.created || ''));
   const html = `<div class="card" style="padding-top:4px;padding-bottom:4px">${l.map(q => `<div class="plan-row" onclick="openCardEditor(null, '', 'cards', ${esc(JSON.stringify(q.id))})">
     <div class="grow"><div style="font-size:15px">${esc(q.front)}</div></div>
     <button class="nf-more" onclick="event.stopPropagation();deleteToWrite(${esc(JSON.stringify(q.id))})" aria-label="Delete">×</button></div>`).join('')}</div>`;
@@ -3397,7 +3450,7 @@ function deckDue(d) {
   const reviews = cards.filter(c => cIsDue(c) && !cIsNew(c)).length;
   const fresh = cards.filter(c => cIsNew(c) && !c.suspended).length;
   const newLeft = Math.min(fresh, Math.max(0, NEW_PER_DAY - newStartedToday()));
-  return { total: cards.length, reviews, newLeft, due: reviews + newLeft };
+  return { total: cards.length, active: cards.filter(c => !c.suspended).length, reviews, newLeft, due: reviews + newLeft };
 }
 function reviewStats() {
   const log = X.review_log || {};
@@ -3420,10 +3473,17 @@ function renderCards() {
   const decks = allDecks();
   const deckRow = (d, label) => {
     const n = deckDue(d);
+    const depth = d ? deckDepth(d) : 0;
+    const kids = d && decks.some(x => x.startsWith(d + '::'));
+    // The arrow folds a deck's subdecks away; same gap for others so names line up.
+    const anyKids = decks.some(x => x.includes('::'));
+    const fold = !anyKids ? '' : !d ? '<span style="width:22px;flex:none"></span>' : kids
+      ? `<span class="tap" style="width:22px;flex:none;text-align:center;color:var(--muted)" onclick="event.stopPropagation();toggleDeckFold(${esc(JSON.stringify(d))})">${_foldedDecks.has(d) ? '›' : '⌄'}</span>`
+      : '<span style="width:22px;flex:none"></span>';
     // Tap the row for the deck (cards, rename, delete); the button studies.
-    return `<div class="deck-row tap" onclick="${d ? `openDeck(${esc(JSON.stringify(d))})` : `openBrowse('')`}"><div class="grow" style="min-width:0"><div style="font-size:16px">${esc(label)}</div>
+    return `<div class="deck-row tap" style="padding-left:${depth * 16}px" onclick="${d ? `openDeck(${esc(JSON.stringify(d))})` : `openBrowse('')`}">${fold}<div class="grow" style="min-width:0"><div style="font-size:16px">${esc(label)}</div>
       <div class="small muted">${n.reviews} review${n.reviews === 1 ? '' : 's'} · ${n.newLeft} new · ${n.total} card${n.total === 1 ? '' : 's'}</div></div>
-      <button class="btn deck-study ${n.due ? 'fill' : ''}" ${n.total ? '' : 'disabled'} onclick="event.stopPropagation();startStudy(${esc(JSON.stringify(d))}, ${n.due ? 'false' : 'true'})">${n.due ? 'Study ' + n.due : 'More'}</button></div>`;
+      <button class="btn deck-study ${n.due ? 'fill' : n.active ? 'done' : ''}" ${n.total ? '' : 'disabled'} onclick="event.stopPropagation();startStudy(${esc(JSON.stringify(d))}, ${n.due ? 'false' : 'true'})">${n.due ? 'Study ' + n.due : n.active ? '✓ More' : 'More'}</button></div>`;
   };
   el.innerHTML = `
     <div class="card"><div class="stats">
@@ -3434,7 +3494,7 @@ function renderCards() {
     </div></div>
     <div style="display:flex;gap:8px;margin-bottom:10px"><button class="btn primary" style="flex:1" onclick="openCardEditor(null, '', 'cards')">+ New card</button>
       <button class="btn" onclick="newDeckWeb()">+ New deck</button></div>
-    <div class="card">${deckRow('', 'All decks')}${decks.map(d => deckRow(d, d.split('::').pop())).join('')}</div>`;
+    <div class="card">${deckRow('', 'All decks')}${decks.filter(d => !deckParent(d).split('::').some((_, i, a) => _foldedDecks.has(a.slice(0, i + 1).join('::')))).map(d => deckRow(d, deckLeaf(d))).join('')}</div>`;
 }
 
 // ── week stats (like the Mac's week review, ui/week_review.dart) ──
@@ -3568,7 +3628,7 @@ function openExamWeb(id) {
     ${_inp('ex-date', 'Date', e.date, 'date')}
     <label class="small muted">Deck</label>
     <select class="inp" id="ex-deck" style="width:100%;margin:4px 0 14px"><option value="">— No deck —</option>
-      ${decks.map(d => `<option value="${esc(d)}"${d === e.deck ? ' selected' : ''}>${esc(d)}</option>`).join('')}</select>
+      ${decks.map(d => `<option value="${esc(d)}"${d === e.deck ? ' selected' : ''}>${esc(deckPath(d))}</option>`).join('')}</select>
     <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="saveExamWeb(${esc(JSON.stringify(e.id))}, ${esc(JSON.stringify(e.eventId || ''))})">Save</button>
     ${id ? `<button class="btn" style="width:100%;color:var(--warn)" onclick="deleteExamWeb(${esc(JSON.stringify(id))})">Delete exam</button>` : ''}`);
 }
@@ -3634,6 +3694,7 @@ function drawStudy() {
       ${c.deck ? `<span class="pill">${esc(c.deck.split('::').pop())}</span>` : ''}</div>
     <div class="fc-card" id="fc-card">
       ${flipped ? '<span class="fc-hint l">AGAIN</span><span class="fc-hint r">GOOD</span>' : ''}
+      ${c.reverseOf ? '<div class="small muted" style="letter-spacing:.12em;margin-bottom:6px">REVERSE</div>' : ''}
       <div class="fc-face">${cardHtml(c.front)}</div>
       ${flipped ? `<div class="fc-face fc-back">${cardHtml(c.back)}${c.example ? `<div class="fc-ex">E.g. ${esc(c.example)}</div>` : ''}</div>` : ''}
     </div>
@@ -3723,6 +3784,13 @@ async function rateCard(r) {
   const log = X.review_log = X.review_log || {};
   const e = log[t] || [0, 0];
   log[t] = [e[0] + (r >= 2 ? 1 : 0), e[1] + 1];
+  // Its other direction waits until tomorrow (the Pi does the same when it saves).
+  const twinId = c.reverseOf || c.id + '~r';
+  const twin = (X.flashcards || []).find(x => x.id === twinId && (c.reverseOf || x.reverseOf === c.id));
+  if (twin && !(twin.learningStep > 0)) {
+    twin.buriedUntil = t + 'T00:00:00.000Z';
+    study.queue = study.queue.filter((x, i) => i <= study.idx || x.id !== twin.id);
+  }
   if (c.learningStep > 0) {
     const remaining = study.queue.length - study.idx - 1;
     const gap = c.learningStep === 1 ? Math.min(5, remaining) : remaining;
@@ -4711,8 +4779,8 @@ const _isSep = l => _isRow(l) && _splitRow(l).every(c => /^:?-+:?$/.test(c));
 // ── flags dropped on notes in the Mac app (data/note_flags.json) ──
 let noteFlagsAll = [];
 const FLAG_TYPES = {
-  general: ['General', '#9AA0A6'], why: ['Why', '#FFB020'], vs: ['Vs', '#B07CFF'],
-  eg: ['Example', '#3DDC97'], key: ['Key', '#FF5C7A'],
+  general: ['General', '#9AA0A6'], why: ['Why', '#E5A84A'], vs: ['Vs', '#B06EC8'],
+  eg: ['Example', '#72B584'], key: ['Key', '#E87070'],
 };
 async function _loadNoteFlags() {
   try { noteFlagsAll = await fetchJSON('/data/note_flags.json'); } catch { noteFlagsAll = []; }
@@ -5079,7 +5147,7 @@ async function submitAddEvent() {
   try {
     const r = await fetch('/api/event/add', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, start: startIso, ...(endIso ? { end: endIso } : {}), color: deadline ? '#E25C5C' : selectedEventColor, ...extra }),
+      body: JSON.stringify({ title, start: startIso, ...(endIso ? { end: endIso } : {}), color: deadline ? '#E87070' : selectedEventColor, ...extra }),
     });
     const data = await r.json();
     if (!data.ok) throw new Error(data.error);
@@ -5874,32 +5942,61 @@ async function buryStudyCard() {
   _post('/api/flashcards/bury', { id: c.id, today: todayUTC() });
 }
 function openDeck(d) {
-  const n = (X.flashcards || []).filter(c => c.deck === d).length;
+  const n = (X.flashcards || []).filter(c => inDeck(c, d)).length;
+  const targets = [...(deckParent(d) ? [''] : []), ...allDecks().filter(x => x !== d && !x.startsWith(d + '::') && x !== deckParent(d))];
   openSheet(d.split('::').pop(), `
-    <button class="btn fill" style="width:100%;margin-bottom:10px;min-height:48px" ${n ? '' : 'disabled'} onclick="closeSheet();startStudy(${esc(JSON.stringify(d))}, ${deckDue(d).due ? 'false' : 'true'})">${deckDue(d).due ? 'Study ' + deckDue(d).due : 'Study more'}</button>
+    <button class="btn ${deckDue(d).due ? 'fill' : n ? 'done' : 'fill'}" style="width:100%;margin-bottom:10px;min-height:48px" ${n ? '' : 'disabled'} onclick="closeSheet();startStudy(${esc(JSON.stringify(d))}, ${deckDue(d).due ? 'false' : 'true'})">${deckDue(d).due ? 'Study ' + deckDue(d).due : n ? '✓ Done · Study more' : 'Study more'}</button>
     <button class="btn" style="width:100%;margin-bottom:22px;min-height:48px" ${n ? '' : 'disabled'} onclick="closeSheet();setTimeout(()=>openBrowse(${esc(JSON.stringify(d))}),50)">Browse ${n} card${n === 1 ? "" : "s"}</button>
     ${_deckFields(d)}
-    ${_inp('dk-name', 'Name', d)}
-    <button class="btn fill" style="width:100%;margin-bottom:10px" onclick="renameDeckWeb(${esc(JSON.stringify(d))})">Rename</button>
-    <button class="btn" style="width:100%;color:var(--warn)" onclick="deleteDeckWeb(${esc(JSON.stringify(d))}, ${n})">Delete deck</button>
+    <button class="btn" style="width:100%;margin-bottom:16px;min-height:44px" onclick="newDeckWeb(${esc(JSON.stringify(d))})">+ New subdeck</button>
+    <label class="row" style="gap:12px;margin-bottom:6px;align-items:flex-start"><input type="checkbox" style="width:22px;height:22px;margin-top:2px;accent-color:var(--accent)" ${deckSettingsFor(d).reverse ? 'checked' : ''} onchange="setDeckReverseWeb(${esc(JSON.stringify(d))}, this.checked)">
+      <span class="grow"><span style="font-size:15px">Study both directions</span><br><span class="small muted">Each card also gets a reverse card (see "yes", say "tak"), added once the card is learned. Subdecks too.${deckSettingsSource(d) && deckSettingsSource(d) !== d ? ' Now from ' + esc(deckLeaf(deckSettingsSource(d))) + '.' : ''}</span></span></label>
+    <div class="small muted" style="margin-bottom:22px">Reverse cards are made by the Mac app the next time it syncs.</div>
+    ${_inp('dk-name', 'Name', deckLeaf(d))}
+    <button class="btn fill" style="width:100%;margin-bottom:16px" onclick="renameDeckWeb(${esc(JSON.stringify(d))})">Rename</button>
+    ${targets.length ? `<label class="small muted">Move into</label>
+    <select class="inp" id="dk-into" style="width:100%;margin:4px 0 8px"><option value="-">—</option>
+      ${targets.map(t => `<option value="${esc(t)}">${t ? '&nbsp;&nbsp;'.repeat(deckDepth(t)) + esc(deckLeaf(t)) : 'Top level'}</option>`).join('')}</select>
+    <button class="btn" style="width:100%;margin-bottom:22px" onclick="moveDeckWeb(${esc(JSON.stringify(d))})">Move</button>` : ''}
+    <button class="btn" style="width:100%;color:var(--warn)" onclick="deleteDeckWeb(${esc(JSON.stringify(d))})">Delete deck</button>
 `);
 }
 // The questions still to write in a deck.
 function _deckFields(d) {
-  const tw = (X.cards_to_write || []).filter(q => q.deck === d).length;
+  const tw = (X.cards_to_write || []).filter(q => inDeck(q, d)).length;
   return tw ? `<button class="btn" style="width:100%;margin-bottom:22px;min-height:48px" onclick="openToWrite(${esc(JSON.stringify(d))})">To write · ${tw}</button>` : '';
 }
-async function newDeckWeb() {
-  const name = (prompt('New deck name') || '').trim();
-  if (name && await _post('/api/decks', { action: 'create', name })) await loadExtra();
+async function newDeckWeb(parent = '') {
+  const name = (prompt(parent ? `New subdeck in ${deckLeaf(parent)}` : 'New deck name') || '').trim();
+  if (!name) return;
+  const full = parent ? parent + '::' + name : name;
+  if (await _post('/api/decks', { action: 'create', name: full })) {
+    if (parent && _foldedDecks.has(parent)) toggleDeckFold(parent);
+    closeSheet(); await loadExtra();
+  }
 }
+// Rename keeps the deck where it is; its subdecks and cards follow.
 async function renameDeckWeb(d) {
-  const to = _val('dk-name');
-  if (!to || to === d) return;
+  const leaf = _val('dk-name').replace(/::/g, ' ');
+  const to = deckParent(d) ? deckParent(d) + '::' + leaf : leaf;
+  if (!leaf || to === d) return;
+  if (allDecks().includes(to) && !confirm(`"${leaf}" already exists here. Merge the two decks?`)) return;
   if (await _post('/api/decks', { action: 'rename', name: d, to })) { closeSheet(); await loadExtra(); }
 }
-async function deleteDeckWeb(d, n) {
-  if (!confirm(`Delete deck "${d}"? Its ${n} cards are kept.`)) return;
+async function moveDeckWeb(d) {
+  const into = document.getElementById('dk-into')?.value;
+  if (into == null || into === '-') return;
+  const to = into ? into + '::' + deckLeaf(d) : deckLeaf(d);
+  if (allDecks().includes(to)) { alert(`${into ? deckLeaf(into) : 'Top level'} already has a deck called ${deckLeaf(d)}.`); return; }
+  if (await _post('/api/decks', { action: 'rename', name: d, to })) { closeSheet(); await loadExtra(); }
+}
+async function deleteDeckWeb(d) {
+  const own = (X.flashcards || []).filter(c => c.deck === d).length;
+  const subs = allDecks().filter(x => deckParent(x) === d).length;
+  const where = deckParent(d) ? deckLeaf(deckParent(d)) : 'no deck';
+  const msg = [`Delete deck "${deckLeaf(d)}"?`, own ? `Its ${own} card${own === 1 ? '' : 's'} move to ${where}.` : '',
+    subs ? `${subs} subdeck${subs === 1 ? '' : 's'} move up a level.` : ''].filter(Boolean).join(' ');
+  if (!confirm(msg)) return;
   if (await _post('/api/decks', { action: 'delete', name: d })) { closeSheet(); await loadExtra(); }
 }
 
@@ -6593,6 +6690,7 @@ async function deleteFood(id) {
 // instant search over your foods + common + UK foods (CoFID), products below.
 let _foodMeal = null;
 let _usual = null;          // { breakfast: [...], lunch: [...], '*': [...] } from /api/foods/usual
+let _chainFoods = null;     // the Mac's built-in list (chains, portions), from /foods_chains.json
 let _ukFoods = null;        // [{ name, kcal, protein, carbs, fat, unit: 'g', serving: 100 }]
 const _ticked = new Set();
 const _MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
@@ -6601,7 +6699,18 @@ async function _loadUsual(force) {
   try { _usual = await fetchJSON('/api/foods/usual'); } catch (_) { _usual = _usual || {}; }
   return _usual;
 }
+async function _loadChains() {
+  if (_chainFoods) return _chainFoods;
+  try {
+    const raw = await fetchJSON('/foods_chains.json');
+    _chainFoods = raw.map(r => r[5] === 'serving'
+      ? { name: r[0], kcal: r[1], protein: r[2], carbs: r[3], fat: r[4], unit: 'serving', serving: 1 }
+      : { name: r[0], kcal: r[1], protein: r[2], carbs: r[3], fat: r[4], unit: 'g', serving: 100 });
+  } catch (_) { _chainFoods = []; }
+  return _chainFoods;
+}
 async function _loadUk() {
+  _loadChains();
   if (_ukFoods) return _ukFoods;
   try {
     const raw = await fetchJSON('/foods_uk.json');
@@ -6612,17 +6721,43 @@ async function _loadUk() {
 // A usual food as the picker expects it: kcal/macros for `serving` units.
 const _usualAsFood = u => ({ name: u.name, unit: u.unit, serving: u.qty || 1, kcal: (u.kcal || 0) * (u.qty || 1),
   protein: (u.p || 0) * (u.qty || 1), carbs: (u.c || 0) * (u.qty || 1), fat: (u.f || 0) * (u.qty || 1), yours: true });
+// Same matching as foodWordMatch in lib/core/calories.dart: the start of a word, or
+// (5+ letters) one letter off it ("dominoes", "cheeseburgher").
+function _within1(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, e = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++e > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return e + (a.length - i) + (b.length - j) <= 1;
+}
+function _wordMatch(w, t) {
+  if (t.startsWith(w)) return true;
+  if (w.length < 5) return false;
+  for (let n = w.length - 1; n <= w.length + 1 && n <= t.length; n++) if (_within1(w, t.slice(0, n))) return true;
+  return false;
+}
+// What people type for a place or size (same list as _aliases in lib/ui/food_add.dart).
+const _FOOD_ALIASES = { maccies: 'mcdonalds', maccys: 'mcdonalds', mcds: 'mcdonalds', macdonalds: 'mcdonalds',
+  dominoes: 'dominos', spoons: 'wetherspoons', lg: 'large', lrg: 'large', sml: 'small' };
+const _foodAliases = q => q.split(/\s+/).map(w => _FOOD_ALIASES[w] || w).join(' ');
+// 1000+ when every word matches; a name missing one word scores below that and is
+// only shown when nothing has every word (_bestOnly).
 function _foodScore(name, words, q) {
-  const n = name.toLowerCase();
+  const n = name.toLowerCase().replace(/['’]/g, '');
   const tokens = n.split(/[^a-z0-9]+/).filter(Boolean);
-  if (!words.every(w => tokens.some(t => t.startsWith(w)))) return 0;
-  let s = 10;
+  const hits = words.filter(w => tokens.some(t => _wordMatch(w, t))).length;
+  if (!hits || hits < words.length - 1) return 0;
+  let s = hits === words.length ? 1010 : 10 + hits;
   if (n.startsWith(q)) s += 20;
   if (tokens.length && tokens[0].startsWith(words[0])) s += 10;
   return Math.max(1, s - Math.floor(tokens.length / 2));
 }
+const _bestOnly = (xs, score) => xs.some(x => score(x) >= 1000) ? xs.filter(x => score(x) >= 1000) : xs;
 function _rank(list, words, q, max) {
-  return list.map(f => [f, _foodScore(f.name, words, q)]).filter(x => x[1] > 0)
+  return _bestOnly(list.map(f => [f, _foodScore(f.name, words, q)]).filter(x => x[1] > 0), x => x[1])
     .sort((a, b) => b[1] - a[1]).slice(0, max).map(x => x[0]);
 }
 function setFoodMeal(m) {
@@ -6811,12 +6946,13 @@ function onFoodSearch() {
   renderUsual();
   if (!q) { renderFoodSearchResults([]); return; }
   // Instant: your foods first, then common and UK foods. Products follow.
-  const words = q.split(/\s+/).filter(Boolean);
+  const lq = _foodAliases(q.replace(/['’]/g, ''));
+  const words = lq.split(/\s+/).filter(Boolean);
   // Foods you've logged first, most-logged first, from the first letter you type.
-  const yours = ((_usual || {})['*'] || []).filter(u => _foodScore(u.name, words, q) > 0)
+  const yours = _bestOnly(((_usual || {})['*'] || []).filter(u => _foodScore(u.name, words, lq) > 0), u => _foodScore(u.name, words, lq))
     .sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 8).map(_usualAsFood);
   const seen = new Set(yours.map(f => f.name.toLowerCase()));
-  const uk = _rank([...COMMON_FOODS, ...(_ukFoods || [])], words, q, 14).filter(f => !seen.has(f.name.toLowerCase()) && seen.add(f.name.toLowerCase()));
+  const uk = _rank([...COMMON_FOODS, ...(_chainFoods || []), ...(_ukFoods || [])], words, lq, 14).filter(f => !seen.has(f.name.toLowerCase()) && seen.add(f.name.toLowerCase()));
   const local = [...yours, ...uk];
   window._foodYoursCount = yours.length;
   renderFoodSearchResults(local, q.length >= 3 ? 'Searching products…' : '');

@@ -807,7 +807,17 @@ def _review_card(card: dict, correct: bool, today: str, undo: bool = False) -> N
         else:
             raise ValueError('card not found')
         return cards
-    _update_json('flashcards.json', [], fn)
+    def bury_twin(cards):
+        # Like the Mac's AppState.buryTwinOf: the other direction waits until
+        # tomorrow, unless it is in the middle of learning. Not on undo.
+        if undo: return cards
+        twin_id = card.get('reverseOf') or (cid + '~r')
+        for c in cards:
+            if c.get('id') == twin_id and (card.get('reverseOf') or c.get('reverseOf') == cid):
+                if not c.get('learningStep'):
+                    c['buriedUntil'] = today + 'T00:00:00.000Z'
+        return cards
+    _update_json('flashcards.json', [], lambda cards: bury_twin(fn(cards)))
     def log(rl):
         e = rl.get(today) or [0, 0]
         if undo:
@@ -844,7 +854,7 @@ class _ThreadingServer(ThreadingMixIn, HTTPServer):
 # cookie; the Mac app sends the password in an X-Orlin-Key header.
 PASSWORD_FILE = Path.home() / 'orlin' / 'sync' / 'password'
 _OPEN_PATHS = {'', '/index.html', '/manifest.json', '/icon.svg', '/zxing.min.js', '/sw.js',
-               '/portions.json', '/foods_uk.json', '/api/login', '/orlin-ca.crt', '/orlin.mobileconfig'}
+               '/portions.json', '/foods_uk.json', '/foods_chains.json', '/api/login', '/orlin-ca.crt', '/orlin.mobileconfig'}
 
 # HTTPS: ~/orlin/sync/tls/server.crt + server.key (signed by the home CA made on
 # the Mac, ~/.orlin_ca). With them the server also answers https on port 8443.
@@ -921,6 +931,9 @@ class Handler(BaseHTTPRequestHandler):
             self._file(WEB_DIR / 'manifest.json', 'application/manifest+json')
         elif path == '/portions.json':
             self._file(WEB_DIR / 'portions.json', 'application/json')
+        elif path == '/foods_chains.json':
+            # The Mac app's built-in food list (tool/export_foods.dart).
+            self._file(WEB_DIR / 'foods_chains.json', 'application/json')
         elif path == '/foods_uk.json':
             # Bundled UK foods (CoFID 2021, Open Government Licence v3.0).
             self._file(WEB_DIR / 'foods_uk.json', 'application/json')
@@ -1808,15 +1821,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._err(500, str(e))
         elif path == '/api/settings/set':
             key = body.get('key'); val = body.get('value')
-            if key not in ('cexHourlyRate', 'calendars', 'rotaStart'):
+            if key not in ('cexHourlyRate', 'calendars', 'rotaStart', 'deckSettings'):
                 self._err(400, 'key not allowed'); return
             if key == 'rotaStart' and not (isinstance(val, str) and _re.match(r'^\d{4}-\d{2}-\d{2}$', val)):
                 self._err(400, 'bad date'); return
+            if key == 'deckSettings':
+                # {deck: {reverse, reverseAfterLearned}} (core/decks.dart DeckSettings).
+                if not isinstance(val, dict):
+                    self._err(400, 'deckSettings must be an object'); return
+                val = {str(k): {'reverse': bool((v or {}).get('reverse')),
+                                'reverseAfterLearned': (v or {}).get('reverseAfterLearned') is not False}
+                       for k, v in val.items() if isinstance(v, dict)}
             try:
                 def fn(st):
                     if key == 'rotaStart':
                         st[key] = val
                         st.pop('homeInstead', None)  # a different day's session: back to the gym
+                        return st
+                    if key == 'deckSettings':
+                        st[key] = val
                         return st
                     st[key] = float(val or 0) if key == 'cexHourlyRate' else list(val or [])
                     return st
@@ -1858,29 +1881,59 @@ class Handler(BaseHTTPRequestHandler):
                 self._err(500, str(e))
         elif path == '/api/decks':
             # create / rename / delete a deck, like AppState.createDeck etc.
-            action = body.get('action'); name = (body.get('name') or '').strip(); to = (body.get('to') or '').strip()
+            # Subdecks are "Parent::Child" (core/decks.dart). Rename (also used to
+            # move a deck into another) carries the whole branch; delete sends the
+            # deck's cards to its parent and moves its subdecks up a level.
+            action = body.get('action'); sep = '::'
+            clean = lambda n: sep.join(p.strip() for p in (n or '').split(sep) if p.strip())
+            name = clean(body.get('name')); to = clean(body.get('to'))
             if action not in ('create', 'rename', 'delete') or not name or (action == 'rename' and not to):
                 self._err(400, 'action and name required'); return
+            if action == 'rename' and (to == name or to.startswith(name + sep)):
+                self._err(400, "A deck can't go inside itself."); return
+            parent = name.rsplit(sep, 1)[0] if sep in name else ''
+            def remap(d):
+                if not d: return d
+                if action == 'rename':
+                    if d == name: return to
+                    return to + d[len(name):] if d.startswith(name + sep) else d
+                if d == name: return parent
+                if not d.startswith(name + sep): return d
+                rest = d[len(name) + len(sep):]
+                return parent + sep + rest if parent else rest
             try:
                 def dfn(ds):
-                    ds = [d for d in ds if d != name] if action != 'create' else ds
-                    if action == 'create' and name not in ds: ds.append(name)
-                    if action == 'rename' and to not in ds: ds.append(to)
-                    return sorted(ds)
+                    if action == 'create':
+                        return sorted(ds + [name]) if name not in ds else ds
+                    return sorted({remap(d) for d in ds} - {''})
                 _update_json('flashcard_decks.json', [], dfn)
                 if action != 'create':
-                    nv = to if action == 'rename' else ''
                     def cfn(items):
                         for c in items:
-                            if c.get('deck') == name:
+                            if c.get('deck'):
+                                nv = remap(c['deck'])
                                 if nv: c['deck'] = nv
                                 else: c.pop('deck', None)
                         return items
-                    _update_json('flashcards.json', [], cfn)
-                    _update_json('keywords.json', [], cfn)
+                    for f in ('flashcards.json', 'keywords.json', 'cards_to_write.json', 'exams.json'):
+                        _update_json(f, [], cfn)
                     def sfn(st):
                         fd = st.get('folderDecks') or {}
-                        st['folderDecks'] = {f: (nv if d == name else d) for f, d in fd.items() if nv or d != name}
+                        st['folderDecks'] = {f: remap(d) for f, d in fd.items() if remap(d)}
+                        order = []
+                        for d in st.get('deckOrder') or []:
+                            nd = '' if (action == 'delete' and d == name) else remap(d)
+                            if nd and nd not in order: order.append(nd)
+                        st['deckOrder'] = order
+                        if st.get('deckSettings'):
+                            ds = {}
+                            for k, v in st['deckSettings'].items():
+                                if action == 'delete' and k == name: continue
+                                nk = remap(k)
+                                if nk and nk not in ds: ds[nk] = v
+                            st['deckSettings'] = ds
+                        if st.get('collapsedDecks'):
+                            st['collapsedDecks'] = sorted({remap(d) for d in st['collapsedDecks'] if d != name or action == 'rename'} - {''})
                         return st
                     _update_json('settings.json', {}, sfn)
                 self._json({'ok': True})

@@ -13,7 +13,10 @@ class EnterField extends StatelessWidget {
     this.style,
     this.autofocus = false,
     this.maxLines = 6,
+    this.expands = false,
   });
+  /// Fill the height it is given (a big box) instead of growing with the text.
+  final bool expands;
 
   final TextEditingController controller;
   final VoidCallback onEnter;
@@ -79,8 +82,10 @@ class EnterField extends StatelessWidget {
           autofocus: autofocus,
           style: style,
           decoration: decoration,
-          minLines: 1,
-          maxLines: maxLines,
+          minLines: expands ? null : 1,
+          maxLines: expands ? null : maxLines,
+          expands: expands,
+          textAlignVertical: expands ? TextAlignVertical.top : null,
           keyboardType: TextInputType.multiline,
         ),
       );

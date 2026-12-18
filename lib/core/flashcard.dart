@@ -12,6 +12,7 @@ class Flashcard {
     this.deck = '',
     this.paper = '',
     this.example = '',
+    this.reverseOf = '',
     DateTime? created,
     this.due,
     this.interval = 0,
@@ -35,6 +36,10 @@ class Flashcard {
   String paper;
   /// One example in your own words, shown under the answer.
   String example;
+  /// Set on a reverse twin: the id of the card it is the other way round of
+  /// (core/reverse_cards.dart). '' on ordinary cards.
+  final String reverseOf;
+  bool get isReverse => reverseOf.isNotEmpty;
   final DateTime created;
 
   // SM-2 spaced repetition state
@@ -220,6 +225,7 @@ class Flashcard {
         if (deck.isNotEmpty) 'deck': deck,
         if (paper.isNotEmpty) 'paper': paper,
         if (example.isNotEmpty) 'example': example,
+        if (reverseOf.isNotEmpty) 'reverseOf': reverseOf,
         'created': created.toIso8601String(),
         if (due != null) 'due': due!.toIso8601String(),
         'interval': interval,
@@ -242,6 +248,7 @@ class Flashcard {
         deck: j['deck'] as String? ?? '',
         paper: j['paper'] as String? ?? '',
         example: j['example'] as String? ?? '',
+        reverseOf: j['reverseOf'] as String? ?? '',
         created: DateTime.parse(j['created'] as String),
         due: j['due'] != null ? DateTime.parse(j['due'] as String) : null,
         interval: (j['interval'] as num?)?.toInt() ?? 0,

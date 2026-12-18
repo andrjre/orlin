@@ -8,7 +8,7 @@ import 'theme.dart';
 // Tracked goals fill in from habits, workouts, study, cards, liyals profit or
 // body weight (core/goals.dart); "By hand" goals are counted up here.
 
-const _good = Color(0xFF72B584);
+const _good = Palette.good;
 
 String _fmtDate(DateTime d) => '${d.day} ${months[d.month - 1]} ${d.year}';
 

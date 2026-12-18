@@ -146,16 +146,33 @@ Future<List<_Item>> _loadUk() async {
 }
 
 /// All query words must start a word in the name. Higher is better, 0 = no match.
+/// How well [name] fits the search: 0 = no fit. Names with every word typed score
+/// 1000+; names missing one word (a typo, a size or a word the list doesn't use) score
+/// below that and are only shown when nothing has every word ([_bestOnly]).
 int _score(String name, List<String> words, String q) {
   final n = name.toLowerCase().replaceAll(RegExp(r"['’]"), '');
   final tokens = foodTokens(n);
-  if (!words.every((w) => tokens.any((t) => foodWordMatch(w, t)))) return 0;
-  var s = 10;
+  final hits = words.where((w) => tokens.any((t) => foodWordMatch(w, t))).length;
+  if (hits == 0 || hits < words.length - 1) return 0;
+  var s = hits == words.length ? 1010 : 10 + hits;
   if (n.startsWith(q)) s += 20;
   if (tokens.isNotEmpty && tokens.first.startsWith(words.first)) s += 10;
   s -= (tokens.length / 2).floor(); // shorter, plainer names first
-  return s.clamp(1, 1000);
+  return s.clamp(1, 2000);
 }
+
+/// What people type for a place or size, turned into the words the food list uses.
+const _aliases = {
+  'maccies': 'mcdonalds', 'maccys': 'mcdonalds', 'mcds': 'mcdonalds',
+  'macdonalds': 'mcdonalds', 'dominoes': 'dominos', 'spoons': 'wetherspoons',
+  'lg': 'large', 'lrg': 'large', 'sml': 'small',
+};
+String _searchAliases(String q) =>
+    q.split(RegExp(r'\s+')).map((w) => _aliases[w] ?? w).join(' ');
+
+/// Keeps only full matches when there are any, else the near misses.
+List<T> _bestOnly<T>(List<T> xs, int Function(T) score) =>
+    xs.any((x) => score(x) >= 1000) ? xs.where((x) => score(x) >= 1000).toList() : xs;
 
 class FoodAddDialog extends StatefulWidget {
   const FoodAddDialog({super.key, required this.state, required this.date, required this.meal});
@@ -262,14 +279,14 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
   }
 
   ({List<_Item> yours, List<_Item> uk, List<_Item> products}) _results() {
-    final q = _search.text.trim().toLowerCase().replaceAll(RegExp(r"['’]"), '');
+    final q = _searchAliases(_search.text.trim().toLowerCase().replaceAll(RegExp(r"['’]"), ''));
     final words = q.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     List<_Item> rank(Iterable<_Item> xs, int max) {
       final scored = [
         for (final x in xs)
           if (_score(x.name, words, q) case final s when s > 0) (x, s),
       ]..sort((a, b) => b.$2.compareTo(a.$2));
-      return [for (final s in scored.take(max)) s.$1];
+      return [for (final s in _bestOnly(scored, (s) => s.$2).take(max)) s.$1];
     }
 
     // Foods you've logged come first, most-logged first (any word starting with what
@@ -278,7 +295,8 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
     for (final x in [..._yours(), ..._favourites, for (final c in widget.state.customFoods) _Item.fromProduct(c)]) {
       mine.putIfAbsent(x.key, () => x);
     }
-    final yours = mine.values.where((x) => _score(x.name, words, q) > 0).toList()
+    final yours = _bestOnly(mine.values.where((x) => _score(x.name, words, q) > 0).toList(),
+        (x) => _score(x.name, words, q))
       ..sort((a, b) {
         final c = b.count.compareTo(a.count);
         return c != 0 ? c : _score(b.name, words, q).compareTo(_score(a.name, words, q));
@@ -289,7 +307,7 @@ class _FoodAddDialogState extends State<FoodAddDialog> {
     final uk = rank([...common, ..._uk], 12).where((x) => seen.add(x.name.toLowerCase())).toList();
     // Products naming every word you typed first; otherwise Open Food Facts' order.
     final products = _products.where((x) => seen.add(x.name.toLowerCase())).toList();
-    final all = {for (final x in products) if (_score(x.name, words, q) > 0) x};
+    final all = {for (final x in products) if (_score(x.name, words, q) >= 1000) x};
     products.sort((a, b) => (all.contains(a) ? 0 : 1) - (all.contains(b) ? 0 : 1));
     return (yours: yours, uk: uk, products: products);
   }
