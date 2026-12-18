@@ -563,8 +563,8 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   It is now MAC_HOST=Andres-MacBook-Air.local, MAC_DATA=~/Documents/projects/orlin/data. The Pi and iPhone are on
   Tailscale (Pi 100.64.209.30, in the TLS cert); the phone works anywhere at https://100.64.209.30:8443 with Tailscale on.
   mac_to_pi.sh and `_pullFromPi` fall back to 100.64.209.30 when raspberrypi.local doesn't answer (HostKeyAlias keeps
-  the known host key); that needs Tailscale on the Mac. For Pi -> Mac pushes when away, set MAC_HOST to the Mac's
-  Tailscale name or address.
+  the known host key); that needs Tailscale on the Mac. Since 18 Dec the Pi's MAC_HOST is the Mac's Tailscale
+  address 100.88.247.77, so Pi -> Mac pushes work at home and away (the Mac must be awake with Tailscale on).
 - Parts checklist (13 Dec, Andre's mock-up): a Today tile with parts looks like any habit ("1 of 3", chevron, tick circle)
   and opens into a checklist (square ticks, done parts crossed out; `_PartRow`, replaces the old chips). Clicking the
   tile or the chevron opens it; the circle still ticks every part. Open tiles: `_openParts` (by name, until quit).
