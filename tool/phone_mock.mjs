@@ -17,6 +17,7 @@ const habits = [
   { name: 'Gym', emoji: '', quit: false, unit: '', goal: 1, period: 'week', target: 3, entries: days(30, i => i % 2 ? null : { v: 1 }) },
   { name: 'Study', emoji: '', quit: false, unit: 'min', goal: 60, entries: days(30, i => ({ v: 30 + (i * 17) % 70 })) },
   { name: 'Read', emoji: '', quit: false, unit: 'pages', goal: 20, entries: days(20, i => i % 3 ? { v: 10 + i } : null) },
+  { name: 'Morning routine', emoji: '', quit: false, unit: '', goal: 3, parts: ['Make bed', 'Stretch', 'Vitamins'], entries: { [day(0)]: { v: 1, p: ['Stretch'] } } },
   { name: 'Water plants', emoji: '', quit: false, unit: '', goal: 1, entries: days(10, i => i % 4 ? null : { v: 1 }) },
 ];
 const notes = [

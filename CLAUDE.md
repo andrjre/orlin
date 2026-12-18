@@ -257,7 +257,7 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   before the parts were added (asOf view), so old days stay plain ticks. `togglePart` ticks one; a full tick
   (setOn >= goal) ticks all parts, 0 clears them. Today tiles show part chips instead of +/-. The Habit-app import
   keeps `p`. Pi: `/api/habit/part`, `_uses_parts`, toggle/step/set keep `p`, `/api/habit/edit` takes `parts`;
-  phone tiles show part chips, the phone Edit habit sheet has a comma-separated Parts field.
+  phone tiles show the parts checklist (see Parts checklist), the phone Edit habit sheet has a comma-separated Parts field.
 - Visual system (3 Dec), keep to it on every page:
   - Top bar: page title + refresh only; the Habit-app import (folder, Import latest export) shows on Habits only.
   - Panels: `GlowPanel` (radius 12, quiet border, faint glow). Lists inside a panel use dividers, not boxes.
@@ -569,7 +569,10 @@ https://raspberrypi.local:8443 (password; see Batch 2 below for HTTPS).
   and opens into a checklist (square ticks, done parts crossed out; `_PartRow`, replaces the old chips). Clicking the
   tile or the chevron opens it; the circle still ticks every part. Open tiles: `_openParts` (by name, until quit).
   Habit rows line up at the top (no stretching), so an open checklist doesn't stretch the habit beside it.
-  test/habit_parts_ui_test.dart renders TodayPage on scratch data. Phone still shows part chips.
+  test/habit_parts_ui_test.dart renders TodayPage on scratch data. Phone (18 Dec): same tile ("1 of 3 ⌄", tick circle
+  `.habit-ring`); tapping the tile opens the checklist (`habitPartsOpen`, `toggleHabitParts`, reuses `.task-part` rows),
+  rows call `tickPart`, the circle `tickAllParts` (/api/habit/set with all parts or 0). Green only when every part is
+  done (or the week's target is met). phone_mock has a "Morning routine" habit with parts.
 - Weekly habits, final rule (13 Dec; Andre tried weekly totals and Daily / Weekly titles and didn't like them: "i like
   the feeling of doing everything for the day"). One rule: a weekly / monthly habit keeps its normal daily goal and
   `target` is DAYS a week / month (1-7 / 1-31) on which that goal is met (`periodDone`). No weekly totals, no group

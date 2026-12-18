@@ -354,9 +354,16 @@ body:not(.ex-lib) #sec-exlib { display: none !important; }
   white-space: nowrap; overflow: hidden; text-overflow: clip; }
 .mo-more { font-size: 9.5px; color: var(--muted); padding-left: 3px; }
 
-.part-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
-.part-chip { font-size: 11px; padding: 3px 9px; border-radius: 14px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.part-chip.on { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+/* Habit with parts (Mac `_PartRow`): "1 of 3 ⌄" opens a checklist, the circle ticks every part. */
+.habit-pn { display: inline-flex; align-items: center; gap: 2px; }
+.habit-pn .chev { display: inline-block; transition: transform 0.2s; }
+.habit-card.open .habit-pn .chev { transform: rotate(180deg); }
+.habit-ring { width: 26px; height: 26px; flex-shrink: 0; align-self: flex-start; border-radius: 50%;
+  border: 1.5px solid var(--muted); background: none; color: var(--bg); font-size: 13px; padding: 0;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.habit-card.done .habit-ring { background: var(--done); border-color: var(--done); }
+.habit-card .task-parts { margin-top: 6px; }
+.habit-card.done .task-part.on .box { background: var(--done); border-color: var(--done); }
 .food-sec { font-size: 11px; letter-spacing: 1.6px; color: var(--muted); font-weight: 600; margin: 14px 2px 6px; }
 .food-row { display: flex; align-items: center; gap: 10px; padding: 9px 6px; border-radius: 8px; cursor: pointer; font-size: 14px; }
 .food-row.on { background: color-mix(in srgb, var(--accent) 10%, transparent); }
@@ -861,7 +868,7 @@ body.modal-open { overflow: hidden; }
 
 @media (max-width: 480px) {
   #clock { font-size: 56px; }
-  #habits-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+  #habits-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); align-items: start; }
   #night-clock { font-size: 60px; }
 }
 
@@ -4106,14 +4113,20 @@ function renderHabits() {
     if (hUsesParts(h, today)) {
       const got = new Set((entry && entry.p) || []);
       const all = got.size === h.parts.length;
-      return `<div class="habit-card${all || done ? ' done' : ''}" role="article" aria-label="${esc(h.name)}">
+      const nm = esc(JSON.stringify(h.name)), open = habitPartsOpen.has(h.name);
+      const list = !open ? '' : `<div class="task-parts">${h.parts.map(pt => `<div class="task-part${got.has(pt) ? ' on' : ''}"
+            onclick="event.stopPropagation();tickPart(${nm}, ${esc(JSON.stringify(pt))})">
+            <div class="box">${got.has(pt) ? '✓' : ''}</div><div class="lbl">${esc(pt)}</div></div>`).join('')}</div>`;
+      return `<div class="habit-card tappable${all || (hPeriodic(h) && st.periodMet) ? ' done' : ''}${open ? ' open' : ''}" role="button"
+        aria-expanded="${open}" aria-label="${esc(h.name)}" onclick="toggleHabitParts(${nm})">
         <div class="habit-emoji">${h.emoji || '●'}</div>
         <div class="habit-body">
           <div class="habit-name">${esc(h.name)}</div>
-          <div class="habit-status">${got.size} of ${h.parts.length} done${wk ? ' · ' + wk : ''}</div>
-          <div class="part-chips">${h.parts.map(pt => `<button class="part-chip${got.has(pt) ? ' on' : ''}"
-            onclick="tickPart(${esc(JSON.stringify(h.name))}, ${esc(JSON.stringify(pt))})">${got.has(pt) ? '✓ ' : ''}${esc(pt)}</button>`).join('')}</div>
+          <div class="habit-status"><span class="habit-pn">${got.size} of ${h.parts.length}<span class="chev">⌄</span></span>${wk ? ' · ' + wk : ''}</div>
+          ${list}
         </div>
+        <button class="habit-ring" aria-label="${all ? 'Untick' : 'Tick'} every part of ${esc(h.name)}"
+          onclick="event.stopPropagation();tickAllParts(${nm})">${all ? '✓' : ''}</button>
       </div>`;
     }
     if (kind === 'check') {
@@ -6109,6 +6122,31 @@ function hUsesParts(h, k) {
   if (!h.parts || !h.parts.length) return false;
   const hist = h.history || [];
   return !hist.length || k >= hist[hist.length - 1].until;
+}
+// Open checklists, by habit name (until the page reloads, like the Mac's `_openParts`).
+const habitPartsOpen = new Set();
+function toggleHabitParts(name) {
+  if (!habitPartsOpen.delete(name)) habitPartsOpen.add(name);
+  renderHabits();
+}
+// The circle: every part done, or (when they all are) none. /api/habit/set fills or clears `p`.
+async function tickAllParts(name) {
+  const today = todayUTC();
+  const h0 = habits.find(x => x.name === name);
+  if (!h0) return;
+  const all = new Set(((h0.entries || {})[today] || {}).p || []).size === h0.parts.length;
+  const value = all ? 0 : h0.parts.length;
+  for (const list of [habits, (typeof X !== 'undefined' && X.habits) || []]) {
+    const h = list.find(x => x.name === name);
+    if (!h) continue;
+    h.entries = h.entries || {};
+    const e = h.entries[today] || { v: 0 };
+    if (!value && !e.m) delete h.entries[today];
+    else h.entries[today] = value ? { ...e, v: value, p: [...h.parts] } : { v: 0, m: e.m };
+  }
+  renderHabits(); try { renderTodayTop(); renderHabitStats(); } catch (_) {}
+  try { await postJSON('/api/habit/set', { name, date: today, value }); }
+  catch (err) { alert('Could not save: ' + err.message); await loadData(); }
 }
 async function tickPart(name, part) {
   const today = todayUTC();
