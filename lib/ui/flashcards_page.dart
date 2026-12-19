@@ -167,7 +167,9 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
-                  child: Text(due > 0 ? 'Study ($due due)' : newCardsToday > 0 ? 'Study new' : 'Study more',
+                  // Same split as the session's counter: reviews due + new cards for today.
+                  child: Text(due > 0 && newCardsToday > 0 ? 'Study ($due due + $newCardsToday new)'
+                      : due > 0 ? 'Study ($due due)' : newCardsToday > 0 ? 'Study ($newCardsToday new)' : 'Study more',
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 ),
               ),
@@ -1238,6 +1240,10 @@ class _StudyViewState extends State<_StudyView> {
 
     final card = _queue[_idx];
     final remaining = _queue.length - _idx;
+    // "12 due · 20 new" rather than "32 left", so it matches the sidebar's Due today / New left today.
+    final newLeft = _queue.skip(_idx).where((c) => c.isNew).length;
+    final leftLabel = newLeft > 0 && newLeft < remaining ? '${remaining - newLeft} due · $newLeft new'
+        : newLeft > 0 ? '$newLeft new' : '$remaining left';
 
     return Focus(
       focusNode: _focus,
@@ -1253,7 +1259,7 @@ class _StudyViewState extends State<_StudyView> {
       Padding(
         padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
         child: Row(children: [
-          Text('$remaining left', style: const TextStyle(fontSize: 12, color: Palette.muted)),
+          Text(leftLabel, style: const TextStyle(fontSize: 12, color: Palette.muted)),
           const SizedBox(width: 12),
           if (_idx > 0) _MiniStats(counts: _counts),
           const Spacer(),

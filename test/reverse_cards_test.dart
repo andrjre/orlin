@@ -216,7 +216,7 @@ void main() {
     expect(s.ankiCards.any((c) => c.id == '2~r'), isTrue);
 
     // Study: a reverse card says so.
-    await t.tap(find.text('Study (1 due)').first);
+    await t.tap(find.textContaining('Study (1 due').first);
     await settle();
     await shot('study');
     await t.runAsync(() async => s.dispose());
